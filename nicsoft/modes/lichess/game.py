@@ -1233,9 +1233,26 @@ class LichessGame(threading.Thread):
         elles sont de toute façon éteintes par le lanceur à la libération
         de l'échiquier (nl_inst.turn_off_all_leds() dans le `finally` de
         _run_lichess/_run_lichess_human) ou par le prochain
-        NicLinkManager.reset() au début de la partie suivante."""
+        NicLinkManager.reset() au début de la partie suivante.
+
+        Issue #395, point 2 : en plus des trois types d'action reconnus
+        explicitement ci-dessous (journalisés), toute sortie de l'écran de
+        fin par un autre chemin (ex. un futur bouton, ou plus généralement
+        n'importe quoi qui ferait quitter l'état "game_over" sans passer
+        par l'un de ces trois types précis) libère aussi cette attente —
+        jamais besoin d'un clic sur un bouton précis pour qu'un fil ne
+        reste bloqué indéfiniment. `back_menu` bascule déjà _app_state à
+        "menu" AVANT de mettre l'action en file (voir server.py::on_action),
+        donc ce test seul suffit à couvrir ce cas sans même lire l'action."""
         while True:
             action = get_action(timeout=0.2)
+            if get_app_state() != "game_over":
+                logger.info(
+                    "Lichess : fin de partie (adversaire) acquittée implicitement "
+                    "(écran de fin quitté, état actuel=%s).", get_app_state(),
+                )
+                self._game_log.state_change("fin de partie — écran de fin quitté (acquittement implicite).")
+                return
             if action is None:
                 continue
             atype = action.get("type", "")

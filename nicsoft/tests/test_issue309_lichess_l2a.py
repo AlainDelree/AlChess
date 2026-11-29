@@ -126,8 +126,13 @@ class FakeBoard:
 
 
 def _make_recorder(monkeypatch):
-    """Monkeypatch send_event/set_app_state/get_action dans le module
-    nicsoft.modes.lichess.game — retourne (events, states, action_queue)."""
+    """Monkeypatch send_event/set_app_state/get_action/get_app_state dans le
+    module nicsoft.modes.lichess.game — retourne (events, states,
+    action_queue). `get_app_state()` (issue #395, point 2) retourne le
+    dernier état posé via `states` ("menu" si aucun encore) — même relation
+    qu'en production entre set_app_state()/get_app_state() côté
+    ihm_port/server.py, pour que _wait_for_game_over_ack() voie un état
+    cohérent avec ce que _finalize() vient de poser."""
     events = []
     states = []
     actions = queue.Queue()
@@ -138,6 +143,9 @@ def _make_recorder(monkeypatch):
     def fake_set_app_state(state, data=None):
         states.append((state, data))
 
+    def fake_get_app_state():
+        return states[-1][0] if states else "menu"
+
     def fake_get_action(timeout=0.0):
         try:
             return actions.get(timeout=timeout)
@@ -146,6 +154,7 @@ def _make_recorder(monkeypatch):
 
     monkeypatch.setattr(game_mod, "send_event", fake_send_event)
     monkeypatch.setattr(game_mod, "set_app_state", fake_set_app_state)
+    monkeypatch.setattr(game_mod, "get_app_state", fake_get_app_state)
     monkeypatch.setattr(game_mod, "get_action", fake_get_action)
     return events, states, actions
 
