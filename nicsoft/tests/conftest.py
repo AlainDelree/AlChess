@@ -25,6 +25,7 @@ import pytest
 import nicsoft.config as _config
 import nicsoft.core.game_manager_modes.humain as _humain_launcher
 import nicsoft.core.game_manager_modes.lichess as _lichess_launcher
+import nicsoft.core.game_manager_modes.state as _gm_state
 import nicsoft.engine.pgn_manager as _pgn_manager
 import nicsoft.web.server as _server
 import nicsoft.modes.humain.human as _human
@@ -207,3 +208,19 @@ def _isolate_games_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(_retranscription, "GAMES_DIR", games_dir / "Transcription")
 
     yield games_dir
+
+
+@pytest.fixture(autouse=True)
+def _reset_game_over_ack_pending():
+    """Issue #395, point 1 : `_game_over_ack_pending` (game_manager_modes/
+    state.py) est un drapeau GLOBAL au module, posé par LichessGame._finalize()
+    dès qu'elle calcule opponent_caused_end=True — plusieurs tests
+    (test_issue331_lichess_opponent_alerts.py notamment) appellent
+    `_finalize()` directement, sans jamais passer par le `finally` de
+    run() qui le retire normalement : sans cette remise à zéro systématique,
+    un test laisserait le drapeau vrai pour tous les suivants, faussant à
+    tort la classification "jamais abandonné" de _join_lichess_launcher_thread
+    dans des tests sans aucun rapport (ex. la garde d'état de #392)."""
+    _gm_state.set_game_over_ack_pending(False)
+    yield
+    _gm_state.set_game_over_ack_pending(False)

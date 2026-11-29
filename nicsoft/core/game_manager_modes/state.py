@@ -27,6 +27,18 @@ logger = logging.getLogger("niclink.game_manager")
 # ── État global ────────────────────────────────────────────────────────────────
 _nl_inst_ref  = None   # échiquier courant (pour éteindre LEDs au quit)
 _virtual_mode = False  # True si mode sans échiquier physique
+# Issue #395, point 1 : vrai tant qu'un fil de lanceur Lichess attend
+# l'acquittement de l'écran de fin de partie causée par l'adversaire
+# (LichessGame._wait_for_game_over_ack, jamais bornée depuis #331) — lu par
+# _join_lichess_launcher_thread (game_manager_modes/lichess.py) comme une
+# attente active au même titre que _LICHESS_ACTIVE_STATES, pour ne jamais
+# armer à tort le compte à rebours de 15s de #383 pendant cette attente
+# légitime (le défaut initial posait le piège : "game_over" seul suffisait
+# à armer le compte à rebours, qu'il s'agisse d'une vraie sortie ou de
+# cette attente). Posé par LichessGame AVANT même que _app_state ne passe
+# à "game_over" (élimine toute fenêtre de course avec le fil qui surveille
+# cet état), retiré juste après le retour de l'attente.
+_game_over_ack_pending = False
 
 
 def get_nl_inst_ref():
@@ -45,6 +57,15 @@ def get_virtual_mode() -> bool:
 def set_virtual_mode(val: bool) -> None:
     global _virtual_mode
     _virtual_mode = val
+
+
+def get_game_over_ack_pending() -> bool:
+    return _game_over_ack_pending
+
+
+def set_game_over_ack_pending(val: bool) -> None:
+    global _game_over_ack_pending
+    _game_over_ack_pending = val
 
 
 def _read_engine_elo_and_path() -> tuple:

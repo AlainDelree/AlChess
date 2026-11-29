@@ -43,7 +43,7 @@ from nicsoft.core.ihm_port import (
     get_action_queue, get_action, app_state_proxy as web_server,
 )
 from nicsoft.core.game_manager_modes.state import (
-    logger, set_nl_inst_ref, _menu_toast_data,
+    logger, set_nl_inst_ref, _menu_toast_data, get_game_over_ack_pending,
 )
 from nicsoft.core.config_manager import load_config
 from nicsoft.modes.lichess.errors import (
@@ -635,7 +635,11 @@ _LICHESS_ACTIVE_STATES = ("connecting", "lichess_seeking", "playing", "paused",
 # "menu" (retour demandé par l'utilisateur, ou absence de jeton détectée
 # avant même le lancement du fil), "config_lichess" (retour aux réglages
 # depuis l'écran de mise en place d'un problème, issue #389), "game_over"
-# (fin de partie, LichessGame::_finalize, avant de retourner).
+# (fin de partie, LichessGame::_finalize, avant de retourner). "game_over"
+# reste classé sortie pour TOUS les chemins qui ne bloquent pas réellement
+# (fin non causée par l'adversaire, ou appelant qui force déjà game_over
+# sans attente) — voir get_game_over_ack_pending() ci-dessous pour le seul
+# cas où "game_over" ne doit, lui, jamais démarrer le compte à rebours.
 _LICHESS_EXIT_STATES = ("menu", "config_lichess", "game_over")
 
 
@@ -649,10 +653,26 @@ def _join_lichess_launcher_thread(t: threading.Thread, label: str) -> bool:
     déjà pris en charge ici) — ne JAMAIS relire `_error` dans ce cas, le fil
     abandonné pouvant encore y écrire. `t` reste toujours daemon=True côté
     appelant : un fil abandonné ne bloque jamais l'arrêt du programme
-    (Ctrl+C / SIGTERM)."""
+    (Ctrl+C / SIGTERM).
+
+    Issue #395, point 1 : get_game_over_ack_pending() (posé par LichessGame
+    juste avant d'entrer dans _wait_for_game_over_ack(), jamais bornée
+    depuis #331) est traité ici comme une attente ACTIVE au même titre que
+    _LICHESS_ACTIVE_STATES, sans toucher à la classification de "game_over"
+    (reste listé dans _LICHESS_EXIT_STATES ci-dessus, ni à la garde statique
+    de #392) — avant ce correctif, "game_over" seul armait déjà le compte à
+    rebours de 15s à l'instant même où l'écran de fin s'affichait, alors
+    qu'il s'agit ici d'une attente légitime (l'utilisateur peut lire l'écran
+    d'analyse aussi longtemps qu'il veut) : au-delà de 15s de lecture, le
+    fil était abandonné à tort (faux toast « arrêt bloqué », étude #394). Le
+    compte à rebours est suspendu (remis à None) tant que le drapeau reste
+    vrai, puis réarmé normalement dès qu'il retombe à faux sans que l'état
+    applicatif soit redevenu actif."""
     stop_deadline = None
     while t.is_alive():
-        if stop_deadline is None and web_server._app_state not in _LICHESS_ACTIVE_STATES:
+        if web_server._app_state in _LICHESS_ACTIVE_STATES or get_game_over_ack_pending():
+            stop_deadline = None
+        elif stop_deadline is None:
             stop_deadline = time.monotonic() + _LICHESS_STOP_TIMEOUT_S
         if stop_deadline is not None and time.monotonic() >= stop_deadline:
             logger_lichess.error(

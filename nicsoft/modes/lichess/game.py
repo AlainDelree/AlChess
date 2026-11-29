@@ -28,7 +28,8 @@ import time
 import chess
 
 from nicsoft.core.config_manager import load_config
-from nicsoft.core.ihm_port import send_event, get_action, set_app_state
+from nicsoft.core.game_manager_modes.state import set_game_over_ack_pending
+from nicsoft.core.ihm_port import send_event, get_action, get_app_state, set_app_state
 from nicsoft.engine.board_utils import san_ep
 from nicsoft.engine.pgn_manager import build_and_save_pgn, build_final_path
 from nicsoft.modes.lichess.errors import (
@@ -730,7 +731,16 @@ class LichessGame(threading.Thread):
             # _wait_for_game_over_ack(). Avant la fermeture du journal dédié
             # ci-dessous, pour que la ligne d'acquittement y soit bien écrite.
             if self.opponent_caused_end:
-                self._wait_for_game_over_ack()
+                try:
+                    self._wait_for_game_over_ack()
+                finally:
+                    # Issue #395, point 1 : retiré même si _wait_for_game_over_ack
+                    # devait un jour lever (jamais le cas aujourd'hui, boucle
+                    # infinie sans retour anticipé) — ne jamais laisser ce
+                    # drapeau vrai au-delà de cette attente, sous peine de
+                    # neutraliser à tort le compte à rebours de la PROCHAINE
+                    # sortie anormale.
+                    set_game_over_ack_pending(False)
                 self._clear_opponent_alert_leds("fin de partie acquittée")
             try:
                 reader.join(timeout=2.0)
@@ -2670,6 +2680,13 @@ class LichessGame(threading.Thread):
         if self.opponent_caused_end:
             self._light_opponent_half(f"fin de partie — statut={self._status}")
             self._maybe_beep_opponent(f"fin de partie — statut={self._status}", double=True)
+            # Issue #395, point 1 : posé AVANT set_app_state("game_over", ...)
+            # ci-dessous (même thread, aucun sleep entre les deux) — pour que
+            # _join_lichess_launcher_thread ne puisse jamais observer l'état
+            # "game_over" sans déjà voir ce drapeau, et donc jamais armer à
+            # tort son compte à rebours de 15s pendant cette attente
+            # légitime d'acquittement (voir _wait_for_game_over_ack/run()).
+            set_game_over_ack_pending(True)
         else:
             try:
                 self.nl_inst.turn_off_all_leds()
