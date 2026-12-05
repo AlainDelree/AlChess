@@ -25,6 +25,13 @@ d'orientation.
 Tests simulés par événements socket (`socket.listeners(...).forEach(h =>
 h(data))`), sans échiquier physique — même procédé que
 test_issue348_hh_abandon_orientation_e2e.py.
+
+Mise à jour (#399) : `socket.on("init")` oriente désormais aussi
+`_boardFlipped` lui-même (Noirs en bas si le joueur a les Noirs), pas
+seulement les noms — voir test_issue399_auto_orientation_e2e.py pour la
+couverture détaillée (HH, nouvelle partie qui réinitialise l'orientation,
+retournement manuel respecté pendant la partie). Les tests "echiquier_*"
+ci-dessous ont été ajustés en conséquence.
 """
 import pytest
 
@@ -73,39 +80,71 @@ def _top_bottom_names(page):
 
 
 # ── Point 1 de l'issue : démarrage ("init") de la partie Pédagogique ───────
+#
+# Issue #399 : depuis ce correctif, "init" oriente aussi l'échiquier lui-même
+# (_boardFlipped), pas seulement les noms haut/bas — une partie où le joueur
+# a les Noirs démarre désormais avec les Noirs en bas, même si l'échiquier
+# était resté retourné (ou non) depuis la partie précédente. Les deux tests
+# "echiquier_retourne" ci-dessous, qui flippaient manuellement AVANT
+# l'"init" pour vérifier que les noms suivaient quand même l'orientation
+# réelle, vérifient maintenant que cette orientation de départ est bien
+# réécrite par la règle automatique plutôt que par le flip manuel laissé
+# par la partie précédente.
 
 def test_init_pedagogique_joueur_blanc_non_retourne(at_menu):
     _init_pedagogique(at_menu, player="Alice", color="white", opponent="Stockfish")
+    assert at_menu.evaluate("() => _boardFlipped") is False
     # Non flippé : haut=Noir(adversaire), bas=Blanc(joueur).
     assert _top_bottom_names(at_menu) == {"top": "Stockfish", "bottom": "Alice"}
     _reset_state(at_menu)
 
 
-def test_init_pedagogique_joueur_noir_non_retourne(at_menu):
+def test_init_pedagogique_joueur_noir_retourne_automatiquement(at_menu):
+    """Avant #399 : "init" ne touchait jamais _boardFlipped — une partie où
+    le joueur avait les Noirs restait affichée Blancs en bas tant qu'aucun
+    retournement manuel n'avait eu lieu."""
     _init_pedagogique(at_menu, player="Alice", color="black", opponent="Stockfish")
-    # Non flippé : haut=Noir(joueur), bas=Blanc(adversaire).
-    assert _top_bottom_names(at_menu) == {"top": "Alice", "bottom": "Stockfish"}
+    assert at_menu.evaluate("() => _boardFlipped") is True
+    # Flippé automatiquement : haut=Blanc(adversaire), bas=Noir(joueur).
+    assert _top_bottom_names(at_menu) == {"top": "Stockfish", "bottom": "Alice"}
     _reset_state(at_menu)
 
 
-def test_init_pedagogique_joueur_blanc_echiquier_retourne(at_menu):
-    """Avant #350 : l'échiquier retourné pendant une partie Pédagogique
-    précédente (ou retourné juste avant le prochain "init") laissait
-    toujours le nom de l'adversaire en haut, quelle que soit l'orientation
-    — ici flippé (Blancs en haut), le joueur blanc doit apparaître en
-    haut, pas l'adversaire."""
+def test_init_pedagogique_nouvelle_partie_reinitialise_lorientation(at_menu):
+    """Un échiquier resté retourné depuis la partie précédente ne doit pas
+    fausser l'orientation automatique de la partie suivante : joueur Blanc,
+    l'échiquier doit redevenir non retourné dès ce nouvel "init", même s'il
+    était retourné juste avant."""
     _flip(at_menu)
     _init_pedagogique(at_menu, player="Alice", color="white", opponent="Stockfish")
-    # Flippé : haut=Blanc(joueur), bas=Noir(adversaire).
-    assert _top_bottom_names(at_menu) == {"top": "Alice", "bottom": "Stockfish"}
+    assert at_menu.evaluate("() => _boardFlipped") is False
+    # Non flippé : haut=Noir(adversaire), bas=Blanc(joueur).
+    assert _top_bottom_names(at_menu) == {"top": "Stockfish", "bottom": "Alice"}
     _reset_state(at_menu)
 
 
-def test_init_pedagogique_joueur_noir_echiquier_retourne(at_menu):
+def test_init_pedagogique_joueur_noir_echiquier_deja_retourne(at_menu):
     _flip(at_menu)
     _init_pedagogique(at_menu, player="Alice", color="black", opponent="Stockfish")
+    assert at_menu.evaluate("() => _boardFlipped") is True
     # Flippé : haut=Blanc(adversaire), bas=Noir(joueur).
     assert _top_bottom_names(at_menu) == {"top": "Stockfish", "bottom": "Alice"}
+    _reset_state(at_menu)
+
+
+# ── Le retournement manuel reste respecté pendant la partie en cours
+# (swap_color ne doit PAS réappliquer la règle automatique — seul un
+# nouveau "init" le fait, voir ci-dessus) ──────────────────────────────────
+
+def test_flip_manuel_respecte_pendant_la_partie_pedagogique(at_menu):
+    _init_pedagogique(at_menu, player="Alice", color="white", opponent="Stockfish")
+    assert at_menu.evaluate("() => _boardFlipped") is False
+    _flip(at_menu)
+    assert at_menu.evaluate("() => _boardFlipped") is True
+    _swap_color(at_menu, player="Alice", color="black", opponent="Stockfish")
+    # swap_color (changement de camp en pause) ne réinitialise pas
+    # l'orientation : le retournement manuel fait juste avant reste actif.
+    assert at_menu.evaluate("() => _boardFlipped") is True
     _reset_state(at_menu)
 
 

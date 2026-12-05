@@ -2317,10 +2317,19 @@ socket.on("init", (data) => {
   currentFen   = data.fen || currentFen;
   const isWhite   = data.color === "white";
   const opponent  = data.opponent || `Stockfish ~${data.elo || data.level * 100}elo`;
-  // Issue #350 : début de partie Pédagogique — écrit haut/bas selon
-  // l'orientation réelle de l'échiquier (_boardFlipped), via la même
-  // fonction que l'écran d'analyse (#345) et l'initialisation HH (#348),
-  // plutôt que de supposer "haut=Noir, bas=Blanc".
+  // Issue #399 : début de partie Pédagogique — oriente l'échiquier à
+  // l'écran avec la couleur du joueur en bas, comme lichess_init (#315) —
+  // jusqu'ici _boardFlipped n'était jamais touché ici (seuls les noms
+  // haut/bas le suivaient, depuis #350), donc une partie où le joueur
+  // jouait les Noirs restait affichée Blancs en bas tant qu'aucun
+  // retournement manuel n'avait eu lieu.
+  _boardFlipped = orientationIsFlipped(data.color);
+  buildBoard();
+  const flipBtnPed = document.getElementById("btn-flip");
+  if (flipBtnPed) flipBtnPed.title = t(_boardFlipped ? "game.flip_blancs" : "game.flip_noirs");
+  // Issue #350 : écrit haut/bas selon l'orientation réelle de l'échiquier
+  // (_boardFlipped), via la même fonction que l'écran d'analyse (#345) et
+  // l'initialisation HH (#348), plutôt que de supposer "haut=Noir, bas=Blanc".
   _reviewSetTopBottomNames(isWhite ? data.player : opponent, isWhite ? opponent : data.player);
   const topName = document.getElementById("player-top-name");
   const botName = document.getElementById("player-bottom-name");
@@ -2384,6 +2393,16 @@ socket.on("init_hh", (data) => {
   reviewMoves = [];
   reviewIdx   = 0;
   currentFen  = data.fen || currentFen;
+  // Issue #399 : oriente l'échiquier à l'écran selon le choix fait sur
+  // l'écran de configuration HH (_hhColor : "white"/"black" en bas,
+  // "random" = tirage côté écran — purement cosmétique, indépendant du
+  // tirage éventuel des noms côté serveur dans launch_humain()). Jusqu'ici
+  // ce choix ne pilotait que le libellé des champs de saisie des noms
+  // (selectColorHH) : "Noirs en bas" n'avait aucun effet sur l'échiquier.
+  _boardFlipped = _hhColor === "random" ? Math.random() < 0.5 : _hhColor === "black";
+  buildBoard();
+  const flipBtnHH = document.getElementById("btn-flip");
+  if (flipBtnHH) flipBtnHH.title = t(_boardFlipped ? "game.flip_blancs" : "game.flip_noirs");
   // Issue #350 : même défaut que le "init" Pédagogique — écrit haut/bas
   // selon l'orientation réelle de l'échiquier (_boardFlipped), via la même
   // fonction que #345/#348, plutôt que de supposer "haut=Noir, bas=Blanc".
