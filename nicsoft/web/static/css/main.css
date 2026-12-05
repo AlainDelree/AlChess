@@ -1,22 +1,35 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
+    /* ── Unité de base — mise à l'échelle automatique (issue #397) ──────────
+       Taille de police racine dépendant de la largeur ET de la hauteur
+       disponibles (vw + vh), bornée [14px, 27px]. Toutes les dimensions de
+       l'interface (panneaux, boutons, polices, marges, échiquier) sont
+       exprimées en rem/em à partir de cette unité : la page entière grossit
+       ou rétrécit avec la fenêtre, sans palier figé. Référence (16px) choisie
+       pour un portable ~1366×768 — borne haute atteinte autour de la 4K
+       (~3840×2160). Compatible zoom navigateur (vw/vh suivent le zoom) et
+       écrans HiDPI (géré nativement par le navigateur, aucun px bitmap ici).
+    ──────────────────────────────────────────────────────────────────────── */
+    html {
+      font-size: clamp(14px, calc(9px + 0.32vw + 0.32vh), 27px);
+    }
+
     /* ── Board sizing — variables ─────────────────────────────────────────
        Pour redimensionner tous les échiquiers d'un coup : --bd-max et --bd-min
     ──────────────────────────────────────────────────────────────────────── */
     :root {
-      --bd-min:       350px;   /* plancher — taille jouable minimale          */
-      --bd-max:       660px;   /* plafond  — résolution large (≥1360px)       */
-      --bd-vw-offset: 760px;   /* largeur cumulée panneaux + gaps, résol. lg  */
-      --bd-vh-offset: 200px;   /* hauteur cumulée header + player rows + pad  */
+      --bd-min: 21.875rem;   /* plancher — taille jouable minimale          */
+      --bd-max: 41.25rem;   /* plafond  — résolution large (≥1024px)       */
+      --bd-vw-offset: 47.5rem;   /* largeur cumulée panneaux + gaps, résol. lg  */
+      --bd-vh-offset: 12.5rem;   /* hauteur cumulée header + player rows + pad  */
     }
-    .res-medium { --bd-max: 540px; --bd-vw-offset: 560px; }
-    .res-small  { --bd-max: 460px; --bd-vw-offset:  24px; }
+    .res-small  { --bd-max: 28.75rem; --bd-vw-offset: 1.5rem; }
 
     /* Overrides par écran (panneaux différents = offset différent) */
-    #screen-retrans-game            { --bd-min: 280px; --bd-max: 460px; --bd-vw-offset: 460px; }
-    #screen-exercice-running        { --bd-min: 280px; --bd-max: 460px; --bd-vw-offset: 660px; --bd-vh-offset: 220px; }
-    #screen-labo                    { --bd-min: 280px; --bd-max: 500px; --bd-vw-offset: 740px; --bd-vh-offset: 190px; }
-    #screen-opening-explorer-play   { --bd-min: 280px; --bd-max: 460px; --bd-vw-offset: 680px; --bd-vh-offset: 220px; }
+    #screen-retrans-game            { --bd-min: 17.5rem; --bd-max: 28.75rem; --bd-vw-offset: 28.75rem; }
+    #screen-exercice-running        { --bd-min: 17.5rem; --bd-max: 28.75rem; --bd-vw-offset: 41.25rem; --bd-vh-offset: 13.75rem; }
+    #screen-labo                    { --bd-min: 17.5rem; --bd-max: 31.25rem; --bd-vw-offset: 46.25rem; --bd-vh-offset: 11.875rem; }
+    #screen-opening-explorer-play   { --bd-min: 17.5rem; --bd-max: 28.75rem; --bd-vw-offset: 42.5rem; --bd-vh-offset: 13.75rem; }
 
     /* Taille calculée — héritée par tous les descendants */
     #screen-game, .screen-board-layout,
@@ -43,10 +56,10 @@
       position: relative;
       overflow: hidden;
       background: #c2d4e8;
-      padding: 12px 24px;
+      padding: 0.75rem 1.5rem;
       display: flex;
       align-items: center;
-      gap: 16px;
+      gap: 1rem;
       border-bottom: 2px solid #a0b8d0;
       transition: background 0.3s;
     }
@@ -55,34 +68,32 @@
     header h1 {
       font-size: 1.4rem;
       color: #e94560;
-      letter-spacing: 1px;
+      letter-spacing: 0.0625rem;
     }
 
     /* Filigrane décoratif — grille d'échiquier 5×4 en coin droit */
     .board-deco {
       position: absolute;
-      top: -14px;
-      right: -14px;
-      width: 130px;
-      height: 104px;
-      background-image:
-        linear-gradient(45deg, #8a97a6 25%, transparent 25%, transparent 75%, #8a97a6 75%),
+      top: -0.875rem;
+      right: -0.875rem;
+      width: 8.125rem;
+      height: 6.5rem;
+      background-image: linear-gradient(45deg, #8a97a6 25%, transparent 25%, transparent 75%, #8a97a6 75%),
         linear-gradient(45deg, #8a97a6 25%, transparent 25%, transparent 75%, #8a97a6 75%);
-      background-size: 26px 26px;
-      background-position: 0 0, 13px 13px;
+      background-size: 1.625rem 1.625rem;
+      background-position: 0 0, 0.8125rem 0.8125rem;
       opacity: 0.18;
       transform: rotate(-8deg);
       pointer-events: none;
     }
     header.header-connected .board-deco {
-      background-image:
-        linear-gradient(45deg, #0F6E56 25%, transparent 25%, transparent 75%, #0F6E56 75%),
+      background-image: linear-gradient(45deg, #0F6E56 25%, transparent 25%, transparent 75%, #0F6E56 75%),
         linear-gradient(45deg, #0F6E56 25%, transparent 25%, transparent 75%, #0F6E56 75%);
     }
     header > *:not(.board-deco) { position: relative; z-index: 1; }
 
     #status-dot {
-      width: 10px; height: 10px;
+      width: 0.625rem; height: 0.625rem;
       border-radius: 50%;
       background: #555;
       transition: background 0.3s;
@@ -98,16 +109,16 @@
     .status-pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 999px;
+      gap: 0.375rem;
+      padding: 0.25rem 0.625rem;
+      border-radius: 62.4375rem;
       font-size: 0.78rem;
       font-weight: 600;
-      margin-left: 12px;
+      margin-left: 0.75rem;
       transition: background 0.3s, color 0.3s;
     }
     .status-pill-dot {
-      width: 8px; height: 8px;
+      width: 0.5rem; height: 0.5rem;
       border-radius: 50%;
       transition: background 0.3s;
     }
@@ -135,15 +146,15 @@
       background: #c2d4e8;
       color: #1a2a3a;
       border: 1px solid #a0b8d0;
-      border-radius: 8px;
-      padding: 10px 18px;
+      border-radius: 0.5rem;
+      padding: 0.625rem 1.125rem;
       font-size: 0.85rem;
       font-weight: 600;
       text-align: center;
-      max-width: 560px;
-      margin: 0 auto 12px;
+      max-width: 35rem;
+      margin: 0 auto 0.75rem;
     }
-    .board-warning-banner::before { content: "ℹ️"; margin-right: 6px; }
+    .board-warning-banner::before { content: "ℹ️"; margin-right: 0.375rem; }
     .board-warning-banner.hidden { display: none; }
     /* Même habillage que .board-warning-banner, mais jamais piloté par
        _applyBoardBadge()/_boardError (issue #309) — visibilité contrôlée
@@ -153,23 +164,23 @@
       background: #c2d4e8;
       color: #1a2a3a;
       border: 1px solid #a0b8d0;
-      border-radius: 8px;
-      padding: 10px 18px;
+      border-radius: 0.5rem;
+      padding: 0.625rem 1.125rem;
       font-size: 0.85rem;
       font-weight: 600;
       text-align: center;
-      max-width: 560px;
-      margin: 0 auto 12px;
+      max-width: 35rem;
+      margin: 0 auto 0.75rem;
     }
-    .lichess-info-banner::before { content: "ℹ️"; margin-right: 6px; }
+    .lichess-info-banner::before { content: "ℹ️"; margin-right: 0.375rem; }
 
     /* ── Écrans ── */
     #screen-exercices {
       display: none;
       flex-direction: column;
       align-items: center;
-      padding: 24px;
-      gap: 16px;
+      padding: 1.5rem;
+      gap: 1rem;
       overflow-y: auto;
     }
     #screen-menu, #screen-config, #screen-config-humain, #screen-config-lichess,
@@ -179,8 +190,8 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 20px;
-      padding: 40px 20px;
+      gap: 1.25rem;
+      padding: 2.5rem 1.25rem;
     }
     #screen-menu {
       position: relative;
@@ -190,8 +201,8 @@
       padding: 0;
       gap: 0;
       overflow: hidden;
-      height: calc(100vh - 52px); /* 52px = hauteur header */
-      max-height: calc(100vh - 52px);
+      height: calc(100vh - 3.25rem); /* 3.25rem ≈ hauteur header */
+      max-height: calc(100vh - 3.25rem);
     }
     #screen-config-humain, #screen-config-lichess {
       justify-content: flex-start;
@@ -202,8 +213,8 @@
       display: none;
       flex-direction: column;
       align-items: center;
-      padding: 40px 20px;
-      gap: 24px;
+      padding: 2.5rem 1.25rem;
+      gap: 1.5rem;
       overflow-y: auto;
       width: 100%;
     }
@@ -211,8 +222,8 @@
       display: none;
       flex-direction: column;
       align-items: center;
-      padding: 24px;
-      gap: 20px;
+      padding: 1.5rem;
+      gap: 1.25rem;
       overflow-y: auto;
       width: 100%;
     }
@@ -220,8 +231,8 @@
       display: none;
       flex-direction: column;
       align-items: center;
-      padding: 24px;
-      gap: 20px;
+      padding: 1.5rem;
+      gap: 1.25rem;
       overflow-y: auto;
       width: 100%;
     }
@@ -229,9 +240,9 @@
     .screen-board-layout {
       display: none;
       flex: 1;
-      grid-template-columns: 220px 1fr 300px;
-      gap: 20px;
-      padding: 16px 20px;
+      grid-template-columns: 13.75rem 1fr 18.75rem;
+      gap: 1.25rem;
+      padding: 1rem 1.25rem;
       width: 100%;
       align-items: start;
       overflow: hidden;
@@ -239,9 +250,9 @@
     #screen-game {
       display: none;
       flex: 1;
-      grid-template-columns: 220px minmax(0, 1fr) 450px;
-      gap: 20px;
-      padding: 16px 20px;
+      grid-template-columns: 13.75rem minmax(0, 1fr) 28.125rem;
+      gap: 1.25rem;
+      padding: 1rem 1.25rem;
       width: 100%;
       max-width: 100vw;
       align-items: start;
@@ -250,9 +261,9 @@
     #screen-retrans-game {
       display: none;
       flex: 1;
-      grid-template-columns: 220px minmax(0, 1fr) 200px;
-      gap: 20px;
-      padding: 16px 20px;
+      grid-template-columns: 13.75rem minmax(0, 1fr) 12.5rem;
+      gap: 1.25rem;
+      padding: 1rem 1.25rem;
       width: 100%;
       max-width: 100vw;
       align-items: start;
@@ -261,9 +272,9 @@
     #screen-exercice-running {
       display: none;
       flex: 1;
-      grid-template-columns: 220px minmax(0, 1fr) 380px;
-      gap: 20px;
-      padding: 16px 20px;
+      grid-template-columns: 13.75rem minmax(0, 1fr) 23.75rem;
+      gap: 1.25rem;
+      padding: 1rem 1.25rem;
       width: 100%;
       max-width: 100vw;
       align-items: start;
@@ -272,9 +283,9 @@
     #screen-opening-explorer-play {
       display: none;
       flex: 1;
-      grid-template-columns: 380px minmax(0, 1fr) 240px;
-      gap: 20px;
-      padding: 16px 20px;
+      grid-template-columns: 23.75rem minmax(0, 1fr) 15rem;
+      gap: 1.25rem;
+      padding: 1rem 1.25rem;
       width: 100%;
       max-width: 100vw;
       align-items: start;
@@ -283,9 +294,9 @@
     #screen-labo {
       display: none;
       flex: 1;
-      grid-template-columns: 220px minmax(0, 1fr) 450px;
-      gap: 20px;
-      padding: 16px 20px;
+      grid-template-columns: 13.75rem minmax(0, 1fr) 28.125rem;
+      gap: 1.25rem;
+      padding: 1rem 1.25rem;
       width: 100%;
       max-width: 100vw;
       align-items: start;
@@ -295,11 +306,11 @@
     /* ── Schéma connexion ordinateur-échiquier (écran menu) ── */
     .schema-connexion {
       position: absolute;
-      left: 20px;
+      left: 1.25rem;
       top: 0;
       display: none;
       justify-content: center;
-      width: 60px;
+      width: 3.75rem;
       flex-shrink: 0;
     }
     .schema-connexion svg {
@@ -313,12 +324,12 @@
       top: 48%;
       left: 50%;
       transform: translateX(-50%);
-      width: 44px;
+      width: 2.75rem;
       background: #e94560;
       color: white;
       border: none;
-      border-radius: 4px;
-      padding: 2px 3px;
+      border-radius: 0.25rem;
+      padding: 0.125rem 0.1875rem;
       font-size: 0.5rem;
       line-height: 1.1;
       font-weight: 600;
@@ -336,14 +347,14 @@
     .connect-hint {
       position: absolute;
       top: 48%;
-      left: calc(100% + 10px);
+      left: calc(100% + 0.625rem);
       transform: translateY(-50%);
-      width: 130px;
+      width: 8.125rem;
       background: #c2d4e8;
       color: #1a2a3a;
       border: 1px solid #a0b8d0;
-      border-radius: 6px;
-      padding: 5px 8px;
+      border-radius: 0.375rem;
+      padding: 0.3125rem 0.5rem;
       font-size: 0.7rem;
       font-weight: 600;
       line-height: 1.25;
@@ -355,7 +366,7 @@
       content: "";
       position: absolute;
       top: 50%;
-      left: -7px;
+      left: -0.4375rem;
       transform: translateY(-50%);
       width: 0;
       height: 0;
@@ -369,8 +380,8 @@
     .menu-title {
       font-size: 2.5rem;
       color: #e94560;
-      letter-spacing: 3px;
-      margin-bottom: 8px;
+      letter-spacing: 0.1875rem;
+      margin-bottom: 0.5rem;
     }
     .menu-title-icon { font-size: 1.3em; line-height: 1; }
     .menu-grid-wrap { display: flex; align-items: flex-start; justify-content: center; }
@@ -379,10 +390,10 @@
       color: #555;
       border: 1px solid #333;
       font-size: 0.85rem;
-      margin-top: 8px;
+      margin-top: 0.5rem;
     }
     .menu-autoupdate-wrap {
-      margin-top: 12px;
+      margin-top: 0.75rem;
       font-size: 0.8rem;
       color: #3a5a7a;
       text-align: center;
@@ -391,17 +402,17 @@
     .menu-autoupdate-warning {
       color: #c0392b;
       font-size: 0.75rem;
-      margin-top: 4px;
-      max-width: 420px;
+      margin-top: 0.25rem;
+      max-width: 26.25rem;
       margin-left: auto;
       margin-right: auto;
     }
     .menu-autoupdate-warning.hidden { display: none; }
     .menu-btn {
-      width: 300px;
-      padding: 14px 20px;
+      width: 18.75rem;
+      padding: 0.875rem 1.25rem;
       border: none;
-      border-radius: 8px;
+      border-radius: 0.5rem;
       font-size: 1rem;
       font-weight: 600;
       cursor: pointer;
@@ -419,8 +430,8 @@
 
     /* Carte menu (Pédagogique, Labo, Exercices) — remplace l'ancien split button */
     .menu-card {
-      width: 300px;
-      border-radius: 8px;
+      width: 18.75rem;
+      border-radius: 0.5rem;
       cursor: pointer;
       overflow: hidden;
       box-shadow: 0 1px 3px rgba(0,0,0,0.1);
@@ -429,17 +440,17 @@
     .menu-card:hover  { opacity: 0.9; transform: scale(1.02); }
     .menu-card:active { transform: scale(0.98); }
     .menu-card-head {
-      padding: 14px 16px 10px;
+      padding: 0.875rem 1rem 0.625rem;
       font-size: 1rem; font-weight: 600;
       text-align: left;
     }
-    .menu-card-sep { height: 1px; background: rgba(0,0,0,0.12); }
+    .menu-card-sep { height: 0.0625rem; background: rgba(0,0,0,0.12); }
     .menu-card-foot {
-      padding: 8px 16px 10px;
+      padding: 0.5rem 1rem 0.625rem;
       cursor: default;
     }
     .menu-card-chk-label {
-      display: flex; align-items: center; gap: 6px;
+      display: flex; align-items: center; gap: 0.375rem;
       font-size: 0.78rem; font-weight: 500;
       cursor: pointer;
       opacity: 0.9;
@@ -451,17 +462,17 @@
 
     .menu-btn-wrap {
       display: flex; flex-direction: column; align-items: center; gap: 0;
-      width: 300px;
+      width: 18.75rem;
       position: relative;
     }
     .menu-btn-desc {
       position: absolute;
       top: 50%; transform: translateY(-50%);
-      width: 220px;
+      width: 13.75rem;
       background: #ccdaec; border: 1px solid #a0b8d0;
-      border-radius: 8px;
+      border-radius: 0.5rem;
       font-size: 0.78rem; color: #1a2a3a; line-height: 1.5;
-      padding: 10px 14px; box-sizing: border-box;
+      padding: 0.625rem 0.875rem; box-sizing: border-box;
       pointer-events: none;
       opacity: 0;
       transition: opacity 0.18s;
@@ -469,25 +480,25 @@
     }
     .menu-btn-wrap:hover .menu-btn-desc { opacity: 1; }
     .menu-btn-desc:not(.desc-right) {
-      right: calc(100% + 18px);
+      right: calc(100% + 1.125rem);
     }
     .menu-btn-desc:not(.desc-right)::after {
       content: '';
       position: absolute;
-      top: 50%; right: -8px; transform: translateY(-50%);
+      top: 50%; right: -0.5rem; transform: translateY(-50%);
       border: 8px solid transparent;
       border-right: none;
       border-left-color: #a0b8d0;
     }
 
     .menu-btn-desc.desc-right {
-      left: calc(100% + 18px);
+      left: calc(100% + 1.125rem);
       right: auto;
     }
     .menu-btn-desc.desc-right::after {
       content: '';
       position: absolute;
-      top: 50%; left: -8px; transform: translateY(-50%);
+      top: 50%; left: -0.5rem; transform: translateY(-50%);
       border: 8px solid transparent;
       border-left: none;
       border-right-color: #a0b8d0;
@@ -500,65 +511,65 @@
       grid-template-columns: repeat(2, auto);
       justify-content: center;
       align-items: start;
-      column-gap: 48px;
-      row-gap: 20px;
+      column-gap: 3rem;
+      row-gap: 1.25rem;
     }
 
     .menu-col {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 14px;
+      gap: 0.875rem;
     }
     .menu-col-title {
       font-size: 0.78rem;
       font-weight: 700;
-      letter-spacing: 1.5px;
+      letter-spacing: 0.0938rem;
       text-transform: uppercase;
       color: #6a7a8a;
-      margin-bottom: 2px;
+      margin-bottom: 0.125rem;
     }
     /* Colonne droite : infobulle affichée à DROITE du bouton (évite de
        chevaucher la colonne gauche). Surcharge la position par défaut. */
     .menu-col-outils .menu-btn-desc {
       right: auto;
-      left: calc(100% + 18px);
+      left: calc(100% + 1.125rem);
     }
     .menu-col-outils .menu-btn-desc::after {
       right: auto;
-      left: -8px;
+      left: -0.5rem;
       border: 8px solid transparent;
       border-left: none;
       border-right-color: #a0b8d0;
     }
     /* Fenêtre étroite : repli sur une seule colonne */
     @media (max-width: 700px) {
-      .menu-grid { grid-template-columns: 1fr; row-gap: 10px; }
-      .menu-col-outils .menu-col-title { margin-top: 10px; }
+      .menu-grid { grid-template-columns: 1fr; row-gap: 0.625rem; }
+      .menu-col-outils .menu-col-title { margin-top: 0.625rem; }
     }
 
     /* ── Écran config ── */
     .config-title {
       font-size: 1.5rem;
       color: #e94560;
-      margin-bottom: 8px;
+      margin-bottom: 0.5rem;
     }
 
     .cfg-label {
       color: #1a2a3a;
       font-size: 0.85rem;
       display: block;
-      margin-bottom: 4px;
+      margin-bottom: 0.25rem;
     }
     .cfg-input {
       width: 100%;
-      padding: 8px 12px;
+      padding: 0.5rem 0.75rem;
       background: #a0b8d0;
       border: 1px solid #7a9ab8;
-      border-radius: 4px;
+      border-radius: 0.25rem;
       color: #1a2a3a;
       font-size: 0.95rem;
-      margin-bottom: 16px;
+      margin-bottom: 1rem;
     }
     .cfg-input::placeholder { color: #3a5a7a; opacity: 1; }
     .cfg-input:focus { outline: none; border-color: #e94560; }
@@ -567,7 +578,7 @@
       width: 100%;
       background: #c2d4e8;
       border-bottom: 1px solid #a0b8d0;
-      padding: 12px 32px;
+      padding: 0.75rem 2rem;
       flex-shrink: 0;
     }
     .cfg-ped-title { margin-bottom: 0; }
@@ -576,30 +587,30 @@
       overflow-y: auto;
       min-height: 0;
       width: 100%;
-      padding: 16px 32px;
+      padding: 1rem 2rem;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 0.75rem;
       align-items: center;
     }
     .cfg-ped-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
       grid-template-rows: auto auto;
-      gap: 12px;
+      gap: 0.75rem;
       width: 100%;
-      max-width: 760px;
+      max-width: 47.5rem;
       align-items: start;
     }
-    .cfg-ped-card-joueur { padding: 14px 16px; grid-column: 1; grid-row: 1; }
-    .cfg-ped-card-joueur .cfg-input { margin-bottom: 12px; }
+    .cfg-ped-card-joueur { padding: 0.875rem 1rem; grid-column: 1; grid-row: 1; }
+    .cfg-ped-card-joueur .cfg-input { margin-bottom: 0.75rem; }
     .cfg-ped-card-joueur .color-btns { margin-bottom: 0; }
-    .cfg-ped-card-pause  { padding: 14px 16px; grid-column: 1; grid-row: 2; }
+    .cfg-ped-card-pause  { padding: 0.875rem 1rem; grid-column: 1; grid-row: 2; }
     .cfg-ped-card-pause .cfg-input { margin-bottom: 0; }
     .cfg-ped-col-moteur {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 0.75rem;
       grid-column: 2;
       grid-row: 1 / span 2;
     }
@@ -607,21 +618,21 @@
       width: 100%;
       background: #c2d4e8;
       border-top: 1px solid #a0b8d0;
-      padding: 12px 32px;
+      padding: 0.75rem 2rem;
       flex-shrink: 0;
       display: flex;
-      gap: 12px;
+      gap: 0.75rem;
       justify-content: center;
     }
-    .cfg-ped-btn-back  { width: 160px; margin-bottom: 0; }
-    .cfg-ped-btn-start { width: 260px; margin-bottom: 0; font-size: 1rem; }
+    .cfg-ped-btn-back  { width: 10rem; margin-bottom: 0; }
+    .cfg-ped-btn-start { width: 16.25rem; margin-bottom: 0; font-size: 1rem; }
 
-    .color-btns { display: flex; gap: 8px; margin-bottom: 16px; }
+    .color-btns { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
     .color-btn {
       flex: 1;
-      padding: 8px;
+      padding: 0.5rem;
       border: 2px solid #333;
-      border-radius: 6px;
+      border-radius: 0.375rem;
       background: #c2d4e8;
       color: #1a2a3a;
       cursor: pointer;
@@ -642,7 +653,7 @@
       width: 100%;
       background: #c2d4e8;
       border-bottom: 1px solid #a0b8d0;
-      padding: 12px 32px;
+      padding: 0.75rem 2rem;
       flex-shrink: 0;
     }
     .cfg-hh-title { margin-bottom: 0; }
@@ -651,35 +662,35 @@
       overflow-y: auto;
       min-height: 0;
       width: 100%;
-      padding: 16px 32px;
+      padding: 1rem 2rem;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 0.75rem;
       align-items: center;
     }
     .cfg-hh-players-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 12px;
+      gap: 0.75rem;
       width: 100%;
-      max-width: 560px;
+      max-width: 35rem;
       align-items: start;
     }
-    .cfg-hh-card { padding: 14px 16px; }
+    .cfg-hh-card { padding: 0.875rem 1rem; }
     .cfg-hh-options-col {
       width: 100%;
-      max-width: 560px;
+      max-width: 35rem;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 0.75rem;
     }
     .cfg-hh-footer {
       width: 100%;
       background: #c2d4e8;
       border-top: 1px solid #a0b8d0;
-      padding: 12px 32px;
+      padding: 0.75rem 2rem;
       display: flex;
-      gap: 12px;
+      gap: 0.75rem;
       flex-shrink: 0;
     }
     .cfg-hh-btn-back { flex: 1; }
@@ -690,8 +701,8 @@
       display: inline-block;
       font-size: 0.6rem;
       line-height: 1;
-      padding: 2px 4px;
-      border-radius: 4px;
+      padding: 0.125rem 0.25rem;
+      border-radius: 0.25rem;
       vertical-align: middle;
       font-weight: 600;
       background: rgba(26, 42, 58, 0.14);
@@ -724,50 +735,50 @@
     }
 
     /* Carte Moteur (config péda) */
-    .cfg-engine-card { padding: 14px 16px; }
-    .cfg-engine-btns { display: flex; gap: 8px; margin-bottom: 14px; }
-    .cfg-engine-unavailable-msg { display: none; font-size: 0.78rem; color: #c0392b; margin: -8px 0 12px; }
-    .cfg-rodent-download-status { display: block; margin: -8px 0 12px; font-size: 0.78rem; color: #3a5a7a; }
+    .cfg-engine-card { padding: 0.875rem 1rem; }
+    .cfg-engine-btns { display: flex; gap: 0.5rem; margin-bottom: 0.875rem; }
+    .cfg-engine-unavailable-msg { display: none; font-size: 0.78rem; color: #c0392b; margin: -0.5rem 0 0.75rem; }
+    .cfg-rodent-download-status { display: block; margin: -0.5rem 0 0.75rem; font-size: 0.78rem; color: #3a5a7a; }
     .cfg-no-engine-alert {
       display: none;
       font-size: 0.85rem;
       color: #c0392b;
-      margin: 8px 0;
-      padding: 8px;
+      margin: 0.5rem 0;
+      padding: 0.5rem;
       background: #ffe0e0;
-      border-radius: 4px;
+      border-radius: 0.25rem;
       text-align: center;
     }
     .cfg-section-hidden { display: none; }
-    .cfg-select-tight { margin-bottom: 4px; }
-    .cfg-elo-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+    .cfg-select-tight { margin-bottom: 0.25rem; }
+    .cfg-elo-row { display: flex; align-items: center; gap: 0.375rem; margin-bottom: 0.25rem; }
     .cfg-elo-btn {
-      width: 34px;
-      height: 32px;
+      width: 2.125rem;
+      height: 2rem;
       background: #a0b8d0;
       border: 1px solid #333;
-      border-radius: 4px;
+      border-radius: 0.25rem;
       color: #445;
       cursor: pointer;
       font-size: 0.75rem;
     }
-    .cfg-elo-btn-wide { width: 38px; }
+    .cfg-elo-btn-wide { width: 2.375rem; }
     .cfg-elo-input { flex: 1; text-align: center; margin-bottom: 0; font-size: 1rem; font-weight: bold; }
     .cfg-elo-caption { text-align: center; font-size: 0.78rem; color: #3a5a7a; }
-    .cfg-elo-caption-spaced { margin-bottom: 10px; }
+    .cfg-elo-caption-spaced { margin-bottom: 0.625rem; }
 
     /* Carte Options (config péda) */
-    .cfg-options-card { padding: 14px 16px; }
+    .cfg-options-card { padding: 0.875rem 1rem; }
     .cfg-label-flush { margin-bottom: 0; }
     .cfg-options-row { display: flex; align-items: center; justify-content: space-between; }
-    .cfg-options-row-spaced { margin-bottom: 10px; }
-    .cfg-options-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-    .cfg-options-checkbox { width: 16px; height: 16px; cursor: pointer; accent-color: #e94560; }
-    .cfg-options-toggle-label { font-size: 0.85rem; color: #445; display: inline-block; width: 52px; }
+    .cfg-options-row-spaced { margin-bottom: 0.625rem; }
+    .cfg-options-toggle { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+    .cfg-options-checkbox { width: 1rem; height: 1rem; cursor: pointer; accent-color: #e94560; }
+    .cfg-options-toggle-label { font-size: 0.85rem; color: #445; display: inline-block; width: 3.25rem; }
 
     /* ── Colonne gauche (Historique) ── */
     #left-panel {
-      width: 220px;
+      width: 13.75rem;
       flex-shrink: 0;
     }
 
@@ -777,20 +788,20 @@
       flex-direction: column;
       align-items: center;
     }
-    /* board-align : largeur = board + coord-rank (16px) */
+    /* board-align : largeur = board + coord-rank (1.25rem) */
     #board-align {
       display: flex;
       flex-direction: column;
-      width: calc(var(--bd-size) + 20px);
+      width: calc(var(--bd-size) + 1.25rem);
     }
     .player-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 5px 0;
+      padding: 0.3125rem 0;
       font-size: 1em;
       font-weight: bold;
-      gap: 8px;
+      gap: 0.5rem;
       min-height: 1.8em;
     }
     #player-top-name {
@@ -810,7 +821,7 @@
     #material-top, #material-bottom {
       display: inline-flex;
       align-items: center;
-      gap: 2px;
+      gap: 0.125rem;
       font-size: 1.05rem;
       flex-shrink: 0;
       color: #1a2a3a;
@@ -855,12 +866,12 @@
     .square.feedback-blunder    { background: #9c27b0 !important; }
     .ex-hint                    { background: #ffd740 !important; }
     #ex-spinner {
-      display:none; flex-direction:column; align-items:center; justify-content:center;
-      aspect-ratio:1; width: var(--bd-size);
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      aspect-ratio: 1; width: var(--bd-size);
     }
     #ex-spinner .spinner-ring {
-      width:60px; height:60px; border:5px solid #a0b8d0;
-      border-top-color:#e94560; border-radius:50%;
+      width: 3.75rem; height: 3.75rem; border:5px solid #a0b8d0;
+      border-top-color: #e94560; border-radius: 50%;
       animation: spin 0.9s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -871,7 +882,7 @@
       display: flex;
       align-items: flex-start;
       border: 2px solid #a0b8d0;
-      border-radius: 4px;
+      border-radius: 0.25rem;
       overflow: hidden;
     }
     /* Flèches d'analyse post-partie : 3 meilleures lignes + coup joué
@@ -905,14 +916,14 @@
        les flèches de #335 calées sur .board-pos. Masquée par défaut ;
        affichée uniquement sur l'écran d'analyse, hors mode Lichess, par
        _reviewUpdateEvalBar() (app.js). */
-    #board-row { display: flex; align-items: stretch; gap: 6px; }
+    #board-row { display: flex; align-items: stretch; gap: 0.375rem; }
     .review-eval-bar {
       display: flex;
       flex-direction: column;
-      width: 22px;
+      width: 1.375rem;
       flex-shrink: 0;
       border: 1px solid #333;
-      border-radius: 4px;
+      border-radius: 0.25rem;
       overflow: hidden;
       cursor: default;
     }
@@ -948,16 +959,16 @@
     .review-eval-bar-neutral .review-eval-bar-white { background: #7a8aa0; }
 
     @media (max-width: 700px) {
-      .review-eval-bar { width: 16px; }
+      .review-eval-bar { width: 1rem; }
       .review-eval-bar-label { font-size: 0.52rem; }
     }
 
     .jfilt-btn {
       background: #a0b8d0;
       border: 1px solid #333;
-      border-radius: 4px;
+      border-radius: 0.25rem;
       font-size: 0.7rem;
-      padding: 2px 7px;
+      padding: 0.125rem 0.4375rem;
       cursor: pointer;
       opacity: 0.5;
       transition: opacity 0.15s;
@@ -968,120 +979,120 @@
     }
     .jlog-entry {
       display: flex;
-      gap: 5px;
-      padding: 2px 0;
+      gap: 0.3125rem;
+      padding: 0.125rem 0;
       border-bottom: 1px solid #8aabcc;
     }
     .jlog-time {
       color: #3a5a7a;
       flex-shrink: 0;
       font-size: 0.68rem;
-      padding-top: 1px;
+      padding-top: 0.0625rem;
     }
     .jlog-msg { flex: 1; word-break: break-word; }
 
     /* Écran Labo — Journal, échiquier, camp/tour (issue #237 partie 1/4) */
-    .labo-col-left { display: flex; flex-direction: column; gap: 6px; height: calc(100vh - 60px); }
-    .labo-journal-card { padding: 10px 12px; display: flex; flex-direction: column; flex: 1; min-height: 0; }
-    .labo-journal-title-wrap { margin-bottom: 8px; flex-shrink: 0; border-bottom: 2px solid #e94560; padding-bottom: 4px; }
-    .labo-journal-title { font-size: 0.72rem; font-weight: 600; color: #1a2a3a; text-transform: uppercase; letter-spacing: 1px; }
+    .labo-col-left { display: flex; flex-direction: column; gap: 0.375rem; height: calc(100vh - 3.75rem); }
+    .labo-journal-card { padding: 0.625rem 0.75rem; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    .labo-journal-title-wrap { margin-bottom: 0.5rem; flex-shrink: 0; border-bottom: 2px solid #e94560; padding-bottom: 0.25rem; }
+    .labo-journal-title { font-size: 0.72rem; font-weight: 600; color: #1a2a3a; text-transform: uppercase; letter-spacing: 0.0625rem; }
     .labo-journal-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-    .labo-journal-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; flex-shrink: 0; }
-    .labo-journal-filters { display: flex; flex-wrap: wrap; gap: 4px; }
+    .labo-journal-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.375rem; flex-shrink: 0; }
+    .labo-journal-filters { display: flex; flex-wrap: wrap; gap: 0.25rem; }
     .jfilt-coups   { color: #1a2a3a; }
     .jfilt-alertes { color: #c65100; }
     .jfilt-analyse { color: #2e7d32; }
     .jfilt-config  { color: #2a5a8a; }
-    .labo-journal-clear-btn { background: none; border: 1px solid #333; border-radius: 4px; color: #3a5a7a; font-size: 0.7rem; padding: 2px 7px; cursor: pointer; flex-shrink: 0; }
+    .labo-journal-clear-btn { background: none; border: 1px solid #333; border-radius: 0.25rem; color: #3a5a7a; font-size: 0.7rem; padding: 0.125rem 0.4375rem; cursor: pointer; flex-shrink: 0; }
     .labo-journal-list { flex: 1; overflow-y: auto; min-height: 0; font-size: 0.75rem; line-height: 1.5; }
 
-    .labo-col-center { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; height: calc(100vh - 60px); overflow: hidden; }
-    .labo-toggles-row { display: flex; align-items: center; gap: 16px; margin-bottom: 6px; justify-content: center; }
-    .labo-toggle-group { display: flex; align-items: center; gap: 6px; }
+    .labo-col-center { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; height: calc(100vh - 3.75rem); overflow: hidden; }
+    .labo-toggles-row { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.375rem; justify-content: center; }
+    .labo-toggle-group { display: flex; align-items: center; gap: 0.375rem; }
     .labo-toggle-label { font-size: 0.78rem; color: #3a5a7a; }
-    .labo-toggle-btns { display: flex; border: 1px solid #333; border-radius: 6px; overflow: hidden; }
-    .labo-toggle-btn { padding: 4px 10px; cursor: pointer; font-size: 0.78rem; font-weight: 600; border: none; transition: all 0.15s; }
+    .labo-toggle-btns { display: flex; border: 1px solid #333; border-radius: 0.375rem; overflow: hidden; }
+    .labo-toggle-btn { padding: 0.25rem 0.625rem; cursor: pointer; font-size: 0.78rem; font-weight: 600; border: none; transition: all 0.15s; }
     .labo-toggle-btn-white { background: #e94560; color: #fff; }
     .labo-toggle-btn-black { background: #c2d4e8; color: #555; }
 
     .labo-board-align { display: flex; flex-direction: column; }
-    .labo-board-row { display: flex; align-items: stretch; gap: 6px; }
-    .labo-eval-bar-wrap { display: flex; flex-direction: column; align-items: center; width: 18px; flex-shrink: 0; }
-    .labo-eval-score { font-size: 0.62rem; color: #445; margin-bottom: 2px; white-space: nowrap; }
-    .labo-eval-bar-track { flex: 1; width: 14px; border-radius: 4px; overflow: hidden; border: 1px solid #333; background: #111; display: flex; flex-direction: column; }
+    .labo-board-row { display: flex; align-items: stretch; gap: 0.375rem; }
+    .labo-eval-bar-wrap { display: flex; flex-direction: column; align-items: center; width: 1.125rem; flex-shrink: 0; }
+    .labo-eval-score { font-size: 0.62rem; color: #445; margin-bottom: 0.125rem; white-space: nowrap; }
+    .labo-eval-bar-track { flex: 1; width: 0.875rem; border-radius: 0.25rem; overflow: hidden; border: 1px solid #333; background: #111; display: flex; flex-direction: column; }
     .labo-eval-fill-black { background: #222; width: 100%; flex: 1; transition: flex 0.4s ease; }
     .labo-eval-fill-white { background: #e0e0e0; width: 100%; flex: 1; transition: flex 0.4s ease; }
-    .labo-board-wrapper { min-width: 0; display: flex; flex-direction: column; border: 2px solid #a0b8d0; border-radius: 4px; overflow: hidden; position: relative; }
-    .labo-loading-overlay { display: none; position: absolute; inset: 0; background: rgba(10,20,40,0.88); z-index: 10; flex-direction: column; justify-content: center; align-items: center; gap: 14px; }
-    .labo-loading-spinner { width: 36px; height: 36px; border: 4px solid #3a5a7a; border-top-color: #a0c8f0; border-radius: 50%; animation: spin 0.9s linear infinite; }
-    .labo-loading-text { color: #c0d8f0; font-size: 0.85rem; letter-spacing: 1px; }
+    .labo-board-wrapper { min-width: 0; display: flex; flex-direction: column; border: 2px solid #a0b8d0; border-radius: 0.25rem; overflow: hidden; position: relative; }
+    .labo-loading-overlay { display: none; position: absolute; inset: 0; background: rgba(10,20,40,0.88); z-index: 10; flex-direction: column; justify-content: center; align-items: center; gap: 0.875rem; }
+    .labo-loading-spinner { width: 2.25rem; height: 2.25rem; border: 4px solid #3a5a7a; border-top-color: #a0c8f0; border-radius: 50%; animation: spin 0.9s linear infinite; }
+    .labo-loading-text { color: #c0d8f0; font-size: 0.85rem; letter-spacing: 0.0625rem; }
     .labo-board-coord-row { display: flex; min-height: 0; }
     .labo-coord-file { width: 100%; }
-    .labo-feedback-center { margin-top: 8px; padding: 6px 14px; border-radius: 6px; font-size: 0.88rem; display: none; text-align: center; }
+    .labo-feedback-center { margin-top: 0.5rem; padding: 0.375rem 0.875rem; border-radius: 0.375rem; font-size: 0.88rem; display: none; text-align: center; }
 
-    .labo-col-right { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; max-height: calc(100vh - 60px); }
-    .labo-turn-card { padding: 12px 14px; }
-    .labo-turn-card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .labo-col-right { display: flex; flex-direction: column; gap: 0.375rem; overflow-y: auto; max-height: calc(100vh - 3.75rem); }
+    .labo-turn-card { padding: 0.75rem 0.875rem; }
+    .labo-turn-card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.375rem; }
     .labo-turn-info { font-size: 0.95rem; font-weight: 600; color: #1a2a3a; }
-    .labo-last-move { margin-top: 6px; font-size: 1rem; font-weight: bold; color: #3a5a7a; min-height: 1.2rem; text-align: center; }
+    .labo-last-move { margin-top: 0.375rem; font-size: 1rem; font-weight: bold; color: #3a5a7a; min-height: 1.2rem; text-align: center; }
     .labo-btn-mb0 { margin-bottom: 0; }
     .labo-acc-card { padding: 0; }
-    .labo-acc-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; cursor: pointer; }
+    .labo-acc-header { display: flex; align-items: center; justify-content: space-between; padding: 0.625rem 0.875rem; cursor: pointer; }
     .labo-acc-title { margin-bottom: 0; }
     .labo-acc-arrow { color: #3a5a7a; font-size: 0.8rem; }
-    .labo-acc-body { padding: 0 14px 12px; display: flex; flex-direction: column; gap: 7px; }
-    .labo-engine-label { font-size: 0.78rem; color: #3a5a7a; margin-bottom: 2px; }
-    .labo-auto-group { display: flex; border-radius: 6px; overflow: hidden; border: 1px solid #444; }
-    .labo-auto-btn { flex: 1; border: none; padding: 7px 0; font-size: 1.1rem; cursor: pointer; }
+    .labo-acc-body { padding: 0 0.875rem 0.75rem; display: flex; flex-direction: column; gap: 0.4375rem; }
+    .labo-engine-label { font-size: 0.78rem; color: #3a5a7a; margin-bottom: 0.125rem; }
+    .labo-auto-group { display: flex; border-radius: 0.375rem; overflow: hidden; border: 1px solid #444; }
+    .labo-auto-btn { flex: 1; border: none; padding: 0.4375rem 0; font-size: 1.1rem; cursor: pointer; }
     .labo-auto-btn-play { border-right: 1px solid #444; background: #2a2a2a; color: #555; }
     .labo-auto-btn-stop { background: #7b1a1a; color: #fff; }
     .labo-btn-undo { background: #9ab8d8; color: #1a2a3a; border: 1px solid #2a5a8a; }
     .labo-btn-reset { background: #c2d4e8; color: #1a2a3a; border: 1px solid #a0b8d0; }
-    .labo-cfg-body { padding: 0 14px 12px; flex-direction: column; gap: 8px; }
-    .labo-eng-btns { display: flex; gap: 6px; }
+    .labo-cfg-body { padding: 0 0.875rem 0.75rem; flex-direction: column; gap: 0.5rem; }
+    .labo-eng-btns { display: flex; gap: 0.375rem; }
     .labo-unavail-msg { font-size: 0.72rem; color: #c0392b; }
     .labo-rodent-dl-status { display: block; font-size: 0.72rem; color: #3a5a7a; }
-    .labo-elo-row { display: flex; align-items: center; gap: 5px; margin-bottom: 3px; }
-    .labo-elo-btn { width: 32px; height: 28px; background: #a0b8d0; border: 1px solid #333; border-radius: 4px; color: #445; cursor: pointer; font-size: 0.7rem; }
-    .labo-elo-btn-wide { width: 36px; }
+    .labo-elo-row { display: flex; align-items: center; gap: 0.3125rem; margin-bottom: 0.1875rem; }
+    .labo-elo-btn { width: 2rem; height: 1.75rem; background: #a0b8d0; border: 1px solid #333; border-radius: 0.25rem; color: #445; cursor: pointer; font-size: 0.7rem; }
+    .labo-elo-btn-wide { width: 2.25rem; }
     .labo-elo-input { flex: 1; text-align: center; margin-bottom: 0; font-size: 0.88rem; font-weight: bold; }
     .labo-elo-label { text-align: center; font-size: 0.72rem; color: #3a5a7a; }
-    .labo-elo-label-spaced { margin-bottom: 3px; }
+    .labo-elo-label-spaced { margin-bottom: 0.1875rem; }
     .labo-select-tight { margin-bottom: 0; }
     .labo-analyse-row { display: flex; align-items: center; justify-content: space-between; }
     .labo-analyse-label { margin-bottom: 0; font-size: 0.8rem; }
-    .labo-analyse-toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-    .labo-analyse-checkbox { width: 14px; height: 14px; cursor: pointer; accent-color: #e94560; }
+    .labo-analyse-toggle { display: flex; align-items: center; gap: 0.375rem; cursor: pointer; }
+    .labo-analyse-checkbox { width: 0.875rem; height: 0.875rem; cursor: pointer; accent-color: #e94560; }
     .labo-analyse-activee { font-size: 0.8rem; color: #445; }
 
     /* Écran Labo — Position virtuelle + retour (issue #240 partie 4/4) */
-    .labo-pos-body { padding: 0 14px 12px; flex-direction: column; gap: 7px; }
+    .labo-pos-body { padding: 0 0.875rem 0.75rem; flex-direction: column; gap: 0.4375rem; }
     .labo-pos-file-input { display: none; }
-    .labo-pos-row { display: flex; gap: 6px; align-items: stretch; }
-    .labo-pgn-nav-body { flex-direction: column; gap: 5px; }
+    .labo-pos-row { display: flex; gap: 0.375rem; align-items: stretch; }
+    .labo-pgn-nav-body { flex-direction: column; gap: 0.3125rem; }
     .labo-pgn-info { font-size: 0.75rem; color: #3a5a7a; text-align: center; }
     .labo-pgn-san { text-align: center; font-size: 1.1rem; font-weight: bold; color: #1a2a3a; min-height: 1.4rem; }
-    .labo-pgn-nav-btns { display: flex; gap: 6px; }
-    .labo-pgn-nav-btn { flex: 1; margin-bottom: 0; padding: 5px; font-size: 0.82rem; }
+    .labo-pgn-nav-btns { display: flex; gap: 0.375rem; }
+    .labo-pgn-nav-btn { flex: 1; margin-bottom: 0; padding: 0.3125rem; font-size: 0.82rem; }
     .labo-btn-copy-style { margin-bottom: 0; background: #9ab8d8; color: #1a2a3a; border: 1px solid #2a5a8a; }
-    .labo-back-row { padding: 4px 0 8px; }
+    .labo-back-row { padding: 0.25rem 0 0.5rem; }
     .labo-btn-back { background: #c2d4e8; color: #1a2a3a; border: 1px solid #a0b8d0; margin-bottom: 0; }
 
     /* Sélecteur de classeur (basket-select) — réutilisé par Labo/Analyse/Outils */
-    .basket-select { flex: 1; position: relative; height: 34px; box-sizing: border-box; background: #a0b8d0; border: 1px solid #333; border-radius: 4px; padding: 4px 8px; font-size: 0.82rem; display: flex; align-items: center; justify-content: space-between; cursor: pointer; user-select: none; }
+    .basket-select { flex: 1; position: relative; height: 2.125rem; box-sizing: border-box; background: #a0b8d0; border: 1px solid #333; border-radius: 0.25rem; padding: 0.25rem 0.5rem; font-size: 0.82rem; display: flex; align-items: center; justify-content: space-between; cursor: pointer; user-select: none; }
     .basket-sel-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #556; }
-    .basket-sel-arrow { font-size: 0.6rem; margin-left: 4px; color: #1a2a3a; flex-shrink: 0; }
-    .basket-sel-list { position: absolute; left: 0; right: 0; background: #1a2a3a; border: 1px solid #a0b8d0; z-index: 200; max-height: 180px; overflow-y: auto; }
-    .basket-sel-list-down { top: 100%; border-top: none; border-radius: 0 0 4px 4px; }
-    .basket-sel-list-up { bottom: 100%; border-bottom: none; border-radius: 4px 4px 0 0; }
-    .basket-load-btn { margin-bottom: 0; padding: 0 12px; white-space: nowrap; height: 34px; box-sizing: border-box; }
+    .basket-sel-arrow { font-size: 0.6rem; margin-left: 0.25rem; color: #1a2a3a; flex-shrink: 0; }
+    .basket-sel-list { position: absolute; left: 0; right: 0; background: #1a2a3a; border: 1px solid #a0b8d0; z-index: 200; max-height: 11.25rem; overflow-y: auto; }
+    .basket-sel-list-down { top: 100%; border-top: none; border-radius: 0 0 0.25rem 0.25rem; }
+    .basket-sel-list-up { bottom: 100%; border-bottom: none; border-radius: 0.25rem 0.25rem 0 0; }
+    .basket-load-btn { margin-bottom: 0; padding: 0 0.75rem; white-space: nowrap; height: 2.125rem; box-sizing: border-box; }
 
     .coord-rank {
       display: flex;
       flex-direction: column;
       justify-content: space-around;
       height: var(--bd-size);
-      width: 16px;
+      width: 1rem;
       background: #c2d4e8;
       flex-shrink: 0;
     }
@@ -1099,7 +1110,7 @@
       display: flex;
       justify-content: space-around;
       width: var(--bd-size);
-      padding: 0 2px;
+      padding: 0 0.125rem;
       background: #c2d4e8;
     }
     .coord-file span {
@@ -1113,42 +1124,42 @@
     #panel {
       display: flex;
       flex-direction: column;
-      gap: 16px;
-      width: 450px;
+      gap: 1rem;
+      width: 28.125rem;
       min-width: 0;
     }
     #panel-playing, #panel-gameover, #panel-pause {
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 1rem;
     }
     #panel-pause {
-      gap: 12px;
+      gap: 0.75rem;
     }
     #panel-gameover {
-      gap: 12px;
+      gap: 0.75rem;
     }
 
     .card {
       background: #c2d4e8;
       border: 1px solid #a0b8d0;
-      border-radius: 10px;
-      padding: 18px;
+      border-radius: 0.625rem;
+      padding: 1.125rem;
       box-sizing: border-box;
       width: 100%;
     }
     .card h2 {
       font-size: 0.75rem;
       text-transform: uppercase;
-      letter-spacing: 2px;
+      letter-spacing: 0.125rem;
       color: #2a3a4a;
-      margin-bottom: 14px;
+      margin-bottom: 0.875rem;
       font-weight: 700;
     }
     /* Titre de card plus important */
     .card h2.card-title-lg {
       font-size: 0.9rem;
-      letter-spacing: 1.5px;
+      letter-spacing: 0.0938rem;
       color: #2a3a4a;
     }
 
@@ -1156,32 +1167,32 @@
     #turn-info.white   { color: #1a2a3a; }
     #turn-info.black   { color: #1a2a3a; }
     #turn-info.warning { color: #ff9800; animation: pulse-warn 1s infinite; }
-    @keyframes pulse-warn { 0%,100% { opacity:1; } 50% { opacity:0.5; } }
+    @keyframes pulse-warn { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
 
     #feedback-box {
       display: none;
-      border-radius: 6px;
-      padding: 12px;
-      margin-bottom: 8px;
+      border-radius: 0.375rem;
+      padding: 0.75rem;
+      margin-bottom: 0.5rem;
     }
     #feedback-box.bon        { background: #1b5e20; border-left: 4px solid #4caf50; }
     #feedback-box.imprecision { background: #e65100; border-left: 4px solid #ff9800; }
     #feedback-box.erreur     { background: #b71c1c; border-left: 4px solid #f44336; }
     #feedback-box.blunder    { background: #4a148c; border-left: 4px solid #9c27b0; }
 
-    #feedback-label { font-size: 1rem; font-weight: 700; margin-bottom: 4px; }
+    #feedback-label { font-size: 1rem; font-weight: 700; margin-bottom: 0.25rem; }
     #feedback-detail { font-size: 0.85rem; color: #1a2a3a; }
 
     .btn {
       display: block;
       width: 100%;
-      padding: 10px 16px;
+      padding: 0.625rem 1rem;
       border: none;
-      border-radius: 6px;
+      border-radius: 0.375rem;
       font-size: 0.9rem;
       cursor: pointer;
       transition: opacity 0.2s, transform 0.1s;
-      margin-bottom: 8px;
+      margin-bottom: 0.5rem;
       font-weight: 600;
     }
     .btn:hover  { opacity: 0.85; }
@@ -1195,16 +1206,16 @@
     /* ── Historique ── */
     #historique { overflow-y: auto; flex: 1; }
     #historique table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-    #historique td { padding: 2px 4px; white-space: nowrap; color: #1a2a3a; }
-    #historique th { padding: 2px 4px; font-weight: 700; color: #1a2a3a; font-size: 0.8rem; border-bottom: 1px solid #a0b8d0; }
+    #historique td { padding: 0.125rem 0.25rem; white-space: nowrap; color: #1a2a3a; }
+    #historique th { padding: 0.125rem 0.25rem; font-weight: 700; color: #1a2a3a; font-size: 0.8rem; border-bottom: 1px solid #a0b8d0; }
 
     .move-chip {
       display: inline-block;
-      padding: 2px 0;
+      padding: 0.125rem 0;
       font-size: 0.82rem;
       font-weight: 600;
       white-space: nowrap;
-      width: 56px;
+      width: 3.5rem;
       text-align: left;
       color: #1a2a3a;
     }
@@ -1217,7 +1228,7 @@
       font-size: 0.75rem;
       font-weight: 700;
       color: #e94560;
-      margin-left: 6px;
+      margin-left: 0.375rem;
     }
 
     /* ── Écran fin de partie ── */
@@ -1228,19 +1239,19 @@
     .gameover-result {
       font-size: 1.1rem;
       color: #1a2a3a;
-      margin-bottom: 8px;
+      margin-bottom: 0.5rem;
     }
 
     /* ── Toast ── */
     .toast {
       position: fixed;
-      bottom: 24px;
+      bottom: 1.5rem;
       left: 50%;
-      transform: translateX(-50%) translateY(20px);
+      transform: translateX(-50%) translateY(1.25rem);
       background: #c2d4e8;
       border: 1px solid #a0b8d0;
-      border-radius: 8px;
-      padding: 12px 24px;
+      border-radius: 0.5rem;
+      padding: 0.75rem 1.5rem;
       font-size: 0.95rem;
       color: #1a2a3a;
       opacity: 0;
@@ -1257,39 +1268,21 @@
     .toast.toast-warning { border-color: #ff9800; color: #ff9800; }
     .toast.toast-info    { border-color: #e94560; color: #1a2a3a; }
 
-    /* ── Responsive ── */
-    @media (max-width: 1000px) {
-      #screen-game {
-        grid-template-columns: 1fr;
-        padding: 12px;
-      }
-      #left-panel { width: 100%; }
-      #panel { width: 100%; }
-    }
+    /* ── Responsive ──
+       Un seul palier de bascule (res-small, < 1024px, voir index.html) :
+       la taille suit en continu l'unité de base ci-dessus, cette classe ne
+       gère plus que la DISPOSITION (colonne unique au lieu de la grille à
+       3 colonnes) quand la largeur devient trop étroite. */
 
-    /* ── res-medium : 1100-1399px ── */
-    .res-medium .menu-btn              { width: 260px; font-size: 0.9rem; }
-    .res-medium .menu-btn-wrap         { width: 260px; }
-    .res-medium .menu-card              { width: 260px; }
-    .res-medium .menu-card-head         { font-size: 0.9rem; }
-    .res-medium .menu-btn-desc         { width: 185px; font-size: 0.74rem; }
-    .res-medium .screen-board-layout,
-    .res-medium #screen-game,
-    .res-medium #screen-exercice-running,
-    .res-medium #screen-labo { grid-template-columns: 180px minmax(0,1fr) 320px !important; gap: 14px !important; padding: 12px 14px !important; }
-    .res-medium #screen-opening-explorer-play { grid-template-columns: 320px minmax(0,1fr) 200px !important; gap: 14px !important; padding: 12px 14px !important; }
-    .res-medium #left-panel            { width: 180px; }
-    .res-medium #panel                 { width: 320px; }
-
-    /* ── res-small : < 1100px ── */
-    .res-small .menu-btn               { width: 240px; font-size: 0.85rem; }
-    .res-small .menu-btn-wrap          { width: 240px; margin-bottom: 4px; }
-    .res-small .menu-card               { width: 240px; }
-    .res-small .menu-card-head          { font-size: 0.85rem; padding: 13px 14px 8px; }
+    /* ── res-small : < 1024px ── */
+    .res-small .menu-btn               { width: 15rem; font-size: 0.85rem; }
+    .res-small .menu-btn-wrap          { width: 15rem; margin-bottom: 0.25rem; }
+    .res-small .menu-card               { width: 15rem; }
+    .res-small .menu-card-head          { font-size: 0.85rem; padding: 0.8125rem 0.875rem 0.5rem; }
     .res-small .menu-btn-desc {
       position: static; transform: none;
-      width: 240px; margin-top: 4px;
-      border-radius: 0 0 8px 8px; font-size: 0.72rem;
+      width: 15rem; margin-top: 0.25rem;
+      border-radius: 0 0 0.5rem 0.5rem; font-size: 0.72rem;
     }
     .res-small .menu-btn-wrap:nth-child(odd) .menu-btn-desc,
     .res-small .menu-btn-wrap:nth-child(even) .menu-btn-desc { left: auto; right: auto; }
@@ -1299,7 +1292,7 @@
     .res-small #screen-game,
     .res-small #screen-exercice-running,
     .res-small #screen-labo,
-    .res-small #screen-opening-explorer-play { grid-template-columns: 1fr !important; padding: 10px !important; }
+    .res-small #screen-opening-explorer-play { grid-template-columns: 1fr !important; padding: 0.625rem !important; }
     .res-small #left-panel             { width: 100%; }
     .res-small #panel                  { width: 100%; }
 
@@ -1309,15 +1302,15 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 #modal-overlay { display: none; }
 #modal-overlay.open { display: flex; }
-.toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(20px); background:#c2d4e8; border:1px solid #a0b8d0; border-radius:8px; padding:12px 24px; font-size:0.95rem; color:#1a2a3a; opacity:0; transition:opacity 0.3s,transform 0.3s; z-index:200; pointer-events:none; }
-.toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
-.toast.toast-success { border-color:#4caf50; color:#4caf50; }
-.toast.toast-warning { border-color:#ff9800; color:#ff9800; }
+.toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%) translateY(1.25rem); background: #c2d4e8; border:1px solid #a0b8d0; border-radius: 0.5rem; padding: 0.75rem 1.5rem; font-size: 0.95rem; color: #1a2a3a; opacity: 0; transition: opacity 0.3s,transform 0.3s; z-index: 200; pointer-events: none; }
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.toast-success { border-color: #4caf50; color: #4caf50; }
+.toast.toast-warning { border-color: #ff9800; color: #ff9800; }
 /* Issue #329, point 2 : message persistant (ne disparaît pas seul) — bouton
    de fermeture cliquable, contrairement au toast éphémère normal. */
-.toast.toast-persistent { pointer-events:auto; display:flex; align-items:center; gap:10px; }
+.toast.toast-persistent { pointer-events: auto; display: flex; align-items: center; gap: 0.625rem; }
 .toast.toast-persistent .toast-close {
-  background:none; border:none; color:inherit; font-size:1.2rem; line-height:1; cursor:pointer; padding:0 2px;
+  background: none; border:none; color: inherit; font-size: 1.2rem; line-height: 1; cursor: pointer; padding: 0 0.125rem;
 }
 /* Issue #347, partie 2, point 1 : les toasts du mode Lichess restent
    affichés plus longtemps, voire de façon persistante — sans cette
@@ -1328,479 +1321,479 @@
    commune à tous les modes (un seul élément #toast partagé) : changement
    neutre pour un message court (déjà plus étroit que cette largeur
    maximale), voir rapport de clôture.*/
-.toast { max-width: min(90vw, 480px); white-space: normal; text-align: center; }
+.toast { max-width: min(90vw, 30rem); white-space: normal; text-align: center; }
 .pos-init-error { background: #b71c1c !important; }
 .sq-error { background: rgba(180,0,0,0.45) !important; }
-.feedback-box-pause { border-radius:6px; padding:10px 12px; }
-.feedback-box-pause.bon        { background:#1b5e20; border-left:4px solid #4caf50; }
-.feedback-box-pause.imprecision{ background:#e65100; border-left:4px solid #ff9800; }
-.feedback-box-pause.erreur     { background:#b71c1c; border-left:4px solid #f44336; }
-.feedback-box-pause.blunder    { background:#4a148c; border-left:4px solid #9c27b0; }
+.feedback-box-pause { border-radius: 0.375rem; padding: 0.625rem 0.75rem; }
+.feedback-box-pause.bon        { background: #1b5e20; border-left:4px solid #4caf50; }
+.feedback-box-pause.imprecision{ background: #e65100; border-left:4px solid #ff9800; }
+.feedback-box-pause.erreur     { background: #b71c1c; border-left:4px solid #f44336; }
+.feedback-box-pause.blunder    { background: #4a148c; border-left:4px solid #9c27b0; }
 .ghost-piece img { opacity: 0.45; }
 
 /* ── Outils Exercices ── */
-.outil-card { background:#fff; border:1px solid #a0b8d0; border-radius:10px; padding:18px 20px; }
-.outil-card.outil-disabled { opacity:0.5; }
-.outil-card-clickable { cursor:pointer; transition:opacity 0.18s, transform 0.1s; }
-.outil-card-clickable:hover  { opacity:0.9; transform:scale(1.01); }
-.outil-card-clickable:active { transform:scale(0.99); }
-.outil-card-header { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
-.outil-num { background:#e94560; color:#fff; border-radius:50%; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:0.85rem; flex-shrink:0; }
-.outil-title { font-weight:700; font-size:1.05rem; color:#1a2a3a; }
-.outil-desc { color:#3a5a7a; font-size:0.88rem; margin-bottom:10px; }
-.outil-desc.hidden { display:none; }
+.outil-card { background: #fff; border:1px solid #a0b8d0; border-radius: 0.625rem; padding: 1.125rem 1.25rem; }
+.outil-card.outil-disabled { opacity: 0.5; }
+.outil-card-clickable { cursor: pointer; transition: opacity 0.18s, transform 0.1s; }
+.outil-card-clickable:hover  { opacity: 0.9; transform: scale(1.01); }
+.outil-card-clickable:active { transform: scale(0.99); }
+.outil-card-header { display: flex; align-items: center; gap: 0.625rem; margin-bottom: 0.5rem; }
+.outil-num { background: #e94560; color: #fff; border-radius: 50%; width: 1.625rem; height: 1.625rem; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.85rem; flex-shrink: 0; }
+.outil-title { font-weight: 700; font-size: 1.05rem; color: #1a2a3a; }
+.outil-desc { color: #3a5a7a; font-size: 0.88rem; margin-bottom: 0.625rem; }
+.outil-desc.hidden { display: none; }
 
 /* ── Écran intermédiaire "Ouvertures" ── */
-.ouvertures-header { width:100%; max-width:760px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
-.ouvertures-h2 { margin:0; color:#1a2a3a; font-size:1.4rem; }
-.ouvertures-cards { width:100%; max-width:760px; display:flex; gap:20px; flex-wrap:wrap; justify-content:center; }
-.ouvertures-card { flex:1 1 280px; max-width:360px; }
-.ouvertures-chk-label { color:#1a2a3a; }
+.ouvertures-header { width: 100%; max-width: 47.5rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.ouvertures-h2 { margin: 0; color: #1a2a3a; font-size: 1.4rem; }
+.ouvertures-cards { width: 100%; max-width: 47.5rem; display: flex; gap: 1.25rem; flex-wrap: wrap; justify-content: center; }
+.ouvertures-card { flex: 1 1 17.5rem; max-width: 22.5rem; }
+.ouvertures-chk-label { color: #1a2a3a; }
 
 /* ── Écran "Opening Explorer" — sélection ── */
-.expl-select-header { width:100%; max-width:860px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
-.expl-select-h2 { margin:0; color:#1a2a3a; font-size:1.4rem; }
-.expl-select-card { width:100%; max-width:860px; }
-.expl-select-catalogue-list { display:flex; flex-direction:column; gap:6px; margin-top:10px; }
-.expl-select-lignes-list { display:flex; flex-direction:column; gap:10px; margin-top:10px; }
-.expl-select-vide { display:none; color:#888; font-size:0.85rem; }
+.expl-select-header { width: 100%; max-width: 53.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.expl-select-h2 { margin: 0; color: #1a2a3a; font-size: 1.4rem; }
+.expl-select-card { width: 100%; max-width: 53.75rem; }
+.expl-select-catalogue-list { display: flex; flex-direction: column; gap: 0.375rem; margin-top: 0.625rem; }
+.expl-select-lignes-list { display: flex; flex-direction: column; gap: 0.625rem; margin-top: 0.625rem; }
+.expl-select-vide { display: none; color: #888; font-size: 0.85rem; }
 
 /* ── Écran position initiale ── */
-.pos-init-board-col { display:flex; flex-direction:column; align-items:center; gap:0; }
-.pos-init-label { display:flex; align-items:center; gap:8px; padding:4px 0; font-size:1em; font-weight:bold; color:#1a2a3a; }
+.pos-init-board-col { display: flex; flex-direction: column; align-items: center; gap: 0; }
+.pos-init-label { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0; font-size: 1em; font-weight: bold; color: #1a2a3a; }
 /* Ligne coord-rank + échiquier (issue #363, partie 1) — même motif que
    .exr-board-row / .labo-board-coord-row. */
-.pos-init-board-row { display:flex; align-items:stretch; }
-.pos-init-panel { display:flex; flex-direction:column; gap:16px; }
-.pos-init-texte { color:#1a2a3a; font-size:0.9rem; line-height:1.7; margin-bottom:16px; }
-.pos-init-attente { display:flex; align-items:center; gap:10px; color:#2a3a4a; font-size:0.85rem; }
-.pos-init-spinner { width:14px; height:14px; border:2px solid #e94560; border-top-color:transparent; border-radius:50%; animation:spin 0.8s linear infinite; flex-shrink:0; }
+.pos-init-board-row { display: flex; align-items: stretch; }
+.pos-init-panel { display: flex; flex-direction: column; gap: 1rem; }
+.pos-init-texte { color: #1a2a3a; font-size: 0.9rem; line-height: 1.7; margin-bottom: 1rem; }
+.pos-init-attente { display: flex; align-items: center; gap: 0.625rem; color: #2a3a4a; font-size: 0.85rem; }
+.pos-init-spinner { width: 0.875rem; height: 0.875rem; border:2px solid #e94560; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; flex-shrink: 0; }
 
 /* ── Lichess : écran "à vous de jouer" (blancs, avant création de la partie)
    — carte verte pour un contraste immédiat avec la carte bleue "Position
    incorrecte" voisine (issue #317, point 1). Même palette que
    #feedback-box.bon (vert "succès" déjà utilisé ailleurs dans l'app). ── */
-.card-lichess-ready { background:#1b5e20; border-color:#4caf50; }
-.card-lichess-ready h2.card-title-lg { color:#e8f5e9; }
-.lichess-ready-message { color:#e8f5e9; font-size:1.3rem; font-weight:800; line-height:1.4; margin:0; }
+.card-lichess-ready { background: #1b5e20; border-color: #4caf50; }
+.card-lichess-ready h2.card-title-lg { color: #e8f5e9; }
+.lichess-ready-message { color: #e8f5e9; font-size: 1.3rem; font-weight: 800; line-height: 1.4; margin: 0; }
 
 /* ── Écran "Paramètres" ── */
-.screen-parametres { display:none; flex-direction:column; align-items:center; padding:24px; gap:20px; overflow-y:auto; width:100%; }
-.parametres-header { width:100%; max-width:860px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
-.parametres-h2 { margin:0; color:#1a2a3a; font-size:1.4rem; }
-.parametres-card { width:100%; max-width:860px; }
-.parametres-llm-fields { display:flex; flex-direction:column; gap:12px; }
-.parametres-llm-key-row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:4px; }
-.parametres-llm-key-hint { font-size:0.82rem; color:#3a5a7a; }
-.parametres-llm-key-delete { font-size:0.78rem; padding:4px 10px; }
-.parametres-lichess-test-row { display:flex; }
-.parametres-lichess-result { font-size:0.85rem; padding:8px 12px; border-radius:6px; display:none; }
-.parametres-lichess-result:not(:empty) { display:block; }
-.parametres-lichess-result.is-success { background:#e8f5e9; border:1px solid #4caf50; color:#2e7d32; }
-.parametres-lichess-result.is-warning { background:#fff3e0; border:1px solid #ff9800; color:#9a5a00; }
-.parametres-lichess-result.is-error { background:#ffebee; border:1px solid #e94560; color:#c0392b; }
-.parametres-tts-toggle { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
-.parametres-tts-checkbox { width:16px; height:16px; cursor:pointer; accent-color:#e94560; }
-.parametres-tts-rate-row { display:flex; align-items:center; gap:10px; }
-.parametres-tts-rate { width:200px; accent-color:#e94560; }
-.parametres-actions { width:100%; max-width:860px; display:flex; gap:10px; }
+.screen-parametres { display: none; flex-direction: column; align-items: center; padding: 1.5rem; gap: 1.25rem; overflow-y: auto; width: 100%; }
+.parametres-header { width: 100%; max-width: 53.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.parametres-h2 { margin: 0; color: #1a2a3a; font-size: 1.4rem; }
+.parametres-card { width: 100%; max-width: 53.75rem; }
+.parametres-llm-fields { display: flex; flex-direction: column; gap: 0.75rem; }
+.parametres-llm-key-row { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; margin-top: 0.25rem; }
+.parametres-llm-key-hint { font-size: 0.82rem; color: #3a5a7a; }
+.parametres-llm-key-delete { font-size: 0.78rem; padding: 0.25rem 0.625rem; }
+.parametres-lichess-test-row { display: flex; }
+.parametres-lichess-result { font-size: 0.85rem; padding: 0.5rem 0.75rem; border-radius: 0.375rem; display: none; }
+.parametres-lichess-result:not(:empty) { display: block; }
+.parametres-lichess-result.is-success { background: #e8f5e9; border:1px solid #4caf50; color: #2e7d32; }
+.parametres-lichess-result.is-warning { background: #fff3e0; border:1px solid #ff9800; color: #9a5a00; }
+.parametres-lichess-result.is-error { background: #ffebee; border:1px solid #e94560; color: #c0392b; }
+.parametres-tts-toggle { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+.parametres-tts-checkbox { width: 1rem; height: 1rem; cursor: pointer; accent-color: #e94560; }
+.parametres-tts-rate-row { display: flex; align-items: center; gap: 0.625rem; }
+.parametres-tts-rate { width: 12.5rem; accent-color: #e94560; }
+.parametres-actions { width: 100%; max-width: 53.75rem; display: flex; gap: 0.625rem; }
 
 /* ── Écran "Exercices" ── */
-.ex-titre { font-size:1.5rem; color:#e94560; font-weight:bold; }
-.ex-soustitre { font-size:0.85rem; color:#3a5a7a; margin-top:-10px; }
-.ex-variete-bar { display:flex; gap:24px; align-items:center; flex-wrap:wrap; justify-content:center; background:#c2d4e8; border:1px solid #a0b8d0; border-radius:8px; padding:12px 20px; }
-.ex-variete-group { display:flex; align-items:center; gap:10px; }
-.ex-variete-txt { color:#445; font-size:0.82rem; }
-.ex-variete-slider { width:90px; accent-color:#e94560; }
-.ex-variete-value { color:#1a2a3a; font-weight:bold; width:16px; }
-.ex-tabs { display:flex; gap:0; border-radius:8px; overflow:hidden; border:1px solid #a0b8d0; }
-.ex-tab-btn { padding:10px 32px; font-size:0.95rem; font-weight:bold; cursor:pointer; border:none; transition:opacity 0.15s; }
-.ex-tab-btn-active-init { background:#e8c840; color:#d8e4f0; }
-.ex-tab-btn-inactive-init { background:#c2d4e8; color:#3a5a7a; }
-.ex-drill-bar { display:none; width:100%; max-width:960px; background:#c2d4e8; border:1px solid #a0b8d0; border-radius:8px; padding:8px 12px; margin-bottom:8px; align-items:center; gap:8px; }
-.ex-drill-count { font-size:0.82rem; color:#3a5a7a; flex:1; }
-.ex-drill-btn-menu { padding:7px 14px; font-size:0.82rem; background:#c2d4e8; color:#1a2a3a; border:1px solid #333; }
-.ex-drill-btn-launch { padding:7px 18px; font-size:0.85rem; }
-.ex-ouvertures-list { width:100%; max-width:960px; }
+.ex-titre { font-size: 1.5rem; color: #e94560; font-weight: bold; }
+.ex-soustitre { font-size: 0.85rem; color: #3a5a7a; margin-top: -0.625rem; }
+.ex-variete-bar { display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; justify-content: center; background: #c2d4e8; border:1px solid #a0b8d0; border-radius: 0.5rem; padding: 0.75rem 1.25rem; }
+.ex-variete-group { display: flex; align-items: center; gap: 0.625rem; }
+.ex-variete-txt { color: #445; font-size: 0.82rem; }
+.ex-variete-slider { width: 5.625rem; accent-color: #e94560; }
+.ex-variete-value { color: #1a2a3a; font-weight: bold; width: 1rem; }
+.ex-tabs { display: flex; gap: 0; border-radius: 0.5rem; overflow: hidden; border:1px solid #a0b8d0; }
+.ex-tab-btn { padding: 0.625rem 2rem; font-size: 0.95rem; font-weight: bold; cursor: pointer; border:none; transition: opacity 0.15s; }
+.ex-tab-btn-active-init { background: #e8c840; color: #d8e4f0; }
+.ex-tab-btn-inactive-init { background: #c2d4e8; color: #3a5a7a; }
+.ex-drill-bar { display: none; width: 100%; max-width: 60rem; background: #c2d4e8; border:1px solid #a0b8d0; border-radius: 0.5rem; padding: 0.5rem 0.75rem; margin-bottom: 0.5rem; align-items: center; gap: 0.5rem; }
+.ex-drill-count { font-size: 0.82rem; color: #3a5a7a; flex: 1; }
+.ex-drill-btn-menu { padding: 0.4375rem 0.875rem; font-size: 0.82rem; background: #c2d4e8; color: #1a2a3a; border:1px solid #333; }
+.ex-drill-btn-launch { padding: 0.4375rem 1.125rem; font-size: 0.85rem; }
+.ex-ouvertures-list { width: 100%; max-width: 60rem; }
 
 /* ── Écran "Exercice en cours" (issue #229) ── */
-.exr-col-left { display:flex; flex-direction:column; gap:8px; }
-.exr-card-sm { padding:12px 14px; }
-.exr-card-md { padding:14px 16px; }
-.exr-card-actions { padding:14px 16px; display:flex; flex-direction:column; gap:8px; }
-.exr-run-nom { color:#e94560; font-size:0.85rem; margin-bottom:8px; }
-.exr-run-status { font-size:0.9rem; font-weight:600; color:#1a2a3a; margin-bottom:8px; }
-.exr-run-info { font-size:0.8rem; color:#445; line-height:1.6; }
-.exr-run-instructions { margin-top:10px; font-size:0.78rem; color:#4caf50; line-height:1.5; padding:8px; background:#0a2a1a; border-radius:4px; border-left:3px solid #4caf50; }
-.exr-run-book-moves { font-size:0.82rem; color:#4caf50; }
-.exr-col-center { display:flex; flex-direction:column; align-items:center; justify-content:center; min-width:0; max-height:calc(100vh - 60px); overflow:hidden; }
-.exr-spinner-text { color:#3a5a7a; font-size:0.85rem; margin-top:14px; }
-.exr-board-wrapper { min-width:0; display:flex; flex-direction:column; border:2px solid #a0b8d0; border-radius:4px; overflow:hidden; }
-.exr-player-row { padding:4px 6px; background:#a0b8d0; }
-.exr-player-top { color:#445; font-weight:bold; font-size:0.85rem; }
-.exr-player-bottom { color:#1a2a3a; font-weight:bold; font-size:0.85rem; }
-.exr-board-row { display:flex; align-items:stretch; }
-.exr-coord-file { width:100%; }
-.exr-feedback { margin-top:8px; padding:8px 16px; border-radius:6px; font-size:0.9rem; display:none; text-align:center; font-weight:600; }
-.exr-col-right { display:flex; flex-direction:column; gap:10px; overflow-y:auto; max-height:calc(100vh - 60px); }
-.exr-run-moves-count { font-size:1.2rem; font-weight:bold; color:#1a2a3a; text-align:center; }
-.exr-run-variete { font-size:0.75rem; color:#3a5a7a; text-align:center; margin-top:4px; }
-.exr-btn-mb0 { margin-bottom:0; }
-.exr-btn-sync { margin-bottom:0; background:#a0b8d0; border:1px solid #4caf50; color:#4caf50; }
-.exr-btn-continuer { margin-bottom:0; display:none; background:#2e7d32; color:#fff; }
+.exr-col-left { display: flex; flex-direction: column; gap: 0.5rem; }
+.exr-card-sm { padding: 0.75rem 0.875rem; }
+.exr-card-md { padding: 0.875rem 1rem; }
+.exr-card-actions { padding: 0.875rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.exr-run-nom { color: #e94560; font-size: 0.85rem; margin-bottom: 0.5rem; }
+.exr-run-status { font-size: 0.9rem; font-weight: 600; color: #1a2a3a; margin-bottom: 0.5rem; }
+.exr-run-info { font-size: 0.8rem; color: #445; line-height: 1.6; }
+.exr-run-instructions { margin-top: 0.625rem; font-size: 0.78rem; color: #4caf50; line-height: 1.5; padding: 0.5rem; background: #0a2a1a; border-radius: 0.25rem; border-left:3px solid #4caf50; }
+.exr-run-book-moves { font-size: 0.82rem; color: #4caf50; }
+.exr-col-center { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; max-height: calc(100vh - 3.75rem); overflow: hidden; }
+.exr-spinner-text { color: #3a5a7a; font-size: 0.85rem; margin-top: 0.875rem; }
+.exr-board-wrapper { min-width: 0; display: flex; flex-direction: column; border:2px solid #a0b8d0; border-radius: 0.25rem; overflow: hidden; }
+.exr-player-row { padding: 0.25rem 0.375rem; background: #a0b8d0; }
+.exr-player-top { color: #445; font-weight: bold; font-size: 0.85rem; }
+.exr-player-bottom { color: #1a2a3a; font-weight: bold; font-size: 0.85rem; }
+.exr-board-row { display: flex; align-items: stretch; }
+.exr-coord-file { width: 100%; }
+.exr-feedback { margin-top: 0.5rem; padding: 0.5rem 1rem; border-radius: 0.375rem; font-size: 0.9rem; display: none; text-align: center; font-weight: 600; }
+.exr-col-right { display: flex; flex-direction: column; gap: 0.625rem; overflow-y: auto; max-height: calc(100vh - 3.75rem); }
+.exr-run-moves-count { font-size: 1.2rem; font-weight: bold; color: #1a2a3a; text-align: center; }
+.exr-run-variete { font-size: 0.75rem; color: #3a5a7a; text-align: center; margin-top: 0.25rem; }
+.exr-btn-mb0 { margin-bottom: 0; }
+.exr-btn-sync { margin-bottom: 0; background: #a0b8d0; border:1px solid #4caf50; color: #4caf50; }
+.exr-btn-continuer { margin-bottom: 0; display: none; background: #2e7d32; color: #fff; }
 
 /* ── Écran "Retranscription" (issue #230) ── */
-.retrans-resume-banner { display:none; background:#1a3a1a; border:1px solid #4caf50; border-radius:8px; padding:12px 16px; margin-bottom:16px; width:380px; text-align:center; }
-.retrans-resume-title { color:#4caf50; font-weight:bold; margin-bottom:6px; }
-.retrans-resume-info { color:#cfe8cf; font-size:0.85rem; margin-bottom:10px; }
-.retrans-resume-actions { display:flex; gap:8px; }
-.retrans-resume-btn { flex:1; padding:6px; }
-.retrans-tabs { display:flex; gap:0; border-radius:8px; overflow:hidden; border:1px solid #a0b8d0; margin-bottom:16px; width:380px; }
-.retrans-tab-btn { flex:1; padding:10px; font-size:0.9rem; font-weight:bold; cursor:pointer; border:none; transition:0.15s; }
-.retrans-tab-btn-active-init { background:#e94560; color:white; }
-.retrans-tab-btn-inactive-init { background:#c2d4e8; color:#3a5a7a; }
-.retrans-form-card { width:380px; }
-.retrans-form-card-hidden-init { display:none; }
-.retrans-form-actions { display:flex; gap:8px; margin-top:8px; }
-.retrans-btn-flex1 { flex:1; }
-.retrans-btn-flex2 { flex:2; }
-.retrans-camp-row { display:flex; gap:8px; margin-bottom:16px; }
-.retrans-camp-btn { flex:1; padding:8px; }
-.retrans-camp-btn-white-init { background:#e8c840; border:1px solid #e8c840; color:#d8e4f0; font-weight:bold; }
-.retrans-camp-btn-black-init { background:#c2d4e8; border:1px solid #a0b8d0; color:#3a5a7a; }
+.retrans-resume-banner { display: none; background: #1a3a1a; border:1px solid #4caf50; border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 1rem; width: 23.75rem; text-align: center; }
+.retrans-resume-title { color: #4caf50; font-weight: bold; margin-bottom: 0.375rem; }
+.retrans-resume-info { color: #cfe8cf; font-size: 0.85rem; margin-bottom: 0.625rem; }
+.retrans-resume-actions { display: flex; gap: 0.5rem; }
+.retrans-resume-btn { flex: 1; padding: 0.375rem; }
+.retrans-tabs { display: flex; gap: 0; border-radius: 0.5rem; overflow: hidden; border:1px solid #a0b8d0; margin-bottom: 1rem; width: 23.75rem; }
+.retrans-tab-btn { flex: 1; padding: 0.625rem; font-size: 0.9rem; font-weight: bold; cursor: pointer; border:none; transition: 0.15s; }
+.retrans-tab-btn-active-init { background: #e94560; color: white; }
+.retrans-tab-btn-inactive-init { background: #c2d4e8; color: #3a5a7a; }
+.retrans-form-card { width: 23.75rem; }
+.retrans-form-card-hidden-init { display: none; }
+.retrans-form-actions { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+.retrans-btn-flex1 { flex: 1; }
+.retrans-btn-flex2 { flex: 2; }
+.retrans-camp-row { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.retrans-camp-btn { flex: 1; padding: 0.5rem; }
+.retrans-camp-btn-white-init { background: #e8c840; border:1px solid #e8c840; color: #d8e4f0; font-weight: bold; }
+.retrans-camp-btn-black-init { background: #c2d4e8; border:1px solid #a0b8d0; color: #3a5a7a; }
 
 /* ── Écran "Retranscription" — partie en cours (issue #231) ── */
-.retrans-game-left { width:220px; display:flex; flex-direction:column; gap:10px; }
-.retrans-game-info-card { padding:14px; }
-.retrans-game-title { font-weight:bold; color:#e94560; margin-bottom:6px; }
-.retrans-game-turn { font-size:0.85rem; color:#445; margin-bottom:10px; }
-.retrans-game-status { font-size:0.82rem; color:#445; }
-.retrans-game-history-card { padding:14px; flex:1; overflow-y:auto; }
-.retrans-game-history { font-size:0.82rem; line-height:1.8; }
-.retrans-game-center { display:flex; flex-direction:column; align-items:center; gap:4px; }
-.retrans-game-player-top { font-size:0.85rem; font-weight:600; color:#445; padding:4px 0; text-align:center; width:100%; }
-.retrans-game-board-wrapper { min-width:0; display:flex; flex-direction:row; border:2px solid #a0b8d0; border-radius:4px; overflow:hidden; }
-.retrans-game-board-col { display:flex; flex-direction:column; }
-.retrans-game-player-bottom { font-size:0.85rem; font-weight:600; color:#1a2a3a; padding:4px 0; text-align:center; width:100%; }
-.retrans-game-hint { font-size:0.78rem; color:#3a5a7a; }
-.retrans-game-right { width:200px; display:flex; flex-direction:column; gap:10px; }
-.retrans-game-actions-card { padding:14px; }
-.retrans-game-btn-undo { width:100%; margin-bottom:8px; }
-.retrans-game-btn-flip { width:100%; margin-bottom:8px; background:#c2d4e8; border:1px solid #a0b8d0; color:#445; }
-.retrans-game-btn-save-continue { width:100%; margin-bottom:8px; display:none; }
-.retrans-game-btn-end-blancs { width:100%; margin-bottom:4px; background:#1a2a1a; color:#4caf50; border:1px solid #4caf50; }
-.retrans-game-btn-end-noirs { width:100%; margin-bottom:4px; background:#2a1a1a; color:#e94560; border:1px solid #e94560; }
-.retrans-game-btn-end-nulle { width:100%; margin-bottom:8px; background:#1a1a2a; color:#3a5a7a; border:1px solid #445; }
-.retrans-game-btn-end-sauver { width:100%; margin-bottom:4px; font-size:0.82rem; }
-.retrans-game-corbeille-row { display:flex; gap:6px; align-items:center; margin-bottom:4px; }
-.retrans-game-btn-corbeille { flex:1; margin-bottom:0; font-size:0.82rem; background:#2a5a4a; color:#e0e0e0; border:1px solid #1a4a3a; }
-.retrans-game-btn-quitter { width:100%; font-size:0.82rem; background:#c2d4e8; border:1px solid #333; color:#3a5a7a; }
+.retrans-game-left { width: 13.75rem; display: flex; flex-direction: column; gap: 0.625rem; }
+.retrans-game-info-card { padding: 0.875rem; }
+.retrans-game-title { font-weight: bold; color: #e94560; margin-bottom: 0.375rem; }
+.retrans-game-turn { font-size: 0.85rem; color: #445; margin-bottom: 0.625rem; }
+.retrans-game-status { font-size: 0.82rem; color: #445; }
+.retrans-game-history-card { padding: 0.875rem; flex: 1; overflow-y: auto; }
+.retrans-game-history { font-size: 0.82rem; line-height: 1.8; }
+.retrans-game-center { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
+.retrans-game-player-top { font-size: 0.85rem; font-weight: 600; color: #445; padding: 0.25rem 0; text-align: center; width: 100%; }
+.retrans-game-board-wrapper { min-width: 0; display: flex; flex-direction: row; border:2px solid #a0b8d0; border-radius: 0.25rem; overflow: hidden; }
+.retrans-game-board-col { display: flex; flex-direction: column; }
+.retrans-game-player-bottom { font-size: 0.85rem; font-weight: 600; color: #1a2a3a; padding: 0.25rem 0; text-align: center; width: 100%; }
+.retrans-game-hint { font-size: 0.78rem; color: #3a5a7a; }
+.retrans-game-right { width: 12.5rem; display: flex; flex-direction: column; gap: 0.625rem; }
+.retrans-game-actions-card { padding: 0.875rem; }
+.retrans-game-btn-undo { width: 100%; margin-bottom: 0.5rem; }
+.retrans-game-btn-flip { width: 100%; margin-bottom: 0.5rem; background: #c2d4e8; border:1px solid #a0b8d0; color: #445; }
+.retrans-game-btn-save-continue { width: 100%; margin-bottom: 0.5rem; display: none; }
+.retrans-game-btn-end-blancs { width: 100%; margin-bottom: 0.25rem; background: #1a2a1a; color: #4caf50; border:1px solid #4caf50; }
+.retrans-game-btn-end-noirs { width: 100%; margin-bottom: 0.25rem; background: #2a1a1a; color: #e94560; border:1px solid #e94560; }
+.retrans-game-btn-end-nulle { width: 100%; margin-bottom: 0.5rem; background: #1a1a2a; color: #3a5a7a; border:1px solid #445; }
+.retrans-game-btn-end-sauver { width: 100%; margin-bottom: 0.25rem; font-size: 0.82rem; }
+.retrans-game-corbeille-row { display: flex; gap: 0.375rem; align-items: center; margin-bottom: 0.25rem; }
+.retrans-game-btn-corbeille { flex: 1; margin-bottom: 0; font-size: 0.82rem; background: #2a5a4a; color: #e0e0e0; border:1px solid #1a4a3a; }
+.retrans-game-btn-quitter { width: 100%; font-size: 0.82rem; background: #c2d4e8; border:1px solid #333; color: #3a5a7a; }
 
 /* ── Écran "Opening Explorer" — partie en cours (issue #232) ── */
-.expl-play-left { display:flex; flex-direction:column; gap:10px; overflow-y:auto; max-height:calc(100vh - 60px); }
-.expl-play-explanation-card { padding:14px 16px; }
-.expl-play-explanation-text { font-size:0.85rem; color:#3a5a7a; line-height:1.5; }
-.expl-play-chat-card { padding:14px 16px; display:flex; flex-direction:column; gap:8px; }
-.expl-play-chat-history { font-size:0.82rem; color:#3a5a7a; max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
-.expl-play-chat-input-row { display:flex; gap:6px; }
-.expl-play-chat-input { flex:1; padding:6px 10px; border:1px solid #a0b8d0; border-radius:6px; font-size:0.85rem; }
-.expl-play-chat-send-btn { margin:0; padding:6px 12px; font-size:0.82rem; }
-.expl-play-center { display:flex; flex-direction:column; align-items:center; justify-content:center; min-width:0; max-height:calc(100vh - 60px); overflow:hidden; }
-.expl-play-board-wrapper { min-width:0; display:flex; flex-direction:column; border:2px solid #a0b8d0; border-radius:4px; overflow:hidden; }
-.expl-play-player-row { padding:4px 6px; background:#a0b8d0; }
-.expl-play-player-top { color:#445; font-weight:bold; font-size:0.85rem; }
-.expl-play-player-bottom { color:#1a2a3a; font-weight:bold; font-size:0.85rem; }
-.expl-play-board-row { display:flex; align-items:stretch; }
-.expl-play-board-pos { position:relative; display:inline-block; }
-.expl-play-arrows-svg { position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
-.expl-play-coord-file { width:100%; }
-.expl-play-nav-row { display:flex; gap:10px; margin-top:14px; }
-.expl-play-btn-prev { background:#c2d4e8; color:#1a2a3a; border:1px solid #a0b8d0; margin-top:0; }
-.expl-play-btn-next { margin-top:0; }
-.expl-play-right { display:flex; flex-direction:column; gap:8px; overflow-y:auto; max-height:calc(100vh - 60px); }
-.expl-play-tts-row { display:flex; align-items:center; gap:8px; align-self:flex-start; }
-.expl-play-tts-toggle { background:none; border:1px solid #a0b8d0; border-radius:6px; padding:3px 10px; font-size:1rem; line-height:1.4; cursor:pointer; }
-.expl-play-tts-volume { width:90px; accent-color:#e94560; }
-.expl-play-info-card { padding:12px 14px; }
-.expl-play-nom { color:#e94560; font-size:0.85rem; margin-bottom:8px; }
-.expl-play-coup-courant { font-size:0.9rem; font-weight:600; color:#1a2a3a; }
-.expl-play-moves-card { padding:14px 16px; }
-.expl-play-actions-card { padding:14px 16px; display:flex; flex-direction:column; gap:8px; }
-.expl-play-btn-back { background:#c2d4e8; color:#1a2a3a; border:1px solid #a0b8d0; margin-bottom:0; }
+.expl-play-left { display: flex; flex-direction: column; gap: 0.625rem; overflow-y: auto; max-height: calc(100vh - 3.75rem); }
+.expl-play-explanation-card { padding: 0.875rem 1rem; }
+.expl-play-explanation-text { font-size: 0.85rem; color: #3a5a7a; line-height: 1.5; }
+.expl-play-chat-card { padding: 0.875rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.expl-play-chat-history { font-size: 0.82rem; color: #3a5a7a; max-height: 12.5rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.375rem; }
+.expl-play-chat-input-row { display: flex; gap: 0.375rem; }
+.expl-play-chat-input { flex: 1; padding: 0.375rem 0.625rem; border:1px solid #a0b8d0; border-radius: 0.375rem; font-size: 0.85rem; }
+.expl-play-chat-send-btn { margin: 0; padding: 0.375rem 0.75rem; font-size: 0.82rem; }
+.expl-play-center { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; max-height: calc(100vh - 3.75rem); overflow: hidden; }
+.expl-play-board-wrapper { min-width: 0; display: flex; flex-direction: column; border:2px solid #a0b8d0; border-radius: 0.25rem; overflow: hidden; }
+.expl-play-player-row { padding: 0.25rem 0.375rem; background: #a0b8d0; }
+.expl-play-player-top { color: #445; font-weight: bold; font-size: 0.85rem; }
+.expl-play-player-bottom { color: #1a2a3a; font-weight: bold; font-size: 0.85rem; }
+.expl-play-board-row { display: flex; align-items: stretch; }
+.expl-play-board-pos { position: relative; display: inline-block; }
+.expl-play-arrows-svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.expl-play-coord-file { width: 100%; }
+.expl-play-nav-row { display: flex; gap: 0.625rem; margin-top: 0.875rem; }
+.expl-play-btn-prev { background: #c2d4e8; color: #1a2a3a; border:1px solid #a0b8d0; margin-top: 0; }
+.expl-play-btn-next { margin-top: 0; }
+.expl-play-right { display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto; max-height: calc(100vh - 3.75rem); }
+.expl-play-tts-row { display: flex; align-items: center; gap: 0.5rem; align-self: flex-start; }
+.expl-play-tts-toggle { background: none; border:1px solid #a0b8d0; border-radius: 0.375rem; padding: 0.1875rem 0.625rem; font-size: 1rem; line-height: 1.4; cursor: pointer; }
+.expl-play-tts-volume { width: 5.625rem; accent-color: #e94560; }
+.expl-play-info-card { padding: 0.75rem 0.875rem; }
+.expl-play-nom { color: #e94560; font-size: 0.85rem; margin-bottom: 0.5rem; }
+.expl-play-coup-courant { font-size: 0.9rem; font-weight: 600; color: #1a2a3a; }
+.expl-play-moves-card { padding: 0.875rem 1rem; }
+.expl-play-actions-card { padding: 0.875rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.expl-play-btn-back { background: #c2d4e8; color: #1a2a3a; border:1px solid #a0b8d0; margin-bottom: 0; }
 
 /* ── Écran connexion échiquier (issue #233) ── */
-.screen-connecting { display:none; flex:1; flex-direction:column; align-items:center; justify-content:center; gap:20px; }
-.connecting-icon { font-size:2rem; }
-.connecting-msg { font-size:1.2rem; color:#e0e0e0; }
-.connecting-sub { color:#888; font-size:0.9rem; }
-.connecting-spinner { width:40px; height:40px; border:3px solid #e94560; border-top-color:transparent; border-radius:50%; animation:spin 0.8s linear infinite; }
+.screen-connecting { display: none; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 1.25rem; }
+.connecting-icon { font-size: 2rem; }
+.connecting-msg { font-size: 1.2rem; color: #e0e0e0; }
+.connecting-sub { color: #888; font-size: 0.9rem; }
+.connecting-spinner { width: 2.5rem; height: 2.5rem; border:3px solid #e94560; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
 
 /* ── Outil 1 — formulaire ajout ouverture ── */
-.add-field { display:flex; flex-direction:column; gap:3px; }
-.add-label { font-size:0.82rem; font-weight:600; color:#3a5a7a; }
-.add-input { padding:6px 8px; border:1px solid #a0b8d0; border-radius:6px; background:#f0f4f8; color:#1a2a3a; font-size:0.9rem; }
-.add-input:focus { outline:none; border-color:#e94560; }
+.add-field { display: flex; flex-direction: column; gap: 0.1875rem; }
+.add-label { font-size: 0.82rem; font-weight: 600; color: #3a5a7a; }
+.add-input { padding: 0.375rem 0.5rem; border:1px solid #a0b8d0; border-radius: 0.375rem; background: #f0f4f8; color: #1a2a3a; font-size: 0.9rem; }
+.add-input:focus { outline:none; border-color: #e94560; }
 
 /* ── Icône d'aide « ? » près des zones panier ── */
 .aide-panier-icone {
-  flex-shrink:0; align-self:center;
-  width:20px; height:20px; border-radius:50%;
-  background:#3a5a7a; color:#e8f0f8;
-  font-size:0.72rem; font-weight:700; font-family:sans-serif;
-  display:inline-flex; align-items:center; justify-content:center;
-  cursor:pointer; user-select:none;
-  transition:background 0.15s;
+  flex-shrink: 0; align-self: center;
+  width: 1.25rem; height: 1.25rem; border-radius: 50%;
+  background: #3a5a7a; color: #e8f0f8;
+  font-size: 0.72rem; font-weight: 700; font-family: sans-serif;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; user-select: none;
+  transition: background 0.15s;
 }
-.aide-panier-icone:hover { background:#e94560; }
+.aide-panier-icone:hover { background: #e94560; }
 
 /* ── Opening Explorer — rendu Markdown explications LLM ── */
 #explorer-explanation p, #explorer-chat-history p {
-  margin: 0 0 6px 0;
+  margin: 0 0 0.375rem 0;
 }
 #explorer-explanation h3, #explorer-explanation h4,
 #explorer-chat-history h3, #explorer-chat-history h4 {
   font-size: 0.85rem; font-weight: 700;
-  margin: 6px 0 3px 0; color: #1a2a3a;
+  margin: 0.375rem 0 0.1875rem 0; color: #1a2a3a;
 }
 #explorer-explanation strong, #explorer-chat-history strong {
   color: #1a2a3a; font-weight: 700;
 }
 
 /* ── Écran #screen-game — en-tête, barre WDL, panneau "Pendant la partie" (issue #241 partie 1/4) ── */
-.game-hist-card { height: calc(100vh - 110px); display:flex; flex-direction:column; }
-.game-legende { border-top:1px solid #a0b8d0; padding-top:10px; margin-top:8px; font-size:0.72rem; color:#1a2a3a; }
-.game-legende-title { font-weight:600; margin-bottom:4px; font-size:0.75rem; }
-.game-legende-table { width:100%; border-collapse:collapse; }
-.game-legende-sample { width:44px; }
-.game-legende-bon td         { color:#1a2a3a; }
-.game-legende-imprecision td { color:#f0a500; }
-.game-legende-erreur td      { color:#e05000; }
-.game-legende-gaffe td       { color:#9b00e0; }
+.game-hist-card { height: calc(100vh - 6.875rem); display: flex; flex-direction: column; }
+.game-legende { border-top:1px solid #a0b8d0; padding-top: 0.625rem; margin-top: 0.5rem; font-size: 0.72rem; color: #1a2a3a; }
+.game-legende-title { font-weight: 600; margin-bottom: 0.25rem; font-size: 0.75rem; }
+.game-legende-table { width: 100%; border-collapse: collapse; }
+.game-legende-sample { width: 2.75rem; }
+.game-legende-bon td         { color: #1a2a3a; }
+.game-legende-imprecision td { color: #f0a500; }
+.game-legende-erreur td      { color: #e05000; }
+.game-legende-gaffe td       { color: #9b00e0; }
 
-.game-wdl-container { margin-top:4px; width:100%; }
-.game-wdl-bar { display:flex; height:8px; border-radius:4px; overflow:hidden; width:100%; }
-.game-wdl-seg  { height:100%; transition:width 0.4s; }
-.game-wdl-win  { background:#4caf50; }
-.game-wdl-draw { background:#888; }
-.game-wdl-loss { background:#e94560; }
-.game-wdl-pct-row  { display:flex; justify-content:space-between; font-size:0.7rem; color:#666; margin-top:2px; }
-.game-wdl-pct-win  { color:#4caf50; }
-.game-wdl-pct-draw { color:#888; }
-.game-wdl-pct-loss { color:#e94560; }
+.game-wdl-container { margin-top: 0.25rem; width: 100%; }
+.game-wdl-bar { display: flex; height: 0.5rem; border-radius: 0.25rem; overflow: hidden; width: 100%; }
+.game-wdl-seg  { height: 100%; transition: width 0.4s; }
+.game-wdl-win  { background: #4caf50; }
+.game-wdl-draw { background: #888; }
+.game-wdl-loss { background: #e94560; }
+.game-wdl-pct-row  { display: flex; justify-content: space-between; font-size: 0.7rem; color: #666; margin-top: 0.125rem; }
+.game-wdl-pct-win  { color: #4caf50; }
+.game-wdl-pct-draw { color: #888; }
+.game-wdl-pct-loss { color: #e94560; }
 
-.game-btn-flip { background:none; border:none; color:#3a5a7a; cursor:pointer; font-size:0.8rem; padding:2px 6px; margin-left:auto; opacity:0.6; transition:opacity 0.2s; }
-.game-btn-flip:hover { opacity:1; }
+.game-btn-flip { background: none; border:none; color: #3a5a7a; cursor: pointer; font-size: 0.8rem; padding: 0.125rem 0.375rem; margin-left: auto; opacity: 0.6; transition: opacity 0.2s; }
+.game-btn-flip:hover { opacity: 1; }
 
-.game-subtitle-text { color:#445; margin-bottom:14px; font-size:0.9rem; }
-.game-pause-row { align-items:center; gap:10px; }
-.game-pause-label { font-size:0.8rem; color:#3a5a7a; white-space:nowrap; }
-.game-pause-select { flex:1; background:#a0b8d0; color:#1a2a3a; border:1px solid #7a9ab8; border-radius:4px; padding:4px 8px; font-size:0.82rem; }
+.game-subtitle-text { color: #445; margin-bottom: 0.875rem; font-size: 0.9rem; }
+.game-pause-row { align-items: center; gap: 0.625rem; }
+.game-pause-label { font-size: 0.8rem; color: #3a5a7a; white-space: nowrap; }
+.game-pause-select { flex: 1; background: #a0b8d0; color: #1a2a3a; border:1px solid #7a9ab8; border-radius: 0.25rem; padding: 0.25rem 0.5rem; font-size: 0.82rem; }
 
-.game-btn-sequence { background:#9ab8d8; color:#1a2a3a; border:1px solid #2a5a8a; }
-.game-actions-card { flex-direction:column; gap:8px; }
-.game-btn-pause  { background:#9ab8d8; color:#1a2a3a; border:1px solid #2a5a8a; }
-.game-btn-nulle  { background:#4a4a6a; color:#e0e0e0; }
-.game-btn-quitter { background:#c2d4e8; color:#1a2a3a; border:1px solid #a0b8d0; }
+.game-btn-sequence { background: #9ab8d8; color: #1a2a3a; border:1px solid #2a5a8a; }
+.game-actions-card { flex-direction: column; gap: 0.5rem; }
+.game-btn-pause  { background: #9ab8d8; color: #1a2a3a; border:1px solid #2a5a8a; }
+.game-btn-nulle  { background: #4a4a6a; color: #e0e0e0; }
+.game-btn-quitter { background: #c2d4e8; color: #1a2a3a; border:1px solid #a0b8d0; }
 
 /* ── Écran #screen-game — panneau "Pause" (issue #242 partie 2/4) ── */
-.game-pause-card { padding:14px 16px; }
-.game-pause-info-text { color:#445; font-size:0.9rem; margin-top:4px; margin-bottom:8px; }
-.game-pause-feedback-label { font-size:1rem; font-weight:700; margin-bottom:4px; color:#f0f0f0; }
-.game-pause-feedback-detail { font-size:0.85rem; color:#f0f0f0; }
-.game-pause-move-san { text-align:center; font-size:1.6rem; font-weight:bold; color:#1a2a3a; min-height:2rem; margin-bottom:10px; }
-.game-pause-nav-row { display:flex; gap:8px; }
-.game-pause-nav-btn { flex:1; margin-bottom:0; padding:8px; }
-.game-pause-actions-card { padding:14px 16px; display:flex; flex-direction:column; gap:8px; }
-.game-btn-pause-continuer { background:#2e7d32; }
-.game-btn-changer-couleur { background:#a0b8d0; color:#1a2a3a; border:1px solid #e94560; }
+.game-pause-card { padding: 0.875rem 1rem; }
+.game-pause-info-text { color: #445; font-size: 0.9rem; margin-top: 0.25rem; margin-bottom: 0.5rem; }
+.game-pause-feedback-label { font-size: 1rem; font-weight: 700; margin-bottom: 0.25rem; color: #f0f0f0; }
+.game-pause-feedback-detail { font-size: 0.85rem; color: #f0f0f0; }
+.game-pause-move-san { text-align: center; font-size: 1.6rem; font-weight: bold; color: #1a2a3a; min-height: 2rem; margin-bottom: 0.625rem; }
+.game-pause-nav-row { display: flex; gap: 0.5rem; }
+.game-pause-nav-btn { flex: 1; margin-bottom: 0; padding: 0.5rem; }
+.game-pause-actions-card { padding: 0.875rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.game-btn-pause-continuer { background: #2e7d32; }
+.game-btn-changer-couleur { background: #a0b8d0; color: #1a2a3a; border:1px solid #e94560; }
 
 /* ── Écran #screen-game — panneau "Fin de partie", début (issue #243 partie 3/4) ── */
-.game-gameover-card { padding:14px 18px; }
-.game-gameover-title-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.game-gameover-title { font-size:0.95rem; font-weight:bold; color:#e94560; }
-.game-gameover-result { font-size:1.1rem; font-weight:bold; color:#e94560; }
-.game-gameover-info-text { color:#445; font-size:0.82em; margin-top:4px; }
-.game-gameover-nav-header-row { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
-.game-gameover-nav-label { font-size:0.72rem; text-transform:uppercase; letter-spacing:2px; color:#3a5a7a; font-weight:700; }
-.game-gameover-move-info { font-size:0.72rem; text-transform:uppercase; letter-spacing:1px; color:#3a5a7a; font-weight:700; }
-.game-gameover-move-san { text-align:center; font-size:1.6rem; font-weight:bold; color:#1a2a3a; margin-bottom:10px; min-height:2rem; }
+.game-gameover-card { padding: 0.875rem 1.125rem; }
+.game-gameover-title-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.game-gameover-title { font-size: 0.95rem; font-weight: bold; color: #e94560; }
+.game-gameover-result { font-size: 1.1rem; font-weight: bold; color: #e94560; }
+.game-gameover-info-text { color: #445; font-size: 0.82em; margin-top: 0.25rem; }
+.game-gameover-nav-header-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.375rem; }
+.game-gameover-nav-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.125rem; color: #3a5a7a; font-weight: 700; }
+.game-gameover-move-info { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.0625rem; color: #3a5a7a; font-weight: 700; }
+.game-gameover-move-san { text-align: center; font-size: 1.6rem; font-weight: bold; color: #1a2a3a; margin-bottom: 0.625rem; min-height: 2rem; }
 /* Avancement de l'analyse automatique (issue #342) — hauteur toujours
    fixe (texte vide + barre à 0% quand rien n'est en cours) pour ne jamais
    déplacer le coup/les boutons en dessous (régression #332). */
-.game-gameover-analyse-progress-row { display:flex; align-items:center; gap:6px; height:12px; margin-bottom:6px; }
-.game-gameover-analyse-progress-track { flex:1; height:4px; border-radius:2px; background:#d8e0e8; overflow:hidden; }
-.game-gameover-analyse-progress-fill { height:100%; width:0%; background:#e94560; transition:width 0.2s; }
-.game-gameover-analyse-progress-text { font-size:0.68rem; color:#3a5a7a; white-space:nowrap; min-width:0; }
-.game-gameover-best-move-row { margin-bottom:8px; }
-.game-gameover-best-move-btn { width:100%; margin-bottom:0; }
-.game-gameover-best-move-san { text-align:center; font-size:0.9rem; color:#3a5a7a; margin-top:6px; }
-.game-gameover-autoplay-row { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+.game-gameover-analyse-progress-row { display: flex; align-items: center; gap: 0.375rem; height: 0.75rem; margin-bottom: 0.375rem; }
+.game-gameover-analyse-progress-track { flex: 1; height: 0.25rem; border-radius: 0.125rem; background: #d8e0e8; overflow: hidden; }
+.game-gameover-analyse-progress-fill { height: 100%; width: 0%; background: #e94560; transition: width 0.2s; }
+.game-gameover-analyse-progress-text { font-size: 0.68rem; color: #3a5a7a; white-space: nowrap; min-width: 0; }
+.game-gameover-best-move-row { margin-bottom: 0.5rem; }
+.game-gameover-best-move-btn { width: 100%; margin-bottom: 0; }
+.game-gameover-best-move-san { text-align: center; font-size: 0.9rem; color: #3a5a7a; margin-top: 0.375rem; }
+.game-gameover-autoplay-row { display: flex; align-items: center; gap: 0.625rem; margin-bottom: 0.5rem; }
 .game-gameover-btn-autoplay {
-  width:44px; height:44px; border-radius:50%; border:none; cursor:pointer;
-  background:#e94560; color:#fff;
-  display:flex; align-items:center; justify-content:center;
-  box-shadow:0 2px 8px rgba(233,69,96,0.4); flex-shrink:0;
-  transition:background 0.2s; opacity:0.4; pointer-events:none; padding:0;
+  width: 2.75rem; height: 2.75rem; border-radius: 50%; border:none; cursor: pointer;
+  background: #e94560; color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow:0 2px 8px rgba(233,69,96,0.4); flex-shrink: 0;
+  transition: background 0.2s; opacity: 0.4; pointer-events: none; padding: 0;
 }
-.game-gameover-speed-col { flex:1; display:flex; flex-direction:column; gap:3px; }
-.game-gameover-speed-labels { display:flex; justify-content:space-between; font-size:0.7rem; color:#3a5a7a; }
-.game-gameover-autoplay-slider { width:100%; accent-color:#e94560; cursor:pointer; opacity:0.4; pointer-events:none; }
-.game-gameover-nav-row { display:flex; gap:8px; margin-bottom:8px; }
-.game-gameover-nav-btn { flex:1; margin-bottom:0; padding:8px; opacity:0.4; pointer-events:none; }
-.game-gameover-save-block { display:flex; flex-direction:column; gap:6px; }
-.game-gameover-save-select { width:100%; background:#a0b8d0; border:1px solid #333; border-radius:4px; color:white; padding:8px 10px; font-size:0.88rem; }
-.game-gameover-save-btn { width:100%; margin-bottom:0; padding:8px; }
-.game-gameover-basket-btn { width:100%; margin-bottom:0; padding:8px; background:#2a5a4a; color:#e0e0e0; border:1px solid #1a4a3a; }
+.game-gameover-speed-col { flex: 1; display: flex; flex-direction: column; gap: 0.1875rem; }
+.game-gameover-speed-labels { display: flex; justify-content: space-between; font-size: 0.7rem; color: #3a5a7a; }
+.game-gameover-autoplay-slider { width: 100%; accent-color: #e94560; cursor: pointer; opacity: 0.4; pointer-events: none; }
+.game-gameover-nav-row { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
+.game-gameover-nav-btn { flex: 1; margin-bottom: 0; padding: 0.5rem; opacity: 0.4; pointer-events: none; }
+.game-gameover-save-block { display: flex; flex-direction: column; gap: 0.375rem; }
+.game-gameover-save-select { width: 100%; background: #a0b8d0; border:1px solid #333; border-radius: 0.25rem; color: white; padding: 0.5rem 0.625rem; font-size: 0.88rem; }
+.game-gameover-save-btn { width: 100%; margin-bottom: 0; padding: 0.5rem; }
+.game-gameover-basket-btn { width: 100%; margin-bottom: 0; padding: 0.5rem; background: #2a5a4a; color: #e0e0e0; border:1px solid #1a4a3a; }
 
 /* ── Flèches d'analyse post-partie : 3 meilleures lignes + coup joué (issue #335) ── */
-.review-arrows-toggle-row { display:flex; align-items:center; gap:8px; font-size:0.85rem; color:#1a2a3a; }
-.review-arrows-toggle-row label { cursor:pointer; }
-.review-arrows-status { margin-top:6px; font-size:0.8rem; color:#3a5a7a; font-style:italic; }
-.review-arrows-legend { display:flex; flex-wrap:wrap; gap:10px; margin-top:8px; font-size:0.78rem; color:#1a2a3a; }
-.review-arrow-legend-item { display:flex; align-items:center; gap:4px; }
-.review-arrow-swatch { width:12px; height:12px; border-radius:50%; display:inline-block; border:1px solid #1a1a1a; }
-.review-arrow-swatch-1 { background:#2ecc71; }
-.review-arrow-swatch-2 { background:#3498db; }
-.review-arrow-swatch-3 { background:#95a5a6; }
-.review-arrow-swatch-played { background:#e67e22; }
-.review-arrow-swatch-outline { background:#2ecc71; border:2px solid #e67e22; }
-.review-arrows-list { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:3px; font-size:0.82rem; font-weight:600; }
-.review-arrow-played-tag { font-weight:normal; opacity:0.75; }
+.review-arrows-toggle-row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: #1a2a3a; }
+.review-arrows-toggle-row label { cursor: pointer; }
+.review-arrows-status { margin-top: 0.375rem; font-size: 0.8rem; color: #3a5a7a; font-style: italic; }
+.review-arrows-legend { display: flex; flex-wrap: wrap; gap: 0.625rem; margin-top: 0.5rem; font-size: 0.78rem; color: #1a2a3a; }
+.review-arrow-legend-item { display: flex; align-items: center; gap: 0.25rem; }
+.review-arrow-swatch { width: 0.75rem; height: 0.75rem; border-radius: 50%; display: inline-block; border:1px solid #1a1a1a; }
+.review-arrow-swatch-1 { background: #2ecc71; }
+.review-arrow-swatch-2 { background: #3498db; }
+.review-arrow-swatch-3 { background: #95a5a6; }
+.review-arrow-swatch-played { background: #e67e22; }
+.review-arrow-swatch-outline { background: #2ecc71; border:2px solid #e67e22; }
+.review-arrows-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.1875rem; font-size: 0.82rem; font-weight: 600; }
+.review-arrow-played-tag { font-weight: normal; opacity: 0.75; }
 
-.game-gameover-actions-card { padding:14px 18px; display:flex; flex-direction:column; gap:8px; }
-.game-gameover-tab-row { display:flex; gap:0; border-radius:6px; overflow:hidden; border:1px solid #a0b8d0; margin-bottom:2px; }
-.game-gameover-tab-btn { flex:1; padding:8px 4px; font-size:0.78rem; font-weight:bold; cursor:pointer; border:none; transition:opacity 0.15s; }
-.game-gameover-tab-btn-active { background:#e94560; color:white; }
-.game-gameover-tab-btn-inactive { background:#c2d4e8; color:#3a5a7a; }
+.game-gameover-actions-card { padding: 0.875rem 1.125rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.game-gameover-tab-row { display: flex; gap: 0; border-radius: 0.375rem; overflow: hidden; border:1px solid #a0b8d0; margin-bottom: 0.125rem; }
+.game-gameover-tab-btn { flex: 1; padding: 0.5rem 0.25rem; font-size: 0.78rem; font-weight: bold; cursor: pointer; border:none; transition: opacity 0.15s; }
+.game-gameover-tab-btn-active { background: #e94560; color: white; }
+.game-gameover-tab-btn-inactive { background: #c2d4e8; color: #3a5a7a; }
 
 /* ── Écran #screen-game — onglets "Mes parties AlChess" / "Bibliothèque PGN" (issue #244 partie 4/4) ── */
-.game-gameover-tab-content { display:flex; flex-direction:column; gap:8px; }
-.game-gameover-tab-content-hidden { display:none; flex-direction:column; gap:8px; }
-.game-gameover-file-input { display:none; }
-.game-gameover-btn-mb0 { margin-bottom:0; }
-.game-gameover-coller-pgn-zone { display:none; margin-top:8px; }
-.game-gameover-coller-pgn-zone.is-open { display:block; }
-.game-gameover-coller-pgn-textarea { width:100%; font-family:monospace; font-size:12px; resize:vertical; }
-.game-gameover-coller-pgn-charger-btn { margin-top:4px; margin-bottom:0; width:100%; }
-.game-gameover-basket-row { display:flex; gap:6px; align-items:stretch; }
-.game-gameover-lib-select { flex:1; min-width:0; background:#a0b8d0; color:#1a2a3a; border:1px solid #333; border-radius:4px; padding:4px 8px; font-size:0.82rem; height:34px; box-sizing:border-box; }
-.game-gameover-lib-create-btn { margin-bottom:0; padding:0 10px; white-space:nowrap; height:34px; box-sizing:border-box; background:#2e7d32; color:white; }
-.game-gameover-lib-delete-btn { margin-bottom:0; padding:0 10px; white-space:nowrap; height:34px; box-sizing:border-box; }
-.game-gameover-lib-spinner { display:none; align-items:center; gap:8px; color:#3a5a7a; font-size:0.8rem; }
-.game-gameover-lib-spinner-circle { width:14px; height:14px; border:2px solid #e94560; border-top-color:transparent; border-radius:50%; animation:spin 0.8s linear infinite; }
-.game-gameover-lib-games-list { max-height:260px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; border:1px solid #a0b8d0; border-radius:6px; padding:6px; background:#eef4fa; }
-.pgn-lib-empty { color:#778; font-size:0.8rem; text-align:center; padding:12px 0; }
-.game-gameover-seq-row { display:none; align-items:center; gap:8px; }
-.game-gameover-seq-label { font-size:0.8rem; color:#3a5a7a; white-space:nowrap; }
-.game-gameover-seq-select { flex:1; background:#a0b8d0; color:#1a2a3a; border:1px solid #2a5a8a; border-radius:4px; padding:4px 8px; font-size:0.82rem; }
-.game-gameover-hidden-init { margin-bottom:0; display:none; }
-.game-gameover-btn-sequence { background:#9ab8d8; color:#1a2a3a; border:1px solid #2a5a8a; }
-.game-gameover-btn-retour { background:#c2d4e8; color:#1a2a3a; border:1px solid #a0b8d0; margin-bottom:0; }
+.game-gameover-tab-content { display: flex; flex-direction: column; gap: 0.5rem; }
+.game-gameover-tab-content-hidden { display: none; flex-direction: column; gap: 0.5rem; }
+.game-gameover-file-input { display: none; }
+.game-gameover-btn-mb0 { margin-bottom: 0; }
+.game-gameover-coller-pgn-zone { display: none; margin-top: 0.5rem; }
+.game-gameover-coller-pgn-zone.is-open { display: block; }
+.game-gameover-coller-pgn-textarea { width: 100%; font-family: monospace; font-size: 0.75rem; resize: vertical; }
+.game-gameover-coller-pgn-charger-btn { margin-top: 0.25rem; margin-bottom: 0; width: 100%; }
+.game-gameover-basket-row { display: flex; gap: 0.375rem; align-items: stretch; }
+.game-gameover-lib-select { flex: 1; min-width: 0; background: #a0b8d0; color: #1a2a3a; border:1px solid #333; border-radius: 0.25rem; padding: 0.25rem 0.5rem; font-size: 0.82rem; height: 2.125rem; box-sizing: border-box; }
+.game-gameover-lib-create-btn { margin-bottom: 0; padding: 0 0.625rem; white-space: nowrap; height: 2.125rem; box-sizing: border-box; background: #2e7d32; color: white; }
+.game-gameover-lib-delete-btn { margin-bottom: 0; padding: 0 0.625rem; white-space: nowrap; height: 2.125rem; box-sizing: border-box; }
+.game-gameover-lib-spinner { display: none; align-items: center; gap: 0.5rem; color: #3a5a7a; font-size: 0.8rem; }
+.game-gameover-lib-spinner-circle { width: 0.875rem; height: 0.875rem; border:2px solid #e94560; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+.game-gameover-lib-games-list { max-height: 16.25rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.25rem; border:1px solid #a0b8d0; border-radius: 0.375rem; padding: 0.375rem; background: #eef4fa; }
+.pgn-lib-empty { color: #778; font-size: 0.8rem; text-align: center; padding: 0.75rem 0; }
+.game-gameover-seq-row { display: none; align-items: center; gap: 0.5rem; }
+.game-gameover-seq-label { font-size: 0.8rem; color: #3a5a7a; white-space: nowrap; }
+.game-gameover-seq-select { flex: 1; background: #a0b8d0; color: #1a2a3a; border:1px solid #2a5a8a; border-radius: 0.25rem; padding: 0.25rem 0.5rem; font-size: 0.82rem; }
+.game-gameover-hidden-init { margin-bottom: 0; display: none; }
+.game-gameover-btn-sequence { background: #9ab8d8; color: #1a2a3a; border:1px solid #2a5a8a; }
+.game-gameover-btn-retour { background: #c2d4e8; color: #1a2a3a; border:1px solid #a0b8d0; margin-bottom: 0; }
 
 /* ── Écran #screen-outils-exercices — en-tête, Importer PGN, Convertir SAN→UCI (issue #245 partie 1/4) ── */
-.outils-header-row { width:100%; max-width:860px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
-.outils-header-title { margin:0; color:#1a2a3a; font-size:1.4rem; }
-.outils-btn-secondary { background:#c2d4e8; color:#1a2a3a; border:1px solid #a0b8d0; }
-.outils-card-w { width:100%; max-width:860px; }
-.outils-pgn-dropzone { border:2px dashed #a0b8d0; border-radius:8px; padding:20px; text-align:center; cursor:pointer; color:#3a5a7a; margin-bottom:12px; }
-.outils-pgn-dropzone-icon { font-size:1.8rem; margin-bottom:6px; }
-.outils-pgn-file-input { display:none; }
-.outils-basket-row { display:flex; gap:6px; align-items:stretch; margin-bottom:12px; }
-.outils-pgn-preview-list { display:none; margin-bottom:12px; }
-.outils-btn-row { display:flex; gap:10px; flex-wrap:wrap; }
-.outils-hidden-init { display:none; }
-.outils-pgn-result { display:none; margin-top:12px; padding:12px; border-radius:6px; }
-.outils-uci-textarea-wrap { position:relative; }
-.outils-uci-textarea { width:100%; box-sizing:border-box; font-family:monospace; font-size:0.9rem; padding:8px 36px 8px 8px; border:1px solid #a0b8d0; border-radius:6px; background:#f0f4f8; color:#1a2a3a; resize:vertical; }
-.outils-uci-copy-btn { position:absolute; top:6px; right:6px; background:none; border:none; cursor:pointer; font-size:0.95rem; color:#a0b8d0; padding:2px 4px; line-height:1; border-radius:4px; transition:color 0.15s; }
-.outils-uci-copy-btn:hover { color:#3a5a7a; }
-.outils-uci-btn-row { display:flex; gap:10px; margin-top:8px; flex-wrap:wrap; }
-.outils-uci-result { display:none; margin-top:12px; }
+.outils-header-row { width: 100%; max-width: 53.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.outils-header-title { margin: 0; color: #1a2a3a; font-size: 1.4rem; }
+.outils-btn-secondary { background: #c2d4e8; color: #1a2a3a; border:1px solid #a0b8d0; }
+.outils-card-w { width: 100%; max-width: 53.75rem; }
+.outils-pgn-dropzone { border:2px dashed #a0b8d0; border-radius: 0.5rem; padding: 1.25rem; text-align: center; cursor: pointer; color: #3a5a7a; margin-bottom: 0.75rem; }
+.outils-pgn-dropzone-icon { font-size: 1.8rem; margin-bottom: 0.375rem; }
+.outils-pgn-file-input { display: none; }
+.outils-basket-row { display: flex; gap: 0.375rem; align-items: stretch; margin-bottom: 0.75rem; }
+.outils-pgn-preview-list { display: none; margin-bottom: 0.75rem; }
+.outils-btn-row { display: flex; gap: 0.625rem; flex-wrap: wrap; }
+.outils-hidden-init { display: none; }
+.outils-pgn-result { display: none; margin-top: 0.75rem; padding: 0.75rem; border-radius: 0.375rem; }
+.outils-uci-textarea-wrap { position: relative; }
+.outils-uci-textarea { width: 100%; box-sizing: border-box; font-family: monospace; font-size: 0.9rem; padding: 0.5rem 2.25rem 0.5rem 0.5rem; border:1px solid #a0b8d0; border-radius: 0.375rem; background: #f0f4f8; color: #1a2a3a; resize: vertical; }
+.outils-uci-copy-btn { position: absolute; top: 0.375rem; right: 0.375rem; background: none; border:none; cursor: pointer; font-size: 0.95rem; color: #a0b8d0; padding: 0.125rem 0.25rem; line-height: 1; border-radius: 0.25rem; transition: color 0.15s; }
+.outils-uci-copy-btn:hover { color: #3a5a7a; }
+.outils-uci-btn-row { display: flex; gap: 0.625rem; margin-top: 0.5rem; flex-wrap: wrap; }
+.outils-uci-result { display: none; margin-top: 0.75rem; }
 
 /* ── Écran #screen-outils-exercices — ECO Lichess, Explorateur Polyglot (issue #246 partie 2/4) ── */
-.outils-eco-filter-row { display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
-.outils-eco-filter-input { flex:1; min-width:160px; text-transform:uppercase; font-family:monospace; }
-.outils-eco-info-row { display:flex; align-items:center; gap:10px; margin-bottom:6px; flex-wrap:wrap; }
-.outils-eco-info-text { font-size:0.83rem; color:#3a5a7a; }
-.outils-eco-checkall-label { font-size:0.83rem; color:#3a5a7a; display:flex; align-items:center; gap:4px; cursor:pointer; }
-.outils-eco-table-wrap { max-height:280px; overflow-y:auto; border:1px solid #a0b8d0; border-radius:6px; background:#f8fafc; margin-bottom:10px; }
-.outils-eco-table { width:100%; border-collapse:collapse; font-size:0.82rem; }
-.outils-eco-table-head { background:#c2d4e8; position:sticky; top:0; }
-.outils-eco-th { padding:5px 8px; color:#1a2a3a; }
-.outils-eco-th-check { width:28px; }
-.outils-eco-th-left { text-align:left; }
-.outils-eco-camp-row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
-.outils-eco-camp-label { margin:0; }
-.outils-eco-camp-select { width:auto; }
-.outils-eco-selected-count { font-size:0.82rem; color:#888; }
-.outils-eco-import-result { margin-top:10px; }
-.outils-explore-book-list { display:flex; gap:10px; flex-wrap:wrap; margin-top:4px; }
-.outils-explore-no-books { color:#e94560; font-size:0.88rem; }
-.outils-explore-panel { margin-top:14px; }
-.outils-explore-name-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap; }
-.outils-explore-book-name { font-weight:700; color:#1a2a3a; font-size:0.95rem; }
-.outils-explore-btn-sm { padding:4px 10px; font-size:0.82rem; }
-.outils-explore-btn-md { padding:4px 12px; }
-.outils-explore-history { font-family:monospace; font-size:0.88rem; color:#3a5a7a; margin-bottom:10px; min-height:1.2em; }
-.outils-explore-board-row { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
-.outils-explore-board { line-height:0; }
-.outils-explore-nav-row { display:flex; gap:8px; margin-top:8px; }
-.outils-explore-depth { font-size:0.78rem; color:#888; margin-top:6px; }
-.outils-explore-moves-col { flex:1; min-width:200px; }
-.outils-explore-moves-title { font-size:0.82rem; font-weight:700; color:#3a5a7a; margin-bottom:6px; }
-.outils-explore-in-catalogue { margin-top:8px; font-size:0.83rem; color:#7b1fa2; font-weight:600; }
+.outils-eco-filter-row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.625rem; flex-wrap: wrap; }
+.outils-eco-filter-input { flex: 1; min-width: 10rem; text-transform: uppercase; font-family: monospace; }
+.outils-eco-info-row { display: flex; align-items: center; gap: 0.625rem; margin-bottom: 0.375rem; flex-wrap: wrap; }
+.outils-eco-info-text { font-size: 0.83rem; color: #3a5a7a; }
+.outils-eco-checkall-label { font-size: 0.83rem; color: #3a5a7a; display: flex; align-items: center; gap: 0.25rem; cursor: pointer; }
+.outils-eco-table-wrap { max-height: 17.5rem; overflow-y: auto; border:1px solid #a0b8d0; border-radius: 0.375rem; background: #f8fafc; margin-bottom: 0.625rem; }
+.outils-eco-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.outils-eco-table-head { background: #c2d4e8; position: sticky; top: 0; }
+.outils-eco-th { padding: 0.3125rem 0.5rem; color: #1a2a3a; }
+.outils-eco-th-check { width: 1.75rem; }
+.outils-eco-th-left { text-align: left; }
+.outils-eco-camp-row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+.outils-eco-camp-label { margin: 0; }
+.outils-eco-camp-select { width: auto; }
+.outils-eco-selected-count { font-size: 0.82rem; color: #888; }
+.outils-eco-import-result { margin-top: 0.625rem; }
+.outils-explore-book-list { display: flex; gap: 0.625rem; flex-wrap: wrap; margin-top: 0.25rem; }
+.outils-explore-no-books { color: #e94560; font-size: 0.88rem; }
+.outils-explore-panel { margin-top: 0.875rem; }
+.outils-explore-name-row { display: flex; align-items: center; gap: 0.625rem; margin-bottom: 0.625rem; flex-wrap: wrap; }
+.outils-explore-book-name { font-weight: 700; color: #1a2a3a; font-size: 0.95rem; }
+.outils-explore-btn-sm { padding: 0.25rem 0.625rem; font-size: 0.82rem; }
+.outils-explore-btn-md { padding: 0.25rem 0.75rem; }
+.outils-explore-history { font-family: monospace; font-size: 0.88rem; color: #3a5a7a; margin-bottom: 0.625rem; min-height: 1.2em; }
+.outils-explore-board-row { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+.outils-explore-board { line-height: 0; }
+.outils-explore-nav-row { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+.outils-explore-depth { font-size: 0.78rem; color: #888; margin-top: 0.375rem; }
+.outils-explore-moves-col { flex: 1; min-width: 12.5rem; }
+.outils-explore-moves-title { font-size: 0.82rem; font-weight: 700; color: #3a5a7a; margin-bottom: 0.375rem; }
+.outils-explore-in-catalogue { margin-top: 0.5rem; font-size: 0.83rem; color: #7b1fa2; font-weight: 600; }
 
 /* ── Écran #screen-outils-exercices — Ajouter une ouverture au catalogue (issue #247 partie 3/4) ── */
-.outils-explore-add-section { display:none; margin-top:16px; border-top:1px solid #a0b8d0; padding-top:14px; }
-.outils-explore-add-title { font-weight:700; color:#1a2a3a; margin-bottom:10px; font-size:0.95rem; }
-.outils-add-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px 18px; }
-.add-required { color:#e94560; }
-.add-input-upper { text-transform:uppercase; }
-.add-input-mono { font-family:monospace; }
-.add-field-full { grid-column:1/-1; }
-.outils-explore-add-btn-row { display:flex; gap:10px; margin-top:10px; flex-wrap:wrap; }
-.outils-explore-add-preview { display:none; margin-top:10px; }
-.outils-explore-btn-add-wrap { margin-top:12px; display:none; }
-.outils-add-btn-row { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
-.outils-add-preview { display:none; margin-top:14px; }
+.outils-explore-add-section { display: none; margin-top: 1rem; border-top:1px solid #a0b8d0; padding-top: 0.875rem; }
+.outils-explore-add-title { font-weight: 700; color: #1a2a3a; margin-bottom: 0.625rem; font-size: 0.95rem; }
+.outils-add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.625rem 1.125rem; }
+.add-required { color: #e94560; }
+.add-input-upper { text-transform: uppercase; }
+.add-input-mono { font-family: monospace; }
+.add-field-full { grid-column: 1/-1; }
+.outils-explore-add-btn-row { display: flex; gap: 0.625rem; margin-top: 0.625rem; flex-wrap: wrap; }
+.outils-explore-add-preview { display: none; margin-top: 0.625rem; }
+.outils-explore-btn-add-wrap { margin-top: 0.75rem; display: none; }
+.outils-add-btn-row { display: flex; gap: 0.625rem; margin-top: 0.75rem; flex-wrap: wrap; }
+.outils-add-preview { display: none; margin-top: 0.875rem; }
 
 /* ── Écran #screen-outils-exercices — Modifier une ouverture, Mise à jour Wikipedia (issue #248 partie 4/4) ── */
-.outils-edit-filter-row { display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
-.outils-edit-filter-input { flex:1; min-width:180px; }
-.outils-edit-refresh-btn { padding:5px 12px; }
-.outils-edit-list-wrap { max-height:260px; overflow-y:auto; border:1px solid #a0b8d0; border-radius:6px; background:#f8fafc; }
-.outils-edit-list-loading { color:#888; padding:10px; display:block; }
-.outils-edit-form { display:none; margin-top:14px; border-top:1px solid #a0b8d0; padding-top:14px; }
-.outils-edit-form-header-row { display:flex; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap; }
-.outils-edit-form-label { font-weight:700; color:#1a2a3a; }
-.outils-edit-form-id { background:#e8eef4; padding:2px 8px; border-radius:4px; font-size:0.88rem; color:#1a2a3a; }
-.outils-edit-form-init { font-family:monospace; font-size:0.8rem; color:#888; }
-.outils-edit-result { display:none; margin-top:10px; }
-.outils-wiki-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-.outils-wiki-status { font-size:0.85rem; color:#3a5a7a; }
+.outils-edit-filter-row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.625rem; flex-wrap: wrap; }
+.outils-edit-filter-input { flex: 1; min-width: 11.25rem; }
+.outils-edit-refresh-btn { padding: 0.3125rem 0.75rem; }
+.outils-edit-list-wrap { max-height: 16.25rem; overflow-y: auto; border:1px solid #a0b8d0; border-radius: 0.375rem; background: #f8fafc; }
+.outils-edit-list-loading { color: #888; padding: 0.625rem; display: block; }
+.outils-edit-form { display: none; margin-top: 0.875rem; border-top:1px solid #a0b8d0; padding-top: 0.875rem; }
+.outils-edit-form-header-row { display: flex; align-items: center; gap: 0.625rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
+.outils-edit-form-label { font-weight: 700; color: #1a2a3a; }
+.outils-edit-form-id { background: #e8eef4; padding: 0.125rem 0.5rem; border-radius: 0.25rem; font-size: 0.88rem; color: #1a2a3a; }
+.outils-edit-form-init { font-family: monospace; font-size: 0.8rem; color: #888; }
+.outils-edit-result { display: none; margin-top: 0.625rem; }
+.outils-wiki-row { display: flex; gap: 0.625rem; align-items: center; flex-wrap: wrap; }
+.outils-wiki-status { font-size: 0.85rem; color: #3a5a7a; }
 
 /* ── Lichess — partie amicale contre l'IA (issue #309) ── */
-.lichess-clock { font-family: monospace; font-weight:700; margin-left:10px; padding:2px 10px; border-radius:6px; background:#1a2a3a; color:#fff; }
-.lichess-clock.is-turn { background:#2a6a3a; }
-.lichess-clock.is-low { background:#7b1a1a; }
+.lichess-clock { font-family: monospace; font-weight: 700; margin-left: 0.625rem; padding: 0.125rem 0.625rem; border-radius: 0.375rem; background: #1a2a3a; color: #fff; }
+.lichess-clock.is-turn { background: #2a6a3a; }
+.lichess-clock.is-low { background: #7b1a1a; }
 /* Issue #377, point 1 : horloge non fiable pendant une coupure réseau —
    hachures grises par-dessus la couleur de fond habituelle (turn/low restent
    visibles dessous), jamais confondue avec is-turn/is-low. */
 .lichess-clock.clock-unreliable {
-  background-image: repeating-linear-gradient(45deg, rgba(255,255,255,0.25) 0 6px, rgba(255,255,255,0.05) 6px 12px);
-  color:#d0d0d0;
-  opacity:0.75;
+  background-image: repeating-linear-gradient(45deg, rgba(255,255,255,0.25) 0 0.375rem, rgba(255,255,255,0.05) 0.375rem 0.75rem);
+  color: #d0d0d0;
+  opacity: 0.75;
 }
-.lichess-cfg-disclaimer { color:#3a5a7a; font-size:0.9rem; margin:0 0 14px; }
-.lichess-draw-offer-banner, .lichess-promotion-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px; }
+.lichess-cfg-disclaimer { color: #3a5a7a; font-size: 0.9rem; margin: 0 0 0.875rem; }
+.lichess-draw-offer-banner, .lichess-promotion-row { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; margin-top: 0.625rem; }
 /* Messages de nulle persistants (issue #321, point 3) — en gros caractères,
    près de « Tour en cours », jusqu'au prochain coup ou la fin de partie. */
-.lichess-draw-status-banner { font-size:1.05rem; font-weight:700; }
+.lichess-draw-status-banner { font-size: 1.05rem; font-weight: 700; }
 /* Variante rouge (position incorrecte, nulle refusée, décompte premier
    coup < 5s — issue #321, points 3/5/6) — jamais la seule différence
    visible entre deux états : le texte change aussi. */
-.lichess-info-banner.lichess-banner-danger { background:#e8c2c2; color:#5a1a1a; border-color:#c89090; }
-.lichess-actions-hint { display:block; font-size:0.75rem; color:#5a6b7a; text-align:center; margin-top:6px; }
+.lichess-info-banner.lichess-banner-danger { background: #e8c2c2; color: #5a1a1a; border-color: #c89090; }
+.lichess-actions-hint { display: block; font-size: 0.75rem; color: #5a6b7a; text-align: center; margin-top: 0.375rem; }
 /* Cadre autour de l'échiquier de l'écran tant que l'adversaire est parti
    (issue #340, point 3) — deux couleurs distinctes : or/orange pour le
    simple départ (même esprit que .lichess-resume-banner), rouge pour la
@@ -1812,96 +1805,96 @@
 #board-wrapper.board-opponent-gone-frame-claimable { border: 4px solid #c0392b; box-shadow: 0 0 0 2px #e8c2c2; }
 /* Case « Bip quand l'adversaire joue » (issue #331, point 1) — même motif
    que .parametres-tts-toggle. */
-.lichess-beep-toggle-row { display:flex; align-items:center; gap:8px; margin-top:10px; }
-.lichess-beep-checkbox { width:16px; height:16px; cursor:pointer; accent-color:#e94560; }
+.lichess-beep-toggle-row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.625rem; }
+.lichess-beep-checkbox { width: 1rem; height: 1rem; cursor: pointer; accent-color: #e94560; }
 /* Bandeau de fin de partie provoquée par l'adversaire (issue #331, point 4) */
-#lichess-opponent-end-banner { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px; }
+#lichess-opponent-end-banner { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; margin-top: 0.625rem; }
 /* Proposition de reprise d'une partie en cours (issue #323, point 2) —
    « bien en évidence » : fond contrasté, en tête de l'écran Lichess. */
-.lichess-resume-banner { background:#fff3c4; border:2px solid #d9a500; margin-bottom:16px; text-align:center; }
-.lichess-resume-banner h2 { margin-top:0; }
-.lichess-resume-detail { font-size:0.95rem; color:#5a4a1a; margin:6px 0 14px; }
+.lichess-resume-banner { background: #fff3c4; border:2px solid #d9a500; margin-bottom: 1rem; text-align: center; }
+.lichess-resume-banner h2 { margin-top: 0; }
+.lichess-resume-detail { font-size: 0.95rem; color: #5a4a1a; margin: 0.375rem 0 0.875rem; }
 /* Une carte par partie en cours (issue #325, points 2/3) — plusieurs
    parties ne peuvent apparaître que si elles ont été créées ailleurs ou
    laissées ouvertes par un arrêt brutal : affichées l'une sous l'autre. */
-.lichess-ongoing-game-card { background:#fffbea; border:1px solid #d9a500; border-radius:8px; padding:10px 14px; margin:0 0 10px; text-align:left; }
-.lichess-ongoing-game-card .lichess-resume-detail { margin:0 0 8px; }
-.lichess-ongoing-game-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-.lichess-ongoing-game-note { font-size:0.85rem; color:#5a4a1a; font-style:italic; }
-.outils-wiki-result { display:none; margin-top:12px; }
+.lichess-ongoing-game-card { background: #fffbea; border:1px solid #d9a500; border-radius: 0.5rem; padding: 0.625rem 0.875rem; margin: 0 0 0.625rem; text-align: left; }
+.lichess-ongoing-game-card .lichess-resume-detail { margin: 0 0 0.5rem; }
+.lichess-ongoing-game-actions { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; }
+.lichess-ongoing-game-note { font-size: 0.85rem; color: #5a4a1a; font-style: italic; }
+.outils-wiki-result { display: none; margin-top: 0.75rem; }
 
 /* Écran de bilan de séance (issue #390, point 6) — même esprit visuel que
    .game-gameover-card (titre/sections bien séparées, sobre) : un seul
    .card, mais structuré en sous-blocs plutôt qu'en texte brut. */
-.lichess-puzzle-summary-card { text-align:left; max-width:480px; margin:0 auto; }
-.lichess-puzzle-summary-serie { font-size:0.9rem; color:#3a5a7a; margin:0 0 12px; font-weight:600; }
+.lichess-puzzle-summary-card { text-align: left; max-width: 30rem; margin: 0 auto; }
+.lichess-puzzle-summary-serie { font-size: 0.9rem; color: #3a5a7a; margin: 0 0 0.75rem; font-weight: 600; }
 .lichess-puzzle-summary-indicators {
-  display:grid; grid-template-columns:repeat(2, 1fr); gap:10px;
-  margin:0 0 14px;
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.625rem;
+  margin: 0 0 0.875rem;
 }
 .lichess-puzzle-summary-indicator {
-  background:#d8e4f0; border:1px solid #a0b8d0; border-radius:8px;
-  padding:8px 10px; text-align:center;
+  background: #d8e4f0; border:1px solid #a0b8d0; border-radius: 0.5rem;
+  padding: 0.5rem 0.625rem; text-align: center;
 }
-.lichess-puzzle-summary-indicator-value { font-size:1.15rem; font-weight:700; color:#1a2a3a; }
-.lichess-puzzle-summary-indicator-value.is-positive { color:#2e7d32; }
-.lichess-puzzle-summary-indicator-value.is-negative { color:#c0392b; }
-.lichess-puzzle-summary-indicator-label { font-size:0.75rem; color:#3a5a7a; text-transform:uppercase; letter-spacing:0.5px; margin-top:2px; }
-.lichess-puzzle-summary-failed-title { margin:14px 0 6px; font-size:0.85rem; font-weight:700; color:#3a5a7a; }
-.lichess-puzzle-summary-failed-list { list-style:none; margin:0 0 6px; padding:0; }
+.lichess-puzzle-summary-indicator-value { font-size: 1.15rem; font-weight: 700; color: #1a2a3a; }
+.lichess-puzzle-summary-indicator-value.is-positive { color: #2e7d32; }
+.lichess-puzzle-summary-indicator-value.is-negative { color: #c0392b; }
+.lichess-puzzle-summary-indicator-label { font-size: 0.75rem; color: #3a5a7a; text-transform: uppercase; letter-spacing: 0.0312rem; margin-top: 0.125rem; }
+.lichess-puzzle-summary-failed-title { margin: 0.875rem 0 0.375rem; font-size: 0.85rem; font-weight: 700; color: #3a5a7a; }
+.lichess-puzzle-summary-failed-list { list-style: none; margin: 0 0 0.375rem; padding: 0; }
 .lichess-puzzle-summary-failed-list li {
-  display:flex; align-items:center; justify-content:space-between; gap:10px;
-  padding:6px 8px; border-bottom:1px solid #a0b8d0; font-size:0.85rem;
+  display: flex; align-items: center; justify-content: space-between; gap: 0.625rem;
+  padding: 0.375rem 0.5rem; border-bottom:1px solid #a0b8d0; font-size: 0.85rem;
 }
 .lichess-puzzle-summary-failed-list li:last-child { border-bottom:none; }
 
 /* Bande des résultats de la série (issue #390, point 5) — pastilles qui
    passent à la ligne sans jamais déborder (flex-wrap), couleur jamais seule
    porteuse de l'information (signe/nombre dans le texte + titre/aria-label
-   "réussi"/"raté"/"en cours", voir app.js::_lichessPuzzleRenderSeriesStrip).
+   "réussi"/"raté"/"en cours", voir app.js: :_lichessPuzzleRenderSeriesStrip).
    Vert/rouge repris des couleurs déjà en place ailleurs dans l'app
    (.toast-success, .lichess-banner-danger) ; orange repris de la teinte
    "attention/en cours" déjà utilisée pour l'adversaire parti
    (.board-opponent-gone-frame, #d9a500). */
-.lichess-puzzle-series-strip { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 0; }
+.lichess-puzzle-series-strip { display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0.25rem 0 0; }
 .lichess-puzzle-pill {
-  display:inline-flex; align-items:center; justify-content:center;
-  min-width:34px; height:24px; padding:0 6px; border-radius:4px;
-  font-size:0.78rem; font-weight:700; color:#fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 2.125rem; height: 1.5rem; padding: 0 0.375rem; border-radius: 0.25rem;
+  font-size: 0.78rem; font-weight: 700; color: #fff;
 }
-.lichess-puzzle-pill-solved  { background:#2e7d32; }
-.lichess-puzzle-pill-failed  { background:#c0392b; }
-.lichess-puzzle-pill-current { background:#d9a500; color:#1a1a1a; }
+.lichess-puzzle-pill-solved  { background: #2e7d32; }
+.lichess-puzzle-pill-failed  { background: #c0392b; }
+.lichess-puzzle-pill-current { background: #d9a500; color: #1a1a1a; }
 
 /* Compteur du jour par type de série (issue #390, point 2 ; tableau
    lisible issue #393, point 5 — remplace les anciennes phrases). */
-.lichess-puzzle-daily-counts { margin:8px 0 14px; }
-.lichess-puzzle-daily-counts-table { width:100%; border-collapse:collapse; font-size:0.85rem; color:#3a5a7a; }
+.lichess-puzzle-daily-counts { margin: 0.5rem 0 0.875rem; }
+.lichess-puzzle-daily-counts-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; color: #3a5a7a; }
 .lichess-puzzle-daily-counts-table th,
-.lichess-puzzle-daily-counts-table td { padding:3px 6px; text-align:left; }
-.lichess-puzzle-daily-counts-table th { font-weight:600; border-bottom:1px solid #cfe0ee; }
-.lichess-puzzle-daily-counts-num { text-align:right; font-variant-numeric:tabular-nums; }
-.lichess-puzzle-daily-counts-row.selected { font-weight:700; background:#eef6ff; }
+.lichess-puzzle-daily-counts-table td { padding: 0.1875rem 0.375rem; text-align: left; }
+.lichess-puzzle-daily-counts-table th { font-weight: 600; border-bottom:1px solid #cfe0ee; }
+.lichess-puzzle-daily-counts-num { text-align: right; font-variant-numeric: tabular-nums; }
+.lichess-puzzle-daily-counts-row.selected { font-weight: 700; background: #eef6ff; }
 /* Colonne "Reste" (en-tête ET cellule, toujours la dernière) — masquée
    entièrement tant qu'aucune taille de séance n'est réglée (voir
    _lichessPuzzleRenderDailyCounts, app.js). */
 .lichess-puzzle-daily-counts-table.lichess-puzzle-daily-counts-no-reste th:last-child,
-.lichess-puzzle-daily-counts-table.lichess-puzzle-daily-counts-no-reste td:last-child { display:none; }
+.lichess-puzzle-daily-counts-table.lichess-puzzle-daily-counts-no-reste td:last-child { display: none; }
 
 /* Écran Problèmes Lichess (issue #354) */
 /* Compteur de séance (issue #387, point 2) : "Problème X / N" */
-.lichess-puzzle-counter { font-size:0.85rem; font-weight:600; color:#3a5a7a; margin-bottom:4px; }
-.lichess-puzzle-rating { font-size:0.9rem; color:#5a6b7a; margin-bottom:6px; }
-#lichess-puzzle-turn-text { font-weight:700; color:#1a2a3a; }
-#lichess-puzzle-result { margin-top:14px; padding-top:10px; border-top:1px solid #dde3ea; }
-#lichess-puzzle-result-title { margin:0 0 6px; }
+.lichess-puzzle-counter { font-size: 0.85rem; font-weight: 600; color: #3a5a7a; margin-bottom: 0.25rem; }
+.lichess-puzzle-rating { font-size: 0.9rem; color: #5a6b7a; margin-bottom: 0.375rem; }
+#lichess-puzzle-turn-text { font-weight: 700; color: #1a2a3a; }
+#lichess-puzzle-result { margin-top: 0.875rem; padding-top: 0.625rem; border-top:1px solid #dde3ea; }
+#lichess-puzzle-result-title { margin: 0 0 0.375rem; }
 /* Indication de fin de problème (issue #363, partie 2) — discrète, même
    esprit que .lichess-info-banner mais sans l'icône ℹ️ (ce n'est pas une
    information de reconnexion/attente, juste un repère de fin). */
-.lichess-puzzle-end-banner { font-size:0.85rem; font-weight:600; color:#3a5a7a; margin:0 0 8px; }
-.lichess-puzzle-themes { font-size:0.85rem; color:#5a6b7a; margin-bottom:6px; }
-#lichess-puzzle-rating-change { font-size:0.9rem; color:#1a2a3a; margin-bottom:10px; }
-#lichess-puzzle-result-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:8px; }
+.lichess-puzzle-end-banner { font-size: 0.85rem; font-weight: 600; color: #3a5a7a; margin: 0 0 0.5rem; }
+.lichess-puzzle-themes { font-size: 0.85rem; color: #5a6b7a; margin-bottom: 0.375rem; }
+#lichess-puzzle-rating-change { font-size: 0.9rem; color: #1a2a3a; margin-bottom: 0.625rem; }
+#lichess-puzzle-result-actions { display: flex; gap: 0.625rem; flex-wrap: wrap; margin-top: 0.5rem; }
 /* Copie du FEN / analyse externe (issue #390, point 3) — uniquement visible
    une fois le problème terminé (voir #lichess-puzzle-result ci-dessus). */
-.lichess-puzzle-fen-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:8px; }
+.lichess-puzzle-fen-actions { display: flex; gap: 0.625rem; flex-wrap: wrap; margin-top: 0.5rem; }
