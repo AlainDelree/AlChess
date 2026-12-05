@@ -14,22 +14,35 @@
       font-size: clamp(14px, calc(9px + 0.32vw + 0.32vh), 27px);
     }
 
-    /* ── Board sizing — variables ─────────────────────────────────────────
-       Pour redimensionner tous les échiquiers d'un coup : --bd-max et --bd-min
-    ──────────────────────────────────────────────────────────────────────── */
+    /* ── Board sizing — variables (issue #398, retouche de #397) ──────────
+       Règle commune à TOUS les écrans avec échiquier : même plancher/
+       plafond (--bd-min/--bd-max) partout — seuls --bd-vw-offset/
+       --bd-vh-offset varient par écran, et uniquement pour refléter la
+       largeur/hauteur RÉELLE de ce qui entoure obligatoirement l'échiquier
+       sur CET écran (panneaux, gaps, padding, barre d'éval, rangées
+       supplémentaires) — jamais pour imposer une taille différente.
+       Écrans à offset par défaut (non listés ci-dessous, donc échiquier
+       strictement identique entre eux à fenêtre égale) : #screen-game
+       (partie/analyse), #screen-pos-init, #screen-lichess-puzzle,
+       #screen-lichess-wait-first-move, #screen-retrans-game,
+       #screen-opening-explorer-play — tous bâtis sur le même schéma
+       (panneau gauche ≤ panneau droit ≤ budget par défaut, aucune rangée
+       propre au-dessus/en dessous du bloc joueur-haut/échiquier/joueur-bas).
+       Pour redimensionner tous les échiquiers d'un coup : --bd-max/--bd-min. */
     :root {
-      --bd-min: 21.875rem;   /* plancher — taille jouable minimale          */
-      --bd-max: 41.25rem;   /* plafond  — résolution large (≥1024px)       */
+      --bd-min: 17.5rem;   /* plancher — taille jouable minimale, tous écrans */
+      --bd-max: 50rem;     /* plafond  — tous écrans ; très au-dessus du besoin
+                               réel sauf 4K/grand écran, où il devient la borne */
       --bd-vw-offset: 47.5rem;   /* largeur cumulée panneaux + gaps, résol. lg  */
       --bd-vh-offset: 12.5rem;   /* hauteur cumulée header + player rows + pad  */
     }
     .res-small  { --bd-max: 28.75rem; --bd-vw-offset: 1.5rem; }
 
-    /* Overrides par écran (panneaux différents = offset différent) */
-    #screen-retrans-game            { --bd-min: 17.5rem; --bd-max: 28.75rem; --bd-vw-offset: 28.75rem; }
-    #screen-exercice-running        { --bd-min: 17.5rem; --bd-max: 28.75rem; --bd-vw-offset: 41.25rem; --bd-vh-offset: 13.75rem; }
-    #screen-labo                    { --bd-min: 17.5rem; --bd-max: 31.25rem; --bd-vw-offset: 46.25rem; --bd-vh-offset: 11.875rem; }
-    #screen-opening-explorer-play   { --bd-min: 17.5rem; --bd-max: 28.75rem; --bd-vw-offset: 42.5rem; --bd-vh-offset: 13.75rem; }
+    /* Overrides par écran — uniquement quand la largeur/hauteur réellement
+       occupée autour de l'échiquier diffère du schéma par défaut (barre
+       d'éval du labo, rangée supplémentaire des exercices). */
+    #screen-exercice-running        { --bd-vw-offset: 43.75rem; --bd-vh-offset: 13.75rem; }
+    #screen-labo                    { --bd-vw-offset: 48.75rem; --bd-vh-offset: 11.875rem; }
 
     /* Taille calculée — héritée par tous les descendants */
     #screen-game, .screen-board-layout,
@@ -38,8 +51,8 @@
     }
     /* res-small : colonne unique, contrainte vh inutile (défilement naturel) */
     .res-small #screen-game, .res-small .screen-board-layout,
-    .res-small #screen-labo, .res-small #screen-exercice-running,
-    .res-small #screen-opening-explorer-play {
+    .res-small #screen-retrans-game, .res-small #screen-labo,
+    .res-small #screen-exercice-running, .res-small #screen-opening-explorer-play {
       --bd-size: min(calc(100vw - var(--bd-vw-offset)), var(--bd-max));
     }
 
@@ -236,15 +249,21 @@
       overflow-y: auto;
       width: 100%;
     }
-    /* Grille unifiée pour tous les écrans avec échiquier */
+    /* Écrans à 2 blocs (échiquier + unique panneau contextuel, pas de
+       panneau gauche réel — position initiale, problèmes/attente Lichess) :
+       bascule bien en display:flex (voir index.html::socket.on("app_state")),
+       jamais en grid — ce bloc centre donc la PAIRE échiquier+panneau comme
+       un groupe dans la page, au lieu de l'ancienne colonne gauche fantôme
+       (`<div></div>` vide, largeur jamais stretchée par un flex, laissait
+       le groupe collé à gauche — issue #398, point 2). */
     .screen-board-layout {
       display: none;
       flex: 1;
-      grid-template-columns: 13.75rem 1fr 18.75rem;
+      justify-content: center;
+      align-items: flex-start;
       gap: 1.25rem;
       padding: 1rem 1.25rem;
       width: 100%;
-      align-items: start;
       overflow: hidden;
     }
     #screen-game {
@@ -991,8 +1010,13 @@
     }
     .jlog-msg { flex: 1; word-break: break-word; }
 
-    /* Écran Labo — Journal, échiquier, camp/tour (issue #237 partie 1/4) */
-    .labo-col-left { display: flex; flex-direction: column; gap: 0.375rem; height: calc(100vh - 3.75rem); }
+    /* Écran Labo — Journal, échiquier, camp/tour (issue #237 partie 1/4).
+       5.75rem = hauteur header (~3.75rem) + padding haut/bas de la grille
+       (1rem 1.25rem, donc 2rem vertical) — débordement vertical de
+       quelques px détecté à 1366x768 avant ce correctif (issue #398), les
+       7 autres occurrences du même calc() (labo/exercices/ouvertures,
+       colonnes gauche/centre/droite) partagent cette même correction. */
+    .labo-col-left { display: flex; flex-direction: column; gap: 0.375rem; height: calc(100vh - 5.75rem); }
     .labo-journal-card { padding: 0.625rem 0.75rem; display: flex; flex-direction: column; flex: 1; min-height: 0; }
     .labo-journal-title-wrap { margin-bottom: 0.5rem; flex-shrink: 0; border-bottom: 2px solid #e94560; padding-bottom: 0.25rem; }
     .labo-journal-title { font-size: 0.72rem; font-weight: 600; color: #1a2a3a; text-transform: uppercase; letter-spacing: 0.0625rem; }
@@ -1006,7 +1030,10 @@
     .labo-journal-clear-btn { background: none; border: 1px solid #333; border-radius: 0.25rem; color: #3a5a7a; font-size: 0.7rem; padding: 0.125rem 0.4375rem; cursor: pointer; flex-shrink: 0; }
     .labo-journal-list { flex: 1; overflow-y: auto; min-height: 0; font-size: 0.75rem; line-height: 1.5; }
 
-    .labo-col-center { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; height: calc(100vh - 3.75rem); overflow: hidden; }
+    /* justify-content: flex-start (pas center) — aligne le haut de
+       l'échiquier sur le haut des panneaux latéraux au lieu de le centrer
+       verticalement et laisser un vide au-dessus (issue #398, point 3). */
+    .labo-col-center { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 0; height: calc(100vh - 5.75rem); overflow: hidden; }
     .labo-toggles-row { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.375rem; justify-content: center; }
     .labo-toggle-group { display: flex; align-items: center; gap: 0.375rem; }
     .labo-toggle-label { font-size: 0.78rem; color: #3a5a7a; }
@@ -1030,7 +1057,7 @@
     .labo-coord-file { width: 100%; }
     .labo-feedback-center { margin-top: 0.5rem; padding: 0.375rem 0.875rem; border-radius: 0.375rem; font-size: 0.88rem; display: none; text-align: center; }
 
-    .labo-col-right { display: flex; flex-direction: column; gap: 0.375rem; overflow-y: auto; max-height: calc(100vh - 3.75rem); }
+    .labo-col-right { display: flex; flex-direction: column; gap: 0.375rem; overflow-y: auto; max-height: calc(100vh - 5.75rem); }
     .labo-turn-card { padding: 0.75rem 0.875rem; }
     .labo-turn-card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.375rem; }
     .labo-turn-info { font-size: 0.95rem; font-weight: 600; color: #1a2a3a; }
@@ -1359,12 +1386,16 @@
 .expl-select-vide { display: none; color: #888; font-size: 0.85rem; }
 
 /* ── Écran position initiale ── */
-.pos-init-board-col { display: flex; flex-direction: column; align-items: center; gap: 0; }
+.pos-init-board-col { display: flex; flex-direction: column; align-items: center; gap: 0; flex-shrink: 0; }
 .pos-init-label { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0; font-size: 1em; font-weight: bold; color: #1a2a3a; }
 /* Ligne coord-rank + échiquier (issue #363, partie 1) — même motif que
    .exr-board-row / .labo-board-coord-row. */
 .pos-init-board-row { display: flex; align-items: stretch; }
-.pos-init-panel { display: flex; flex-direction: column; gap: 1rem; }
+/* Largeur explicite (issue #398) : .screen-board-layout est en display:flex
+   (jamais grid, voir plus haut), donc une largeur fixe est nécessaire pour
+   que le panneau garde une taille stable au lieu de suivre le contenu de
+   sa carte (qui a elle-même width:100% — sinon rétrécissement en cascade). */
+.pos-init-panel { display: flex; flex-direction: column; gap: 1rem; width: 18.75rem; flex-shrink: 0; }
 .pos-init-texte { color: #1a2a3a; font-size: 0.9rem; line-height: 1.7; margin-bottom: 1rem; }
 .pos-init-attente { display: flex; align-items: center; gap: 0.625rem; color: #2a3a4a; font-size: 0.85rem; }
 .pos-init-spinner { width: 0.875rem; height: 0.875rem; border:2px solid #e94560; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; flex-shrink: 0; }
@@ -1426,7 +1457,9 @@
 .exr-run-info { font-size: 0.8rem; color: #445; line-height: 1.6; }
 .exr-run-instructions { margin-top: 0.625rem; font-size: 0.78rem; color: #4caf50; line-height: 1.5; padding: 0.5rem; background: #0a2a1a; border-radius: 0.25rem; border-left:3px solid #4caf50; }
 .exr-run-book-moves { font-size: 0.82rem; color: #4caf50; }
-.exr-col-center { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; max-height: calc(100vh - 3.75rem); overflow: hidden; }
+/* justify-content: flex-start (pas center) — aligne le haut de l'échiquier
+   sur le haut des panneaux latéraux (issue #398, point 3). */
+.exr-col-center { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 0; max-height: calc(100vh - 5.75rem); overflow: hidden; }
 .exr-spinner-text { color: #3a5a7a; font-size: 0.85rem; margin-top: 0.875rem; }
 .exr-board-wrapper { min-width: 0; display: flex; flex-direction: column; border:2px solid #a0b8d0; border-radius: 0.25rem; overflow: hidden; }
 .exr-player-row { padding: 0.25rem 0.375rem; background: #a0b8d0; }
@@ -1435,7 +1468,7 @@
 .exr-board-row { display: flex; align-items: stretch; }
 .exr-coord-file { width: 100%; }
 .exr-feedback { margin-top: 0.5rem; padding: 0.5rem 1rem; border-radius: 0.375rem; font-size: 0.9rem; display: none; text-align: center; font-weight: 600; }
-.exr-col-right { display: flex; flex-direction: column; gap: 0.625rem; overflow-y: auto; max-height: calc(100vh - 3.75rem); }
+.exr-col-right { display: flex; flex-direction: column; gap: 0.625rem; overflow-y: auto; max-height: calc(100vh - 5.75rem); }
 .exr-run-moves-count { font-size: 1.2rem; font-weight: bold; color: #1a2a3a; text-align: center; }
 .exr-run-variete { font-size: 0.75rem; color: #3a5a7a; text-align: center; margin-top: 0.25rem; }
 .exr-btn-mb0 { margin-bottom: 0; }
@@ -1490,7 +1523,7 @@
 .retrans-game-btn-quitter { width: 100%; font-size: 0.82rem; background: #c2d4e8; border:1px solid #333; color: #3a5a7a; }
 
 /* ── Écran "Opening Explorer" — partie en cours (issue #232) ── */
-.expl-play-left { display: flex; flex-direction: column; gap: 0.625rem; overflow-y: auto; max-height: calc(100vh - 3.75rem); }
+.expl-play-left { display: flex; flex-direction: column; gap: 0.625rem; overflow-y: auto; max-height: calc(100vh - 5.75rem); }
 .expl-play-explanation-card { padding: 0.875rem 1rem; }
 .expl-play-explanation-text { font-size: 0.85rem; color: #3a5a7a; line-height: 1.5; }
 .expl-play-chat-card { padding: 0.875rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
@@ -1498,7 +1531,12 @@
 .expl-play-chat-input-row { display: flex; gap: 0.375rem; }
 .expl-play-chat-input { flex: 1; padding: 0.375rem 0.625rem; border:1px solid #a0b8d0; border-radius: 0.375rem; font-size: 0.85rem; }
 .expl-play-chat-send-btn { margin: 0; padding: 0.375rem 0.75rem; font-size: 0.82rem; }
-.expl-play-center { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; max-height: calc(100vh - 3.75rem); overflow: hidden; }
+/* justify-content: flex-start (pas center) — aligne le haut de l'échiquier
+   sur le haut des panneaux latéraux (issue #398, point 3). La navigation
+   Précédent/Suivant est désormais dans le panneau droit (.expl-play-right)
+   — plus de rangée sous l'échiquier, donc même budget vertical que les
+   autres écrans du groupe "taille identique" (--bd-vh-offset partagé). */
+.expl-play-center { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 0; max-height: calc(100vh - 5.75rem); overflow: hidden; }
 .expl-play-board-wrapper { min-width: 0; display: flex; flex-direction: column; border:2px solid #a0b8d0; border-radius: 0.25rem; overflow: hidden; }
 .expl-play-player-row { padding: 0.25rem 0.375rem; background: #a0b8d0; }
 .expl-play-player-top { color: #445; font-weight: bold; font-size: 0.85rem; }
@@ -1507,10 +1545,11 @@
 .expl-play-board-pos { position: relative; display: inline-block; }
 .expl-play-arrows-svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .expl-play-coord-file { width: 100%; }
-.expl-play-nav-row { display: flex; gap: 0.625rem; margin-top: 0.875rem; }
+/* Déplacée dans .expl-play-right (issue #398) — plus sous l'échiquier. */
+.expl-play-nav-row { display: flex; gap: 0.625rem; }
 .expl-play-btn-prev { background: #c2d4e8; color: #1a2a3a; border:1px solid #a0b8d0; margin-top: 0; }
 .expl-play-btn-next { margin-top: 0; }
-.expl-play-right { display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto; max-height: calc(100vh - 3.75rem); }
+.expl-play-right { display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto; max-height: calc(100vh - 5.75rem); }
 .expl-play-tts-row { display: flex; align-items: center; gap: 0.5rem; align-self: flex-start; }
 .expl-play-tts-toggle { background: none; border:1px solid #a0b8d0; border-radius: 0.375rem; padding: 0.1875rem 0.625rem; font-size: 1rem; line-height: 1.4; cursor: pointer; }
 .expl-play-tts-volume { width: 5.625rem; accent-color: #e94560; }

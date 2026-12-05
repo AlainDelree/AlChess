@@ -145,11 +145,12 @@ def test_echiquier_carre_et_croissant_avec_la_fenetre(
         assert abs(box["width"] - box["height"]) <= 2, (
             f"Échiquier non carré à {width}x{height} : {box['width']}x{box['height']}"
         )
-        # Bornes larges mais significatives : le plancher jouable (--bd-min
-        # le plus bas, écrans de jeu) descend à 17.5rem (~245px à 14px de
-        # racine) ; le plafond (--bd-max le plus haut, 41.25rem) atteint
-        # ~1115px à 27px de racine (4K) — jamais 660px fixe comme avant.
-        assert 200 <= box["width"] <= 1200, (
+        # Bornes larges mais significatives : le plancher jouable (--bd-min,
+        # commun à tous les écrans depuis #398) descend à 17.5rem (~245px à
+        # 14px de racine) ; le plafond (--bd-max, commun, relevé par #398)
+        # atteint 50rem, ~1350px à 27px de racine (4K) — jamais 660px fixe
+        # comme avant #397, ni plafonné vers 820-900px comme avant #398.
+        assert 200 <= box["width"] <= 1400, (
             f"Taille d'échiquier hors bornes raisonnables à {width}x{height} : "
             f"{box['width']}px"
         )

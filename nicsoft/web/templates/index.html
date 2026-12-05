@@ -759,6 +759,11 @@
       <div id="retrans-title" class="retrans-game-title"></div>
       <div id="retrans-turn" class="retrans-game-turn"></div>
       <div id="retrans-status" class="retrans-game-status"></div>
+      <!-- Déplacée depuis la colonne centre, sous l'échiquier (issue #398,
+           point 3) : l'échiquier garde ainsi le même budget vertical que
+           les autres écrans du groupe "taille identique" (jeu, analyse,
+           ouvertures, problème). -->
+      <div class="retrans-game-hint" data-i18n="retrans.cliquer_jouer">Cliquez pour jouer</div>
     </div>
     <div class="card retrans-game-history-card">
       <h2 data-i18n="retrans.h2.coups">Coups</h2>
@@ -776,7 +781,6 @@
       </div>
     </div>
     <div id="retrans-player-bottom" class="retrans-game-player-bottom"></div>
-    <div class="retrans-game-hint" data-i18n="retrans.cliquer_jouer">Cliquez pour jouer</div>
   </div>
 
   <div id="retrans-right" class="retrans-game-right">
@@ -1188,8 +1192,6 @@
 </div>
 <!-- ── Écran position initiale ── -->
 <div id="screen-pos-init" class="screen-board-layout">
-  <!-- Colonne gauche vide -->
-  <div></div>
   <!-- Échiquier centré -->
   <div id="board-container-pos" class="pos-init-board-col">
     <div class="pos-init-label">
@@ -1250,7 +1252,6 @@
      problème) : seuls Retour au menu (toujours disponible) et les boutons
      de fin de problème sont présents. -->
 <div id="screen-lichess-puzzle" class="screen-board-layout">
-  <div></div>
   <div class="pos-init-board-col">
     <div class="pos-init-label">
       <span>♟</span><span data-i18n="pos_init.adversaire">Adversaire</span>
@@ -2299,15 +2300,19 @@
       <div class="coord-file expl-play-coord-file" id="expl-coord-file"></div>
       <div class="player-row expl-play-player-row"><span id="expl-player-bottom" class="expl-play-player-bottom">Blancs</span></div>
     </div>
-
-    <div class="expl-play-nav-row">
-      <button id="expl-btn-prev" class="btn expl-play-btn-prev" data-action="expl_nav" data-direction="prev" data-i18n="opening_explorer.btn.precedent">← Précédent</button>
-      <button id="expl-btn-next" class="btn btn-continuer expl-play-btn-next" data-action="expl_nav" data-direction="next" data-i18n="opening_explorer.btn.suivant">Suivant →</button>
-    </div>
   </div>
 
   <!-- Colonne droite : info + tableau des coups + navigation -->
   <div class="expl-play-right">
+
+    <!-- Déplacée depuis la colonne centre, sous l'échiquier (issue #398,
+         point 3) : l'échiquier garde ainsi le même budget vertical que
+         les autres écrans du groupe "taille identique" (jeu, analyse,
+         retranscription, problème) — même comportement des boutons. -->
+    <div class="expl-play-nav-row">
+      <button id="expl-btn-prev" class="btn expl-play-btn-prev" data-action="expl_nav" data-direction="prev" data-i18n="opening_explorer.btn.precedent">← Précédent</button>
+      <button id="expl-btn-next" class="btn btn-continuer expl-play-btn-next" data-action="expl_nav" data-direction="next" data-i18n="opening_explorer.btn.suivant">Suivant →</button>
+    </div>
 
     <div class="expl-play-tts-row">
       <button id="expl-tts-toggle" class="expl-play-tts-toggle" data-action="expl_toggle_tts" title="">🔊</button>
@@ -2342,8 +2347,6 @@
 
 <!-- ── Lichess (blancs) : attente du premier coup physique avant création de la partie — issue #311, point 1 ; échiquier visible en position de départ, orienté comme le reste de la partie (l'utilisateur est toujours blanc à ce stade), contraste du titre — issue #316, point 2 ── -->
 <div id="screen-lichess-wait-first-move" class="screen-board-layout" style="display:none;">
-  <!-- Colonne gauche vide -->
-  <div></div>
   <!-- Échiquier centré, position de départ, blancs en bas -->
   <div class="pos-init-board-col">
     <div class="pos-init-label">
