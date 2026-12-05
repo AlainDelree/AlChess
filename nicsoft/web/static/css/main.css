@@ -475,6 +475,8 @@
       opacity: 0.9;
     }
     .menu-card-chk { cursor: pointer; }
+    .menu-card-chk:disabled { cursor: not-allowed; }
+    .menu-card-chk-label.menu-card-chk-locked { opacity: 0.55; cursor: not-allowed; }
     .menu-card-primary   { background: #e94560; color: white; }
     .menu-card-primary   .menu-card-sep { background: rgba(255,255,255,0.25); }
     .menu-card-secondary { background: #c2d4e8; color: #1a2a3a; }
@@ -1047,9 +1049,11 @@
     .labo-eval-bar-wrap { display: flex; flex-direction: column; align-items: center; width: 1.125rem; flex-shrink: 0; }
     .labo-eval-score { font-size: 0.62rem; color: #445; margin-bottom: 0.125rem; white-space: nowrap; }
     .labo-eval-bar-track { flex: 1; width: 0.875rem; border-radius: 0.25rem; overflow: hidden; border: 1px solid #333; background: #111; display: flex; flex-direction: column; }
+    .labo-eval-bar-track.labo-eval-bar-flipped { flex-direction: column-reverse; }
     .labo-eval-fill-black { background: #222; width: 100%; flex: 1; transition: flex 0.4s ease; }
     .labo-eval-fill-white { background: #e0e0e0; width: 100%; flex: 1; transition: flex 0.4s ease; }
     .labo-board-wrapper { min-width: 0; display: flex; flex-direction: column; border: 2px solid #a0b8d0; border-radius: 0.25rem; overflow: hidden; position: relative; }
+    .labo-board-flip-row { display: flex; justify-content: flex-end; }
     .labo-loading-overlay { display: none; position: absolute; inset: 0; background: rgba(10,20,40,0.88); z-index: 10; flex-direction: column; justify-content: center; align-items: center; gap: 0.875rem; }
     .labo-loading-spinner { width: 2.25rem; height: 2.25rem; border: 4px solid #3a5a7a; border-top-color: #a0c8f0; border-radius: 50%; animation: spin 0.9s linear infinite; }
     .labo-loading-text { color: #c0d8f0; font-size: 0.85rem; letter-spacing: 0.0625rem; }

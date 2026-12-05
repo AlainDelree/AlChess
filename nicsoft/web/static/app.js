@@ -327,6 +327,9 @@ document.addEventListener("click", (e) => {
     case "labo_copy_to_board":
       laboCopyToBoard();
       break;
+    case "labo_flip_board":
+      laboFlipBoard();
+      break;
     case "flip_board":
       flipBoard();
       break;
@@ -682,9 +685,34 @@ function toggleVirtualMode(enabled) {
   // Le badge échiquier ne dépend plus de _virtualMode (2 états : connecté / non détecté).
 }
 
-// Coche/décoche automatiquement les checkboxes "Mode virtuel" des cartes selon l'état de l'échiquier
+// Verrouille/déverrouille les checkboxes "Mode virtuel" des cartes selon
+// l'état de l'échiquier (issue #400) : sans échiquier connecté, le mode
+// virtuel est la seule possibilité réelle — la case reste cochée et non
+// modifiable (grisée, infobulle menu.mode_virtuel_verrouille). Dès qu'un
+// échiquier est connecté, la case redevient librement modifiable. À la
+// déconnexion, elle se re-verrouille cochée, SAUF si l'utilisateur l'avait
+// explicitement décochée juste avant (son choix est alors mémorisé dans
+// dataset.preLockChecked et restauré à la prochaine connexion) — sinon elle
+// repart cochée par défaut.
 function _syncVirtualCheckboxes() {
-  document.querySelectorAll(".menu-card-chk").forEach(chk => { chk.checked = !_boardOk; });
+  const locked = !_boardOk;
+  document.querySelectorAll(".menu-card-chk").forEach(chk => {
+    if (locked) {
+      if (chk.dataset.locked !== "true") {
+        chk.dataset.preLockChecked = chk.checked ? "true" : "false";
+        chk.dataset.locked = "true";
+      }
+      chk.checked = true;
+    } else if (chk.dataset.locked === "true") {
+      chk.checked = chk.dataset.preLockChecked !== "false";
+      delete chk.dataset.preLockChecked;
+      delete chk.dataset.locked;
+    }
+    chk.disabled = locked;
+    chk.title = locked ? t("menu.mode_virtuel_verrouille") : "";
+    const label = chk.closest(".menu-card-chk-label");
+    if (label) label.classList.toggle("menu-card-chk-locked", locked);
+  });
 }
 
 // Lance le mode d'une carte (Pédagogique/Labo/Exercices) — virtuel si la case est cochée
@@ -3531,6 +3559,14 @@ function _refreshDynamicLabels() {
     if (titre) titre.textContent = t("analyse.titre");
     if (info)  info.textContent  = t("analyse.importer_pgn");
   }
+
+  // Titre bouton flip du laboratoire (#400) — même logique que btn-flip ci-dessus.
+  _laboUpdateFlipBtnTitle();
+
+  // Infobulle des cases "Mode virtuel" verrouillées (#400)
+  document.querySelectorAll(".menu-card-chk").forEach(chk => {
+    if (chk.disabled) chk.title = t("menu.mode_virtuel_verrouille");
+  });
 }
 
 // Garantit que _refreshDynamicLabels et le sélecteur s'exécutent après le chargement initial
@@ -6830,26 +6866,41 @@ function _laboUpdateCampBtn() {
   }
 }
 
+// Retournement manuel de l'échiquier du laboratoire (issue #400) — même
+// mécanisme que retransFlip()/_rtFlipped (bascule + jeton de reconstruction
+// _laboBoardFlippedBuilt) : pas de retournement automatique (camp libre,
+// cf. docs/contexte/interface.md #399), l'orientation choisie est
+// conservée pendant l'analyse et réinitialisée à chaque labo_init (nouvelle
+// ouverture du laboratoire).
+let _laboBoardFlipped = false;
+let _laboBoardFlippedBuilt = null;
+
 function laboBuildBoard() {
   const board = document.getElementById("labo-board");
-  if (!board || board.children.length) return;
+  if (!board) return;
+  if (board.children.length && _laboBoardFlippedBuilt === _laboBoardFlipped) return;
+  _laboBoardFlippedBuilt = _laboBoardFlipped;
   const rankCoord = document.getElementById("labo-coord-rank");
   if (rankCoord) {
     rankCoord.innerHTML = "";
-    for (let r = 7; r >= 0; r--) {
+    const ranks = _laboBoardFlipped ? [0,1,2,3,4,5,6,7] : [7,6,5,4,3,2,1,0];
+    ranks.forEach(r => {
       const s = document.createElement("span"); s.textContent = r + 1; rankCoord.appendChild(s);
-    }
+    });
   }
   const fileCoord = document.getElementById("labo-coord-file");
   if (fileCoord) {
     fileCoord.innerHTML = "";
-    "abcdefgh".split("").forEach(f => {
+    const files = _laboBoardFlipped ? "hgfedcba".split("") : "abcdefgh".split("");
+    files.forEach(f => {
       const s = document.createElement("span"); s.textContent = f; fileCoord.appendChild(s);
     });
   }
   board.innerHTML = "";
-  for (let rank = 7; rank >= 0; rank--) {
-    for (let file = 0; file < 8; file++) {
+  const rankOrder = _laboBoardFlipped ? [0,1,2,3,4,5,6,7] : [7,6,5,4,3,2,1,0];
+  const fileOrder = _laboBoardFlipped ? [7,6,5,4,3,2,1,0] : [0,1,2,3,4,5,6,7];
+  for (const rank of rankOrder) {
+    for (const file of fileOrder) {
       const sq = document.createElement("div");
       const isLight = (rank + file) % 2 === 1;
       sq.className = `square ${isLight ? "light" : "dark"}`;
@@ -6857,6 +6908,51 @@ function laboBuildBoard() {
       board.appendChild(sq);
     }
   }
+}
+
+function _laboUpdateFlipBtnTitle() {
+  const btn = document.getElementById("labo-btn-flip");
+  if (btn) btn.title = t(_laboBoardFlipped ? "game.flip_blancs" : "game.flip_noirs");
+}
+
+// Retourne juste l'échiquier affiché à l'écran (dessin) : les cases sont
+// identifiées par coordonnée (labo-sq-{file}-{rank}), pas par position
+// visuelle, donc les surbrillances déjà posées (dernier coup, meilleur
+// coup) restent sur la bonne case une fois le plateau reconstruit — il
+// suffit de capturer leur contenu avant reconstruction et de le replacer.
+function laboFlipBoard() {
+  const snapshot = {};
+  for (let rank = 0; rank <= 7; rank++) {
+    for (let file = 0; file <= 7; file++) {
+      const id = `${file}-${rank}`;
+      const sq = document.getElementById(`labo-sq-${id}`);
+      if (sq) {
+        snapshot[id] = {
+          html: sq.innerHTML,
+          lastFrom: sq.classList.contains("last-move-from"),
+          lastTo: sq.classList.contains("last-move-to"),
+          bestFrom: sq.classList.contains("highlight-best-from"),
+          bestTo: sq.classList.contains("highlight-best-to"),
+        };
+      }
+    }
+  }
+  _laboBoardFlipped = !_laboBoardFlipped;
+  _laboBoardFlippedBuilt = null; // forcer la reconstruction
+  laboBuildBoard();
+  for (const id in snapshot) {
+    const sq = document.getElementById(`labo-sq-${id}`);
+    if (!sq) continue;
+    const s = snapshot[id];
+    sq.innerHTML = s.html;
+    if (s.lastFrom) sq.classList.add("last-move-from");
+    if (s.lastTo)   sq.classList.add("last-move-to");
+    if (s.bestFrom) sq.classList.add("highlight-best-from");
+    if (s.bestTo)   sq.classList.add("highlight-best-to");
+  }
+  const track = document.getElementById("labo-eval-bar-track");
+  if (track) track.classList.toggle("labo-eval-bar-flipped", _laboBoardFlipped);
+  _laboUpdateFlipBtnTitle();
 }
 
 function laboRenderBoard(fen, from, to) {
@@ -6909,7 +7005,14 @@ function _laboUpdateAutoBtn(auto) {
 }
 
 socket.on("labo_init", (data) => {
+  // Nouvelle ouverture du laboratoire : repartir de l'orientation normale
+  // (pas de mémorisation du retournement manuel entre deux sessions, #400).
+  _laboBoardFlipped = false;
+  _laboBoardFlippedBuilt = null;
+  const track = document.getElementById("labo-eval-bar-track");
+  if (track) track.classList.remove("labo-eval-bar-flipped");
   laboBuildBoard();
+  _laboUpdateFlipBtnTitle();
   _laboCamp = data.human_color || "white";
   _laboUpdateCampBtn();
   const sub   = document.getElementById("labo-game-subtitle");

@@ -144,7 +144,7 @@
           <div class="menu-card-sep"></div>
           <div class="menu-card-foot">
             <label class="menu-card-chk-label">
-              <input type="checkbox" class="menu-card-chk" checked>
+              <input type="checkbox" class="menu-card-chk" checked disabled title="">
               <span data-i18n="menu.mode_virtuel_label">Mode virtuel</span>
             </label>
           </div>
@@ -168,7 +168,7 @@
           <div class="menu-card-sep"></div>
           <div class="menu-card-foot">
             <label class="menu-card-chk-label">
-              <input type="checkbox" class="menu-card-chk" checked>
+              <input type="checkbox" class="menu-card-chk" checked disabled title="">
               <span data-i18n="menu.mode_virtuel_label">Mode virtuel</span>
             </label>
           </div>
@@ -1594,7 +1594,7 @@
         <!-- Barre d'évaluation verticale -->
         <div id="labo-eval-bar-wrap" class="labo-eval-bar-wrap">
           <div id="labo-eval-score" class="labo-eval-score">0.0</div>
-          <div class="labo-eval-bar-track">
+          <div id="labo-eval-bar-track" class="labo-eval-bar-track">
             <div id="labo-eval-black" class="labo-eval-fill-black"></div>
             <div id="labo-eval-white" class="labo-eval-fill-white"></div>
           </div>
@@ -1611,6 +1611,11 @@
           </div>
           <div class="coord-file labo-coord-file" id="labo-coord-file"></div>
         </div>
+      </div>
+      <!-- Retournement manuel (pas d'automatique, camp libre — issue #400) :
+           même bouton/icône/comportement que .game-btn-flip (écran de jeu). -->
+      <div class="labo-board-flip-row">
+        <button id="labo-btn-flip" data-action="labo_flip_board" class="game-btn-flip" title="Noirs en bas">⇅</button>
       </div>
     </div>
     <div id="labo-feedback" class="labo-feedback-center"></div>
@@ -2214,7 +2219,7 @@
       </div>
       <p class="outil-desc" data-i18n="ouvertures.carte_exercices.desc">Entraînez-vous aux ouvertures sur l'échiquier physique — le livre répond et corrige vos coups.</p>
       <label class="menu-card-chk-label ouvertures-chk-label">
-        <input type="checkbox" class="menu-card-chk" checked>
+        <input type="checkbox" class="menu-card-chk" checked disabled title="">
         <span data-i18n="menu.mode_virtuel_label">Mode virtuel</span>
       </label>
     </div>

@@ -37,6 +37,7 @@
   "menu.btn.quitter": "✕ Beenden",
   "menu.btn.virtuel": "Virtuell",
   "menu.mode_virtuel_label": "Virtueller Modus",
+  "menu.mode_virtuel_verrouille": "Kein Schachbrett verbunden — der virtuelle Modus ist die einzige Option.",
   "menu.hh.requiert_echiquier": "Brett erforderlich",
   "menu.hh.pret": "Bereit",
   "menu.col.jouer": "Spielen",

@@ -37,6 +37,7 @@
   "menu.btn.quitter": "✕ Quitter",
   "menu.btn.virtuel": "Virtuel",
   "menu.mode_virtuel_label": "Mode virtuel",
+  "menu.mode_virtuel_verrouille": "Aucun échiquier connecté — le mode virtuel est la seule option.",
   "menu.hh.requiert_echiquier": "Échiquier requis",
   "menu.hh.pret": "Prêt",
   "menu.col.jouer": "Jouer",

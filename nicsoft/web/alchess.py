@@ -422,7 +422,14 @@ def main():
             atype = action.get("type", "")
 
             if atype == "mode" and action.get("value") == "pedagogique":
-                gm.set_virtual_mode(action.get("virtual", False))
+                # Garde-fou serveur (#400) : sans échiquier réellement connecté,
+                # ignorer un virtual=False reçu du client (menu normalement
+                # verrouillé côté UI, mais page restée ouverte avant une
+                # déconnexion, ou appel direct) — jamais démarrer une partie
+                # qui attendrait un échiquier absent. Même garde déjà en place
+                # pour l'explorateur d'ouvertures (voir plus bas).
+                virtual = action.get("virtual", False) or (web_server._board_status != "ok")
+                gm.set_virtual_mode(virtual)
                 set_app_state("config")
             elif atype == "mode" and action.get("value") == "humain":
                 set_app_state("config_humain")
@@ -484,10 +491,14 @@ def main():
                     "mode":         "analyse",
                 })
             elif atype == "mode" and action.get("value") == "labo":
-                gm.set_virtual_mode(action.get("virtual", False))
+                # Garde-fou serveur (#400) : voir commentaire pédagogique ci-dessus.
+                virtual = action.get("virtual", False) or (web_server._board_status != "ok")
+                gm.set_virtual_mode(virtual)
                 gm.launch_labo()
             elif atype == "mode" and action.get("value") == "exercices":
-                gm.set_virtual_mode(action.get("virtual", False))
+                # Garde-fou serveur (#400) : voir commentaire pédagogique ci-dessus.
+                virtual = action.get("virtual", False) or (web_server._board_status != "ok")
+                gm.set_virtual_mode(virtual)
                 gm.launch_exercices()
             elif atype == "mode" and action.get("value") == "ouvertures":
                 set_app_state("ouvertures")

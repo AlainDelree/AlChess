@@ -37,6 +37,7 @@
   "menu.btn.quitter": "✕ Quit",
   "menu.btn.virtuel": "Virtual",
   "menu.mode_virtuel_label": "Virtual mode",
+  "menu.mode_virtuel_verrouille": "No board connected — virtual mode is the only option.",
   "menu.hh.requiert_echiquier": "Board required",
   "menu.hh.pret": "Ready",
   "menu.col.jouer": "Play",
