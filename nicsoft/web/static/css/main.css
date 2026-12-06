@@ -1977,4 +1977,6 @@
 .retrans-pos-fen-row { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
 .retrans-pos-fen-row input { flex: 1 1 auto; }
 .retrans-pos-status { font-size: 0.8rem; color: #3a5a7a; min-height: 1.1rem; }
+.retrans-pos-status-error { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; color: #c0392b; }
+.retrans-pos-retry-btn { font-size: 0.75rem; padding: 0.15rem 0.6rem; }
 .labo-export-preview { width: 100%; box-sizing: border-box; min-height: 6rem; margin: 0.5rem 0; font-family: monospace; font-size: 0.78rem; resize: vertical; }

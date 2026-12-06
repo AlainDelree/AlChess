@@ -1029,6 +1029,7 @@
   "retrans.pos.lecture_en_cours": "Brett wird gelesen…",
   "retrans.pos.echiquier_absent": "Kein Brett verbunden.",
   "retrans.pos.aucune_position": "Zuerst eine gültige Ausgangsstellung wählen.",
+  "retrans.pos.timeout_lecture": "Das Auslesen des Bretts dauert zu lange.",
   "labo.btn.exporter_pgn": "📤 Als PGN exportieren",
   "labo.export.titre": "📤 Als PGN exportieren",
   "labo.export.titre_defaut": "Endspiel",

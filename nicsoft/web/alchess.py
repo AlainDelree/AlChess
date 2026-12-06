@@ -398,12 +398,43 @@ def _read_physical_fen_once():
     _check_board_at_startup), lit current_fen une fois stabilisé, puis
     referme proprement — jamais deux accès USB ouverts en même temps, et
     rien n'est écrit sur le plateau (aucune LED, aucun bip de confirmation
-    au-delà de celui de la connexion elle-même)."""
+    au-delà de celui de la connexion elle-même).
+
+    Cause PRINCIPALE du blocage signalé (issue #404) : app.js appelait
+    socket.emit en direct sur ce nom d'évènement, côté client -> serveur,
+    sans AUCUN handler socketio.on() pour l'écouter — la requête n'atteignait
+    donc jamais menu_queue, cette fonction n'était jamais appelée, et
+    n'avait donc pas la main pour envoyer quoi que ce soit : l'écran
+    restait bloqué indéfiniment sur "Lecture de l'échiquier…", quel que
+    soit l'état de l'échiquier. Corrigé côté client : retransSetPosSource
+    ('physical') passe désormais par sendAction (canal "action" ->
+    on_action -> menu_queue), déjà écouté ici par ce même nom de type
+    d'action, dans la boucle menu de main().
+
+    Cause secondaire, latente une fois le déclenchement corrigé :
+    NicLinkManager.__init__ (driver.py) appelle sys.exit() — pas une
+    exception normale — quand la connexion échoue (plateau détecté sur le
+    bus mais FEN jamais stabilisé, ex. juste après une autre session).
+    `except Exception` ne l'intercepte PAS (SystemExit hérite de
+    BaseException) : sans le `except SystemExit` ci-dessous, le fil serait
+    mort en silence sans jamais envoyer retrans_physical_fen, laissant de
+    nouveau l'écran bloqué malgré un échiquier physiquement présent.
+    _check_board_at_startup intercepte déjà ce même cas plus haut dans ce
+    fichier — appliqué ici aussi. Sans lien avec le défaut du laboratoire
+    (#402, _nl_inst_ref) : cette fonction ouvre et referme sa propre
+    connexion, sans jamais passer par cette référence globale.
+
+    La position lue est validée comme toute position de départ (un roi par
+    camp, etc. — nicsoft.engine.position_editor.validate_position, même
+    règle que l'éditeur/le FEN collé) avant d'être renvoyée comme valide."""
+    logger.info("retrans_read_physical_fen : lecture démarrée")
     if os.environ.get("ALCHESS_SKIP_BOARD") == "1":
+        logger.info("retrans_read_physical_fen : échec (ALCHESS_SKIP_BOARD actif)")
         send_event("retrans_physical_fen", {"ok": False})
         return
     from nicsoft.niclink import hid_backend
     if not hid_backend.check_physically_present():
+        logger.info("retrans_read_physical_fen : échec (échiquier absent)")
         send_event("retrans_physical_fen", {"ok": False})
         return
     nl = None
@@ -415,13 +446,28 @@ def _read_physical_fen_once():
             if fen:
                 break
             time.sleep(0.1)
-        if fen:
-            placement = fen.strip().split()[0]
-            send_event("retrans_physical_fen", {"ok": True, "fen": f"{placement} w - - 0 1"})
-        else:
+        if not fen:
+            logger.info("retrans_read_physical_fen : échec (aucun FEN reçu après connexion)")
             send_event("retrans_physical_fen", {"ok": False})
+            return
+        placement = fen.strip().split()[0]
+        full_fen = f"{placement} w - - 0 1"
+        from nicsoft.engine.position_editor import validate_position
+        ok, message_key, variables = validate_position(full_fen)
+        if ok:
+            logger.info("retrans_read_physical_fen : lecture terminée (position valide)")
+            send_event("retrans_physical_fen", {"ok": True, "fen": full_fen})
+        else:
+            logger.info("retrans_read_physical_fen : échec (position invalide : %s)", message_key)
+            send_event("retrans_physical_fen", {
+                "ok": False, "invalid": True,
+                "message_key": message_key, "vars": variables,
+            })
+    except SystemExit as e:
+        logger.info("retrans_read_physical_fen : échec (connexion impossible : %s)", e)
+        send_event("retrans_physical_fen", {"ok": False})
     except Exception as e:
-        logger.debug(f"_read_physical_fen_once : lecture échouée : {e}")
+        logger.info("retrans_read_physical_fen : échec (%s)", e)
         send_event("retrans_physical_fen", {"ok": False})
     finally:
         if nl is not None:

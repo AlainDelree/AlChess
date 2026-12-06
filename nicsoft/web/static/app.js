@@ -819,6 +819,14 @@ function _applyBoardBadge() {
     btnStartHH.title = !_boardOk ? t("menu.hh.requiert_echiquier") : "";
   }
 
+  // Option "Échiquier physique" de la retranscription (issue #404) — même
+  // infobulle courte que Humain contre Humain, `disabled` déjà pris en
+  // charge génériquement ci-dessous via `data-needs-board`.
+  const btnRetransPhysique = document.getElementById("retrans-pos-physique");
+  if (btnRetransPhysique) {
+    btnRetransPhysique.title = !_boardOk ? t("menu.hh.requiert_echiquier") : "";
+  }
+
   // Boutons génériques `data-needs-board` (menu principal, démarrage HH...)
   // — suivent l'état de l'échiquier en direct, y compris à une déconnexion
   // en cours de session : avant #366, seul `board_ok` les réactivait (voir
@@ -1659,6 +1667,7 @@ socket.on("board_reconnecting", () => {
   _boardError       = false;
   _boardReconnecting = true;
   _syncVirtualCheckboxes();
+  _retransUpdatePosPhysicalBtn();
   _refreshDynamicLabels();
   _applyBoardBadge();
   (window.i18nReady || Promise.resolve()).then(() => { _refreshDynamicLabels(); _applyBoardBadge(); });
@@ -8898,15 +8907,74 @@ let _retransStartFullmove  = 1;
 
 function _retransUpdatePosStatus(msg) {
   const el = document.getElementById("retrans-pos-status");
-  if (el) el.textContent = msg || "";
+  if (!el) return;
+  el.classList.remove("retrans-pos-status-error");
+  el.textContent = msg || "";
 }
 
-// Option "Échiquier physique" visible seulement si un échiquier est
-// réellement connecté (_boardOk, mis à jour par board_ok/board_error).
+// Message d'erreur de lecture physique (délai dépassé, échec, position
+// invalide — issue #404) avec bouton "Réessayer", sans bloquer les autres
+// choix de position : seul ce statut inline change, le reste de l'écran
+// (boutons Position initiale/FEN/Éditeur, Démarrer la partie) reste actif.
+function _retransShowPhysicalReadError(msg) {
+  const el = document.getElementById("retrans-pos-status");
+  if (!el) return;
+  el.classList.add("retrans-pos-status-error");
+  el.textContent = "";
+  const msgSpan = document.createElement("span");
+  msgSpan.textContent = msg;
+  const retryBtn = document.createElement("button");
+  retryBtn.type = "button";
+  retryBtn.className = "btn retrans-pos-retry-btn";
+  retryBtn.textContent = t("labo.loading.retry");
+  retryBtn.addEventListener("click", () => retransSetPosSource("physical"));
+  el.appendChild(msgSpan);
+  el.appendChild(retryBtn);
+}
+
+// Délai maximum de "Lecture de l'échiquier…" (issue #404) — au-delà, un
+// message d'erreur avec "Réessayer" remplace le statut au lieu d'un
+// chargement sans fin. Valeur large par rapport au temps de connexion USB
+// réel observé (jusqu'à ~7s : 2s d'initialisation matérielle + jusqu'à 3s
+// d'attente du premier paquet FEN + boucle de stabilisation côté serveur,
+// voir hid_backend.connect()/_read_physical_fen_once), même principe que
+// LABO_CONNECTING_TIMEOUT_MS ci-dessus.
+const RETRANS_PHYSICAL_READ_TIMEOUT_MS = 12000;
+let _retransPhysicalReadTimer = null;
+
+function _retransPhysicalReadStart() {
+  if (_retransPhysicalReadTimer) clearTimeout(_retransPhysicalReadTimer);
+  _retransPhysicalReadTimer = setTimeout(_retransPhysicalReadTimeout, RETRANS_PHYSICAL_READ_TIMEOUT_MS);
+  // sendAction (canal "action" -> menu_queue), jamais socket.emit direct
+  // (issue #404) : un socket.emit("retrans_read_physical_fen", ...) direct
+  // n'a AUCUN handler socketio.on() côté serveur — la requête ne partait
+  // donc jamais, quel que soit l'état de l'échiquier, laissant l'écran
+  // bloqué indéfiniment sur "Lecture de l'échiquier…". alchess.py (boucle
+  // menu) écoute déjà atype == "retrans_read_physical_fen" sur menu_queue,
+  // alimentée par on_action (server.py) pour tout sendAction en dehors
+  // d'une partie active — seul le déclenchement manquait.
+  sendAction({ type: "retrans_read_physical_fen" });
+}
+
+function _retransPhysicalReadClearTimer() {
+  if (_retransPhysicalReadTimer) {
+    clearTimeout(_retransPhysicalReadTimer);
+    _retransPhysicalReadTimer = null;
+  }
+}
+
+function _retransPhysicalReadTimeout() {
+  _retransPhysicalReadTimer = null;
+  if (_retransPositionSource !== "physical" || _retransStartFen) return; // écran quitté ou déjà résolu
+  _retransShowPhysicalReadError(t("retrans.pos.timeout_lecture"));
+}
+
+// Option "Échiquier physique" : grisée + infobulle (title, voir
+// _applyBoardBadge) sans échiquier connecté (issue #404 — remplace
+// l'ancien masquage complet du bouton), active sinon. Si l'échiquier se
+// déconnecte alors que cette source est sélectionnée, retombe sur la
+// position initiale plutôt que de laisser un statut orphelin.
 function _retransUpdatePosPhysicalBtn() {
-  const btn = document.getElementById("retrans-pos-physique");
-  if (!btn) return;
-  btn.style.display = _boardOk ? "inline-block" : "none";
   if (!_boardOk && _retransPositionSource === "physical") {
     retransSetPosSource("initial");
   }
@@ -8920,6 +8988,7 @@ const RETRANS_POS_BTN_IDS = {
 };
 
 function retransSetPosSource(source) {
+  if (source !== "physical") _retransPhysicalReadClearTimer();
   _retransPositionSource = source;
   Object.entries(RETRANS_POS_BTN_IDS).forEach(([s, id]) => {
     document.getElementById(id)?.classList.toggle("selected", s === source);
@@ -8935,8 +9004,9 @@ function retransSetPosSource(source) {
       _retransUpdatePosStatus(fen);
     });
   } else if (source === "physical") {
+    _retransStartFen = null;
     _retransUpdatePosStatus(t("retrans.pos.lecture_en_cours"));
-    socket.emit("retrans_read_physical_fen", {});
+    _retransPhysicalReadStart();
   }
   // "fen" : l'utilisateur doit encore coller/charger un FEN (retransApplyFen).
 }
@@ -8962,11 +9032,14 @@ function retransApplyFen(raw) {
 
 socket.on("retrans_physical_fen", (data) => {
   if (_retransPositionSource !== "physical") return;
+  _retransPhysicalReadClearTimer();
   if (data && data.ok && data.fen) {
     _retransStartFen = data.fen;
     _retransUpdatePosStatus(data.fen);
+  } else if (data && data.invalid) {
+    _retransShowPhysicalReadError(t(data.message_key || "position_editor.err_fen_invalide", data.vars || {}));
   } else {
-    _retransUpdatePosStatus(t("retrans.pos.echiquier_absent"));
+    _retransShowPhysicalReadError(t("retrans.pos.echiquier_absent"));
   }
 });
 

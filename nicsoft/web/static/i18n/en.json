@@ -1029,6 +1029,7 @@
   "retrans.pos.lecture_en_cours": "Reading the board…",
   "retrans.pos.echiquier_absent": "No board connected.",
   "retrans.pos.aucune_position": "Choose a valid starting position first.",
+  "retrans.pos.timeout_lecture": "Reading the board is taking too long.",
   "labo.btn.exporter_pgn": "📤 Export as PGN",
   "labo.export.titre": "📤 Export as PGN",
   "labo.export.titre_defaut": "Endgame",

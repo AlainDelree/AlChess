@@ -1029,6 +1029,7 @@
   "retrans.pos.lecture_en_cours": "Lecture de l'échiquier…",
   "retrans.pos.echiquier_absent": "Aucun échiquier connecté.",
   "retrans.pos.aucune_position": "Choisissez d'abord une position de départ valide.",
+  "retrans.pos.timeout_lecture": "La lecture de l'échiquier prend trop de temps.",
   "labo.btn.exporter_pgn": "📤 Exporter en PGN",
   "labo.export.titre": "📤 Exporter en PGN",
   "labo.export.titre_defaut": "Finale",
