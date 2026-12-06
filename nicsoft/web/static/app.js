@@ -737,28 +737,26 @@ function toggleVirtualMode(enabled) {
 }
 
 // Verrouille/déverrouille les checkboxes "Mode virtuel" des cartes selon
-// l'état de l'échiquier (issue #400) : sans échiquier connecté, le mode
-// virtuel est la seule possibilité réelle — la case reste cochée et non
+// l'état de l'échiquier, et les fait suivre cet état (issue #403,
+// remplace la mémorisation de #400) : sans échiquier connecté, le mode
+// virtuel est la seule possibilité réelle — la case est cochée et non
 // modifiable (grisée, infobulle menu.mode_virtuel_verrouille). Dès qu'un
-// échiquier est connecté, la case redevient librement modifiable. À la
-// déconnexion, elle se re-verrouille cochée, SAUF si l'utilisateur l'avait
-// explicitement décochée juste avant (son choix est alors mémorisé dans
-// dataset.preLockChecked et restauré à la prochaine connexion) — sinon elle
-// repart cochée par défaut.
+// échiquier se connecte ou se reconnecte, la case est décochée ET
+// redevient librement modifiable — l'utilisateur peut la recocher à la
+// main s'il veut quand même jouer en virtuel avec l'échiquier branché.
+// La case n'est forcée QUE lors d'un changement réel d'état de connexion
+// (connecté ↔ déconnecté), ou au tout premier appel (premier affichage du
+// menu) — jamais sur un évènement redondant signalant un état déjà connu
+// — pour ne jamais écraser un choix manuel fait pendant que l'échiquier
+// reste connecté.
+let _virtualChkLastLocked = null; // null = jamais appliqué encore (premier affichage du menu)
+
 function _syncVirtualCheckboxes() {
   const locked = !_boardOk;
+  const changed = _virtualChkLastLocked !== locked;
+  _virtualChkLastLocked = locked;
   document.querySelectorAll(".menu-card-chk").forEach(chk => {
-    if (locked) {
-      if (chk.dataset.locked !== "true") {
-        chk.dataset.preLockChecked = chk.checked ? "true" : "false";
-        chk.dataset.locked = "true";
-      }
-      chk.checked = true;
-    } else if (chk.dataset.locked === "true") {
-      chk.checked = chk.dataset.preLockChecked !== "false";
-      delete chk.dataset.preLockChecked;
-      delete chk.dataset.locked;
-    }
+    if (changed) chk.checked = locked;
     chk.disabled = locked;
     chk.title = locked ? t("menu.mode_virtuel_verrouille") : "";
     const label = chk.closest(".menu-card-chk-label");

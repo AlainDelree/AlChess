@@ -30,11 +30,19 @@ Issue #400, deux points :
    possibilité réelle). Corrigé dans `_syncVirtualCheckboxes()` (app.js) :
    sans échiquier, la case est forcée cochée ET désactivée (`disabled`,
    infobulle `menu.mode_virtuel_verrouille`) ; dès qu'un échiquier est
-   détecté, elle redevient librement modifiable. À la déconnexion, elle se
-   re-verrouille cochée, SAUF si l'utilisateur l'avait explicitement
-   décochée juste avant (son choix est alors mémorisé dans
-   `dataset.preLockChecked`/`dataset.locked` et restauré à la prochaine
-   connexion) — sinon elle repart cochée par défaut.
+   détecté, elle redevient librement modifiable.
+
+   Issue #403 (remplace la règle de mémorisation ci-dessus, désormais
+   obsolète) : Alain a jugé la mémorisation d'un décochage explicite entre
+   deux connexions trop imprévisible. Nouvelle règle, plus simple — la
+   case SUIT l'état de l'échiquier : à la connexion ou à la reconnexion,
+   elle est décochée ET déverrouillée (l'utilisateur peut la recocher à la
+   main) ; à la déconnexion, elle est cochée et verrouillée. Elle n'est
+   forcée que lors d'un changement RÉEL d'état de connexion (ou au premier
+   affichage du menu) — jamais sur un évènement redondant — pour que le
+   choix manuel de l'utilisateur pendant que l'échiquier reste connecté ne
+   soit jamais écrasé. Mécanisme de mémorisation (`dataset.preLockChecked`/
+   `dataset.locked`) entièrement supprimé.
 
    Protection côté serveur (nicsoft/web/alchess.py) : AVANT ce correctif,
    les branches `atype == "mode"` pour "pedagogique"/"labo"/"exercices"
@@ -234,48 +242,67 @@ def test_cases_mode_virtuel_cochees_et_verrouillees_sans_echiquier(virtuel_lock_
         assert titre, f"case Mode virtuel ({nom}) devrait porter une infobulle quand verrouillée"
 
 
-def test_cases_mode_virtuel_modifiables_avec_echiquier(virtuel_lock_state):
+def test_cases_mode_virtuel_decochees_et_modifiables_a_la_connexion(virtuel_lock_state):
+    """Issue #403 : la connexion d'un échiquier décoche désormais les cases
+    (plus de mémorisation d'un état précédent) et les déverrouille."""
     page = virtuel_lock_state
     _declencher_evenement_socket_client(page, "board_ok", {})
     for nom, selecteur in _SELECTEURS_CHK:
         chk = page.locator(selecteur)
         assert not chk.is_disabled(), f"case Mode virtuel ({nom}) devrait être modifiable avec échiquier"
+        assert not chk.is_checked(), f"case Mode virtuel ({nom}) devrait être décochée à la connexion de l'échiquier"
     # Librement cochable/décochable (Pédagogique, à titre d'exemple).
     chk_ped = page.locator(".menu-card-primary .menu-card-chk")
-    chk_ped.uncheck()
-    assert not chk_ped.is_checked()
     chk_ped.check()
     assert chk_ped.is_checked()
+    chk_ped.uncheck()
+    assert not chk_ped.is_checked()
 
 
-def test_reconnexion_restaure_le_decochage_explicite_precedent(virtuel_lock_state):
-    """Décision retenue pour #400 : à la connexion d'un échiquier, la case
-    garde l'état qu'elle avait, sauf si l'utilisateur l'avait explicitement
-    décochée juste avant la déconnexion — dans ce cas, son choix est
-    restauré plutôt que de reforcer la case cochée par défaut."""
+def test_connexion_deconnexion_reconnexion_applique_la_regle_a_chaque_transition(virtuel_lock_state):
+    """Issue #403 : remplace la mémorisation #400 (restauration d'un état
+    précédent) — la case suit désormais strictement l'état de connexion de
+    l'échiquier à chaque transition, sans jamais se souvenir d'un choix
+    antérieur."""
     page = virtuel_lock_state
     chk_ped = page.locator(".menu-card-primary .menu-card-chk")
 
     _declencher_evenement_socket_client(page, "board_ok", {})
-    chk_ped.uncheck()
     assert not chk_ped.is_checked()
+    assert not chk_ped.is_disabled()
 
-    # Déconnexion : re-verrouillée cochée (comportement visible immédiat),
-    # mais le choix explicite précédent reste mémorisé.
+    # L'utilisateur recoche la case à la main pendant que l'échiquier reste
+    # connecté — doit être respecté (voir test suivant), mais la
+    # déconnexion qui suit doit malgré tout re-verrouiller cochée.
+    chk_ped.check()
     _declencher_evenement_socket_client(page, "board_error", {})
     assert chk_ped.is_checked()
     assert chk_ped.is_disabled()
 
-    # Reconnexion : le décochage explicite d'avant la déconnexion est restauré.
+    # Reconnexion : décochée à nouveau, jamais restaurée dans un état
+    # mémorisé (ici, "cochée", laissé par l'utilisateur avant la
+    # déconnexion précédente).
     _declencher_evenement_socket_client(page, "board_ok", {})
     assert not chk_ped.is_checked()
     assert not chk_ped.is_disabled()
 
-    # Remettre la case dans son état par défaut avant de re-verrouiller —
-    # état de base propre pour les tests suivants (la fixture déclenche déjà
-    # board_error, mais sur une case laissée décochée elle serait restaurée
-    # décochée par la mémorisation ci-dessus à la prochaine connexion).
+
+def test_choix_manuel_conserve_tant_que_l_echiquier_reste_connecte(virtuel_lock_state):
+    """La règle ne s'applique qu'aux CHANGEMENTS d'état de connexion — un
+    évènement redondant signalant un état déjà connu (ex. un nouveau
+    `board_ok` alors que l'échiquier était déjà connecté) ne doit jamais
+    écraser le choix manuel de l'utilisateur."""
+    page = virtuel_lock_state
+    chk_ped = page.locator(".menu-card-primary .menu-card-chk")
+
+    _declencher_evenement_socket_client(page, "board_ok", {})
+    assert not chk_ped.is_checked()
     chk_ped.check()
+    assert chk_ped.is_checked()
+
+    # Évènement board_ok redondant (même état de connexion) : pas d'écrasement.
+    _declencher_evenement_socket_client(page, "board_ok", {})
+    assert chk_ped.is_checked()
 
 
 # ── Point 2 (suite) : garde-fou serveur — jamais de partie sans échiquier ──
