@@ -45,18 +45,76 @@ _RESOLUTIONS = [
 _FEN_INIT = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
 
+def _geler_app_state_reseau(page):
+    """Gèle la réception des VRAIS évènements "app_state" réseau (idempotent).
+
+    Issue #405 : la page/session socket.io est partagée par toute la suite
+    e2e (conftest.py) — un test de jeu RÉEL antérieur (Lichess, exercices,
+    labo...) peut laisser un nettoyage asynchrone en cours (ex. "back_menu"
+    mis en file dans action_queue, traité seulement quand le thread du mode
+    actif ressort d'un calcul moteur ou d'une attente bloquante). Ce
+    nettoyage finit par émettre un second "app_state" réel, parfois bien
+    après la fin de ce test antérieur — plus probable sous charge CPU, qui
+    retarde le thread. Puisque le handler app.js ("app_state") masque TOUS
+    les écrans sauf celui demandé, un tel évènement tardif peut cacher
+    l'écran affiché ici par simulation juste avant/pendant la vérification
+    (observé : #screen-pos-init, #screen-opening-explorer-play). Une fois
+    gelé, seul un déclenchement explicite de _declencher_evenement_socket_
+    client (marqué __test_synthetic) atteint encore les handlers réels de
+    app.js ; un évènement réseau réel reçu pendant ce gel est ignoré plutôt
+    que de changer d'écran. Voir _degeler_app_state_reseau (symétrique)."""
+    page.evaluate(
+        "() => {"
+        "  if (window.__appStateGele) return;"
+        "  window.__appStateGele = true;"
+        "  window.__appStateHandlersReels = socket.listeners('app_state').slice();"
+        "  socket.off('app_state');"
+        "  socket.on('app_state', (data) => {"
+        "    if (!data || !data.__test_synthetic) return;"
+        "    const propre = Object.assign({}, data);"
+        "    delete propre.__test_synthetic;"
+        "    window.__appStateHandlersReels.forEach((cb) => cb(propre));"
+        "  });"
+        "}"
+    )
+
+
+def _degeler_app_state_reseau(page):
+    """Annule _geler_app_state_reseau (idempotent) : restaure la réception
+    normale des "app_state" réels avant tout retour au (vrai) menu, pour
+    recevoir sa confirmation réseau, et avant de rendre la main au test
+    suivant (page/session partagée) — voir _viewport_restaure ci-dessous
+    pour le filet de sécurité en cas d'échec avant ce point."""
+    page.evaluate(
+        "() => {"
+        "  if (!window.__appStateGele) return;"
+        "  socket.off('app_state');"
+        "  (window.__appStateHandlersReels || []).forEach((cb) => socket.on('app_state', cb));"
+        "  window.__appStateGele = false;"
+        "}"
+    )
+
+
 def _declencher_evenement_socket_client(page, event, data):
+    # "app_state" : seul canal qui bascule l'écran affiché (app.js) — gelé
+    # avant déclenchement et marqué synthétique pour passer malgré le gel,
+    # voir _geler_app_state_reseau (issue #405).
+    payload = data
+    if event == "app_state":
+        _geler_app_state_reseau(page)
+        payload = {**data, "__test_synthetic": True}
     page.evaluate(
         "([event, data]) => { "
         "const cbs = socket.listeners(event) || []; "
         "if (cbs.length === 0) throw new Error('aucun listener pour ' + event); "
         "cbs.forEach((cb) => cb(data)); "
         "}",
-        [event, data],
+        [event, payload],
     )
 
 
 def _retour_menu(page):
+    _degeler_app_state_reseau(page)
     page.evaluate("sendAction({type: 'back_menu'})")
     page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
 
@@ -83,6 +141,11 @@ def _box(page, selector):
 @pytest.fixture
 def _viewport_restaure(at_menu):
     yield at_menu
+    # Filet de sécurité (issue #405) : si le corps du test lève avant son
+    # _retour_menu() final, le gel resterait actif pour le test suivant
+    # (page/session partagée) et avalerait son VRAI "app_state" de
+    # confirmation — toujours dégeler ici, même en cas d'échec.
+    _degeler_app_state_reseau(at_menu)
     at_menu.set_viewport_size(_VIEWPORT_DEFAUT)
 
 
