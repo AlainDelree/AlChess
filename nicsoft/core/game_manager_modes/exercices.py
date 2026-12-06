@@ -144,6 +144,10 @@ def _run_exercice(config: dict) -> None:
             try: nl_inst.disconnect()
             except Exception as e:
                 logger.warning(f"[EXERCICE] Déconnexion échiquier échouée : {e}")
+            # Libère la référence globale (issue #402) — un mode suivant
+            # (ex. labo, qui l'utilise comme signal d'échiquier prêt) ne doit
+            # jamais la trouver pointée sur un échiquier déjà déconnecté.
+            set_nl_inst_ref(None)
         if my_session == _exercice_session and web_server._app_state not in ("menu", "exercices"):
             from nicsoft.modes.exercices.exercices import get_ouvertures, get_mes_lignes
             web_server._app_state = "exercices"
@@ -240,6 +244,10 @@ def _run_drill(config: dict) -> None:
             try: nl_inst.disconnect()
             except Exception as e:
                 logger.warning(f"[DRILL] Déconnexion échiquier échouée : {e}")
+            # Libère la référence globale (issue #402) — un mode suivant
+            # (ex. labo, qui l'utilise comme signal d'échiquier prêt) ne doit
+            # jamais la trouver pointée sur un échiquier déjà déconnecté.
+            set_nl_inst_ref(None)
         if my_session == _exercice_session and web_server._app_state not in ("menu", "exercices"):
             from nicsoft.modes.exercices.exercices import get_ouvertures, get_mes_lignes
             web_server._app_state = "exercices"

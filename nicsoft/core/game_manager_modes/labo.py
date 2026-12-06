@@ -19,33 +19,69 @@ from nicsoft.core.ihm_port import (
     send_event, set_app_state, set_virtual_board, app_state_proxy as web_server,
 )
 from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_nl_inst_ref
-from nicsoft.core.game_manager_modes.labo_session import _run_labo_session, _copy_cancel
+from nicsoft.core.game_manager_modes.labo_session import (
+    _run_labo_session, _copy_cancel, _bump_labo_generation,
+)
+
+# Fils de la session labo en cours (issue #402) : conservés pour que
+# launch_labo() puisse TOUJOURS attendre l'arrêt complet de la session
+# précédente avant de démarrer la suivante (même procédé que
+# exercices.py::start_exercice/start_drill) — sans cette attente, le
+# nouveau _run_labo_session pouvait récupérer la référence d'échiquier
+# laissée par l'ancienne session (déjà déconnectée) au lieu du nouveau
+# plateau, le temps que celui-ci se connecte réellement.
+_labo_session_thread = None
+_labo_poll_thread    = None
+_labo_launch_lock     = threading.Lock()
 
 
 # ── Labo ───────────────────────────────────────────────────────────────────────
 def launch_labo():
-    _copy_cancel.set()
-    while True:
-        try:
-            web_server.action_queue.get_nowait()
-        except _queue.Empty:
-            break  # queue vidée — fin normale du drain avant de démarrer la session
-    virtual = get_virtual_mode()
-    # Issue #402, point 1 : journalisation de chaque étape de la vie de la
-    # session labo (absente jusqu'ici — aucune trace exploitable dans
-    # logs/niclink.log lors du défaut signalé par Alain le 06/12/2026).
-    logger.info("[LABO] Démarrage demandé (virtuel=%s)", virtual)
-    web_server._app_state = "labo"
-    set_app_state("labo")
-    if virtual:
-        from nicsoft.niclink.virtual_board import VirtualBoard
-        vb = VirtualBoard()
-        set_virtual_board(vb)
-        set_nl_inst_ref(vb)
-        threading.Thread(target=_run_labo_session, daemon=True).start()
-    else:
-        threading.Thread(target=_poll_board_fen_labo, daemon=True).start()
-        threading.Thread(target=_run_labo_session, daemon=True).start()
+    global _labo_session_thread, _labo_poll_thread
+    with _labo_launch_lock:
+        _copy_cancel.set()
+        while True:
+            try:
+                web_server.action_queue.get_nowait()
+            except _queue.Empty:
+                break  # queue vidée — fin normale du drain avant de démarrer la session
+
+        for t in (_labo_session_thread, _labo_poll_thread):
+            if t is not None and t.is_alive():
+                t.join(timeout=3.0)
+                if t.is_alive():
+                    logger.warning(
+                        "[LABO] Session précédente (%s) encore active après 3s — "
+                        "démarrage de la nouvelle session quand même", t.name,
+                    )
+        # Défensif : garantit un état propre même si l'ancienne session n'a
+        # pas eu le temps de nettoyer elle-même _nl_inst_ref ci-dessus
+        # (délai dépassé) — immédiatement réécrit ci-dessous (virtuel) ou
+        # par _poll_board_fen_labo une fois le plateau physique connecté.
+        set_nl_inst_ref(None)
+
+        virtual    = get_virtual_mode()
+        generation = _bump_labo_generation()
+        logger.info("[LABO] Démarrage demandé (virtuel=%s, génération=%d)", virtual, generation)
+
+        web_server._app_state = "labo"
+        set_app_state("labo")
+        if virtual:
+            from nicsoft.niclink.virtual_board import VirtualBoard
+            vb = VirtualBoard()
+            set_virtual_board(vb)
+            set_nl_inst_ref(vb)
+            _labo_poll_thread    = None
+            _labo_session_thread = threading.Thread(
+                target=_run_labo_session, args=(generation,), daemon=True, name="labo_session")
+            _labo_session_thread.start()
+        else:
+            _labo_poll_thread = threading.Thread(
+                target=_poll_board_fen_labo, daemon=True, name="labo_poll")
+            _labo_poll_thread.start()
+            _labo_session_thread = threading.Thread(
+                target=_run_labo_session, args=(generation,), daemon=True, name="labo_session")
+            _labo_session_thread.start()
 
 
 def _poll_board_fen_labo():

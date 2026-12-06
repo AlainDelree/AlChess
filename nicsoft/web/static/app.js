@@ -1800,8 +1800,11 @@ socket.on("app_state", (data) => {
     _laboCopyMode = false;
     const copyBtn = document.getElementById("labo-btn-copy");
     if (copyBtn) copyBtn.style.display = "none";
-    const loadingEl = document.getElementById("labo-loading");
-    if (loadingEl) loadingEl.style.display = _virtualMode ? "none" : "flex";
+    if (_virtualMode) {
+      _laboLoadingClear();
+    } else {
+      _laboLoadingShow();
+    }
   }
   document.getElementById("screen-connecting").style.display = data.state === "connecting" ? "flex" : "none";
   document.getElementById("screen-pos-init").style.display = data.state === "position_initiale" ? "flex" : "none";
@@ -6566,6 +6569,50 @@ let _lastLaboLastMove  = null;  // {data, color} — dernier labo_info pour labo
 let _laboVirtualFen = ""; // FEN de la position virtuelle courante
 let _laboVirtSyncTimer = null; // debounce sync backend PGN→virtuel
 
+// Délai maximum de l'écran « Connexion à l'échiquier… » du laboratoire
+// (issue #402) — au-delà, remplace le chargement sans fin par un message
+// d'erreur avec moyen de réessayer ou de revenir au menu. Valeur choisie
+// large par rapport au temps de connexion USB réel (quelques centaines de
+// ms à 1-2s), pour ne jamais se déclencher en fonctionnement normal.
+const LABO_CONNECTING_TIMEOUT_MS = 10000;
+let _laboLoadingTimer = null;
+
+function _laboLoadingShow() {
+  _laboLoadingHideError();
+  const loadingEl = document.getElementById("labo-loading");
+  if (loadingEl) loadingEl.style.display = "flex";
+  if (_laboLoadingTimer) clearTimeout(_laboLoadingTimer);
+  _laboLoadingTimer = setTimeout(_laboLoadingTimeout, LABO_CONNECTING_TIMEOUT_MS);
+}
+
+function _laboLoadingClear() {
+  if (_laboLoadingTimer) {
+    clearTimeout(_laboLoadingTimer);
+    _laboLoadingTimer = null;
+  }
+  const loadingEl = document.getElementById("labo-loading");
+  if (loadingEl) loadingEl.style.display = "none";
+}
+
+function _laboLoadingHideError() {
+  const errEl = document.getElementById("labo-loading-error");
+  const spinEl = document.getElementById("labo-loading-spinner-wrap");
+  if (errEl) errEl.style.display = "none";
+  if (spinEl) spinEl.style.display = "flex";
+}
+
+function _laboLoadingTimeout() {
+  _laboLoadingTimer = null;
+  const screen = document.getElementById("screen-labo");
+  if (!screen || screen.style.display === "none") return; // écran déjà quitté — rien à faire
+  const loadingEl = document.getElementById("labo-loading");
+  if (!loadingEl || loadingEl.style.display === "none") return; // déjà connecté
+  const errEl = document.getElementById("labo-loading-error");
+  const spinEl = document.getElementById("labo-loading-spinner-wrap");
+  if (spinEl) spinEl.style.display = "none";
+  if (errEl) errEl.style.display = "flex";
+}
+
 function laboSelectEngine(e) {
   if (e === "stockfish" && !_stockfishAvailable) {
     afficherToast(t("engine.stockfish.unavailable"), "warning");
@@ -6769,8 +6816,7 @@ function laboSyncPhysique() {
 socket.on("board_fen_update", (data) => {
   const screen = document.getElementById("screen-labo");
   if (!screen || screen.style.display === "none") return;
-  const loadingEl = document.getElementById("labo-loading");
-  if (loadingEl) loadingEl.style.display = "none";
+  _laboLoadingClear();
   if (_laboEnginePlacing) return; // plateau pas encore à jour — ignorer
   if (!_laboVirtualFen) {
     laboRenderBoard(data.fen, null, null);
@@ -7062,6 +7108,10 @@ function _laboUpdateAutoBtn(auto) {
 }
 
 socket.on("labo_init", (data) => {
+  // L'échiquier (physique ou virtuel) est réellement prêt côté serveur —
+  // annule le délai maximum de l'écran « Connexion à l'échiquier… »
+  // (issue #402), même si aucun board_fen_update n'est encore arrivé.
+  _laboLoadingClear();
   // Nouvelle ouverture du laboratoire : repartir de l'orientation normale
   // (pas de mémorisation du retournement manuel entre deux sessions, #400).
   _laboBoardFlipped = false;

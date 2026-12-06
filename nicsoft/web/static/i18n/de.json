@@ -632,6 +632,8 @@
   "labo.journal.config": "Konfiguration",
   "labo.journal.vider": "Löschen",
   "labo.loading.echiquier": "Verbinde mit Brett…",
+  "labo.loading.timeout": "Die Verbindung mit dem Brett dauert zu lange.",
+  "labo.loading.retry": "Erneut versuchen",
   "labo.auto.on": "Auto AN ▶",
   "labo.auto.off": "Auto AUS ■",
   "labo.auto_desactive": "Auto deaktiviert",

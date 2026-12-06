@@ -1618,8 +1618,17 @@
         <!-- Échiquier -->
         <div id="labo-board-wrapper" class="labo-board-wrapper">
           <div id="labo-loading" class="labo-loading-overlay">
-            <div class="labo-loading-spinner"></div>
-            <span class="labo-loading-text" data-i18n="labo.loading.echiquier">Connexion à l'échiquier…</span>
+            <div id="labo-loading-spinner-wrap" class="labo-loading-spinner-wrap">
+              <div class="labo-loading-spinner"></div>
+              <span class="labo-loading-text" data-i18n="labo.loading.echiquier">Connexion à l'échiquier…</span>
+            </div>
+            <div id="labo-loading-error" class="labo-loading-error">
+              <span class="labo-loading-error-text" data-i18n="labo.loading.timeout">La connexion à l'échiquier prend trop de temps.</span>
+              <div class="labo-loading-error-actions">
+                <button class="btn" data-action="send_mode" data-mode="labo" data-i18n="labo.loading.retry">Réessayer</button>
+                <button class="btn" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
+              </div>
+            </div>
           </div>
           <div class="labo-board-coord-row">
             <div class="coord-rank" id="labo-coord-rank"></div>

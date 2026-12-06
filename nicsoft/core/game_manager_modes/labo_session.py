@@ -17,21 +17,46 @@ from nicsoft.core.ihm_port import (
     send_event, set_app_state, get_action, set_virtual_board, get_action_queue,
     app_state_proxy as web_server,
 )
-from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, get_nl_inst_ref
+from nicsoft.core.game_manager_modes.state import (
+    logger, get_virtual_mode, get_nl_inst_ref, set_nl_inst_ref, _menu_toast_data,
+)
 
 # ── État propre au mode labo ────────────────────────────────────────────────────
 _copy_cancel = threading.Event()
 
+# Compteur de génération de session labo (issue #402) : incrémenté par
+# launch_labo() (labo.py) à chaque démarrage. Permet à une session qui
+# termine en retard (ex. arrêt moteur lent après un enchaînement rapide de
+# sessions) de détecter qu'elle a été supplantée et de ne JAMAIS écraser
+# l'état (_app_state, _nl_inst_ref, virtual_board) d'une session plus
+# récente déjà démarrée — sans ce garde-fou, l'ancienne session renvoyait
+# inconditionnellement "menu" et effaçait la référence d'échiquier de la
+# nouvelle session en cours.
+_labo_generation = 0
+_labo_generation_lock = threading.Lock()
 
-def _run_labo_session():
+
+def _bump_labo_generation() -> int:
+    """Appelé exclusivement par launch_labo() (labo.py) avant de démarrer
+    une nouvelle session — retourne le numéro de génération à transmettre
+    à _run_labo_session()."""
+    global _labo_generation
+    with _labo_generation_lock:
+        _labo_generation += 1
+        return _labo_generation
+
+
+def _current_labo_generation() -> int:
+    return _labo_generation
+
+
+def _run_labo_session(generation: int = None):
     from nicsoft.core.game_manager_modes.labo import _make_labo_session
     _get_action = get_action
     t_start = time.time()
     virtual_mode = get_virtual_mode()
-    # Issue #402, point 1 : journalisation de chaque étape de la vie de la
-    # session labo (absente jusqu'ici — aucune trace exploitable dans
-    # logs/niclink.log lors du défaut signalé par Alain le 06/12/2026).
-    logger.info("[LABO] Démarrage session demandé (virtuel=%s)", virtual_mode)
+    logger.info("[LABO] Démarrage session demandé (virtuel=%s, génération=%s)",
+                virtual_mode, generation)
 
     for _ in range(50):
         if get_nl_inst_ref() is not None:
@@ -41,9 +66,13 @@ def _run_labo_session():
     nl = get_nl_inst_ref()
     if nl is None:
         logger.error(
-            "[LABO] Échiquier non disponible après %.1fs d'attente (virtuel=%s)",
-            time.time() - t_start, virtual_mode,
+            "[LABO] Échiquier non disponible après %.1fs d'attente (virtuel=%s, génération=%s)",
+            time.time() - t_start, virtual_mode, generation,
         )
+        send_event("board_error", {"message": "Échiquier non détecté pour le laboratoire."})
+        if generation is None or generation == _current_labo_generation():
+            web_server._app_state = "menu"
+            set_app_state("menu", _menu_toast_data("toast.board_not_found"))
         return
 
     labo_config = {
@@ -62,7 +91,8 @@ def _run_labo_session():
         logger.error(f"[LABO] Erreur création session : {e}")
         return
 
-    logger.info("[LABO] Échiquier prêt, session créée (virtuel=%s)", virtual_mode)
+    logger.info("[LABO] Échiquier prêt, session créée (virtuel=%s, génération=%s)",
+                virtual_mode, generation)
 
     session._running = True
     if not virtual_mode:
@@ -78,7 +108,8 @@ def _run_labo_session():
         "engine_label": session.engine_label,
         "analyse":      labo_config["analyse"],
     })
-    logger.info("[LABO] labo_init envoyé à l'écran (virtuel=%s)", virtual_mode)
+    logger.info("[LABO] labo_init envoyé à l'écran (virtuel=%s, génération=%s)",
+                virtual_mode, generation)
 
     while web_server._app_state == "labo":
         action = _get_action(timeout=0.5)
@@ -87,15 +118,21 @@ def _run_labo_session():
         atype = action.get("type", "")
 
         if atype == "back_menu":
-            logger.info("[LABO] Retour menu demandé")
+            logger.info("[LABO] Retour menu demandé (génération=%s)", generation)
             session.quit()
             try: nl.disconnect()
             except Exception as e:
                 logger.warning(f"[LABO] Déconnexion échiquier échouée : {e}")
-            set_virtual_board(None)
-            web_server._app_state = "menu"
-            set_app_state("menu")
-            logger.info("[LABO] Session arrêtée (back_menu, durée=%.2fs)", time.time() - t_start)
+            # Ne jamais écraser l'état d'une session plus récente déjà démarrée
+            # (issue #402) si celle-ci a pu démarrer avant que cette session-ci
+            # n'ait fini de traiter son propre retour au menu.
+            if generation is None or generation == _current_labo_generation():
+                set_nl_inst_ref(None)
+                set_virtual_board(None)
+                web_server._app_state = "menu"
+                set_app_state("menu")
+            logger.info("[LABO] Session arrêtée (back_menu, durée=%.2fs, génération=%s)",
+                        time.time() - t_start, generation)
             return
 
         elif atype == "labo_set_config":
@@ -250,9 +287,24 @@ def _run_labo_session():
     try: nl.disconnect()
     except Exception as e:
         logger.warning(f"[LABO] Déconnexion échiquier échouée : {e}")
-    web_server._app_state = "menu"
-    set_app_state("menu")
-    logger.info("[LABO] Session terminée (sortie de boucle, durée=%.2fs)", time.time() - t_start)
+    duration = time.time() - t_start
+    # Sortie de boucle sans passer par l'action "back_menu" (ex. _app_state
+    # changé par ailleurs) : ne jamais écraser l'état d'une session plus
+    # récente déjà démarrée (issue #402) — avant ce garde-fou, cette fin de
+    # fonction renvoyait toujours "menu" et effaçait inconditionnellement
+    # _nl_inst_ref, y compris quand une nouvelle session labo avait déjà
+    # démarré entre-temps avec un échiquier différent.
+    if generation is None or generation == _current_labo_generation():
+        set_nl_inst_ref(None)
+        web_server._app_state = "menu"
+        set_app_state("menu")
+        logger.info("[LABO] Session terminée (sortie de boucle, durée=%.2fs, génération=%s)",
+                    duration, generation)
+    else:
+        logger.info(
+            "[LABO] Session terminée en retard, supplantée par une génération plus récente "
+            "— état laissé intact (durée=%.2fs, génération=%s)", duration, generation,
+        )
 
 
 def _do_copy_to_board(target_fen: str) -> None:

@@ -165,5 +165,10 @@ def _run_pedagogique(player_name, playing_white, level, pause, analyse_active, b
             try: nl_inst.disconnect()
             except Exception as e:
                 logger.warning(f"Déconnexion échiquier échouée : {e}")
+            # Libère la référence globale (issue #402) — même défensif ici
+            # (launch_pedagogique attend la fin du thread avant de rendre la
+            # main), pour qu'un mode suivant ne la trouve jamais pointée sur
+            # un échiquier déjà déconnecté.
+            set_nl_inst_ref(None)
         if web_server._app_state != "game_over":
             web_server._app_state = "menu"

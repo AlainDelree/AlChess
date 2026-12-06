@@ -122,5 +122,9 @@ def _run_humain(white_name, black_name, game_type, _error=None, virtual=False):
             try: nl_inst.disconnect()
             except Exception as e:
                 logger.warning(f"Déconnexion échiquier échouée (humain) : {e}")
+            # Libère la référence globale (issue #402) — défensif (launch_humain
+            # attend la fin du thread avant de rendre la main), pour qu'un mode
+            # suivant ne la trouve jamais pointée sur un échiquier déconnecté.
+            set_nl_inst_ref(None)
         if web_server._app_state not in ("game_over", "menu"):
             web_server._app_state = "menu"
