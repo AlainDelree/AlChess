@@ -26,6 +26,12 @@ _copy_cancel = threading.Event()
 def _run_labo_session():
     from nicsoft.core.game_manager_modes.labo import _make_labo_session
     _get_action = get_action
+    t_start = time.time()
+    virtual_mode = get_virtual_mode()
+    # Issue #402, point 1 : journalisation de chaque étape de la vie de la
+    # session labo (absente jusqu'ici — aucune trace exploitable dans
+    # logs/niclink.log lors du défaut signalé par Alain le 06/12/2026).
+    logger.info("[LABO] Démarrage session demandé (virtuel=%s)", virtual_mode)
 
     for _ in range(50):
         if get_nl_inst_ref() is not None:
@@ -34,10 +40,11 @@ def _run_labo_session():
 
     nl = get_nl_inst_ref()
     if nl is None:
-        logger.error("[LABO] Échiquier non disponible")
+        logger.error(
+            "[LABO] Échiquier non disponible après %.1fs d'attente (virtuel=%s)",
+            time.time() - t_start, virtual_mode,
+        )
         return
-
-    virtual_mode = get_virtual_mode()
 
     labo_config = {
         "human_color": "white",
@@ -55,6 +62,8 @@ def _run_labo_session():
         logger.error(f"[LABO] Erreur création session : {e}")
         return
 
+    logger.info("[LABO] Échiquier prêt, session créée (virtuel=%s)", virtual_mode)
+
     session._running = True
     if not virtual_mode:
         threading.Thread(target=session.board_watcher, daemon=True).start()
@@ -69,6 +78,7 @@ def _run_labo_session():
         "engine_label": session.engine_label,
         "analyse":      labo_config["analyse"],
     })
+    logger.info("[LABO] labo_init envoyé à l'écran (virtuel=%s)", virtual_mode)
 
     while web_server._app_state == "labo":
         action = _get_action(timeout=0.5)
@@ -77,6 +87,7 @@ def _run_labo_session():
         atype = action.get("type", "")
 
         if atype == "back_menu":
+            logger.info("[LABO] Retour menu demandé")
             session.quit()
             try: nl.disconnect()
             except Exception as e:
@@ -84,6 +95,7 @@ def _run_labo_session():
             set_virtual_board(None)
             web_server._app_state = "menu"
             set_app_state("menu")
+            logger.info("[LABO] Session arrêtée (back_menu, durée=%.2fs)", time.time() - t_start)
             return
 
         elif atype == "labo_set_config":
@@ -240,6 +252,7 @@ def _run_labo_session():
         logger.warning(f"[LABO] Déconnexion échiquier échouée : {e}")
     web_server._app_state = "menu"
     set_app_state("menu")
+    logger.info("[LABO] Session terminée (sortie de boucle, durée=%.2fs)", time.time() - t_start)
 
 
 def _do_copy_to_board(target_fen: str) -> None:

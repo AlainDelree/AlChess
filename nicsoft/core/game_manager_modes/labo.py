@@ -30,9 +30,14 @@ def launch_labo():
             web_server.action_queue.get_nowait()
         except _queue.Empty:
             break  # queue vidée — fin normale du drain avant de démarrer la session
+    virtual = get_virtual_mode()
+    # Issue #402, point 1 : journalisation de chaque étape de la vie de la
+    # session labo (absente jusqu'ici — aucune trace exploitable dans
+    # logs/niclink.log lors du défaut signalé par Alain le 06/12/2026).
+    logger.info("[LABO] Démarrage demandé (virtuel=%s)", virtual)
     web_server._app_state = "labo"
     set_app_state("labo")
-    if get_virtual_mode():
+    if virtual:
         from nicsoft.niclink.virtual_board import VirtualBoard
         vb = VirtualBoard()
         set_virtual_board(vb)
@@ -45,9 +50,11 @@ def launch_labo():
 
 def _poll_board_fen_labo():
     nl = None
+    t_start = time.time()
     try:
         nl = create_board(virtual=False, logger_name="NL_labo_poll")
         set_nl_inst_ref(nl)
+        logger.info("[LABO POLL] Échiquier physique connecté")
         while web_server._app_state == "labo":
             try:
                 raw = nl.get_fen()
@@ -69,6 +76,7 @@ def _poll_board_fen_labo():
             try: nl.disconnect()
             except Exception as e:
                 logger.warning(f"[LABO POLL] Déconnexion échiquier échouée : {e}")
+        logger.info("[LABO POLL] Fil de lecture terminé (durée=%.2fs)", time.time() - t_start)
 
 
 def _make_labo_session(nl_inst, config: dict):
