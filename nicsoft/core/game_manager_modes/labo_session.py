@@ -180,6 +180,17 @@ def _run_labo_session():
         elif atype == "undo_labo":
             session.do_undo()
 
+        elif atype == "labo_export_pgn":
+            try:
+                pgn = session.export_pgn(
+                    title=action.get("title", ""),
+                    result=action.get("result", "*"),
+                )
+                send_event("labo_export_pgn_result", {"ok": True, "pgn": pgn})
+            except Exception as e:
+                logger.error(f"[LABO] export_pgn : {e}")
+                send_event("labo_export_pgn_result", {"ok": False})
+
         elif atype == "source_physique":
             _copy_cancel.set()
             time.sleep(0.1)

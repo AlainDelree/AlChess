@@ -1026,5 +1026,13 @@
   "retrans.pos.physique": "Physisches Brett",
   "retrans.pos.lecture_en_cours": "Brett wird gelesen…",
   "retrans.pos.echiquier_absent": "Kein Brett verbunden.",
-  "retrans.pos.aucune_position": "Zuerst eine gültige Ausgangsstellung wählen."
+  "retrans.pos.aucune_position": "Zuerst eine gültige Ausgangsstellung wählen.",
+  "labo.btn.exporter_pgn": "📤 Als PGN exportieren",
+  "labo.export.titre": "📤 Als PGN exportieren",
+  "labo.export.titre_defaut": "Endspiel",
+  "labo.export.label_titre": "Titel",
+  "labo.export.label_resultat": "Ergebnis",
+  "labo.export.btn.copier": "📋 Kopieren",
+  "labo.export.btn.classeur": "🗂️ Zur Sammlung hinzufügen",
+  "labo.export.btn.telecharger": "⬇️ Herunterladen"
 }

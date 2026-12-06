@@ -309,6 +309,10 @@ SAFE_IDENTIFIERS = {
     # par Math.floor/modulo à partir d'une durée en ms reçue de Lichess —
     # jamais du texte libre.
     "mm", "ss",
+    # _retransRenderHistory() (issue #401, point 2) : _retransStartFullmove
+    # est le numéro de coup du FEN de départ (entier, chess.js), i un index
+    # de boucle — jamais du texte externe.
+    "_retransStartFullmove + i",
 }
 
 # Préfixes d'appel équivalents à esc( : _pgnLibEsc délègue littéralement à

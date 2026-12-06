@@ -7120,6 +7120,11 @@ socket.on("labo_position", (data) => {
     btnUndo.disabled = !data.can_undo;
     btnUndo.style.opacity = data.can_undo ? "1" : "0.4";
   }
+  const btnExport = document.getElementById("labo-btn-export-pgn");
+  if (btnExport) {
+    btnExport.disabled = !data.can_export;
+    btnExport.style.opacity = data.can_export ? "1" : "0.4";
+  }
   _laboUpdateAutoBtn(data.auto);
   // Source physique toujours disponible
   const btnSrcPhys = document.getElementById("labo-btn-source-physique");
@@ -8205,6 +8210,7 @@ function _virtAskPromotion(callback) {
   ];
   // Créer un overlay simple
   const overlay = document.createElement("div");
+  overlay.id = "virt-promo-overlay";
   overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:300;display:flex;align-items:center;justify-content:center;";
   const box = document.createElement("div");
   box.style.cssText = "background:#16213e;border:1px solid #e94560;border-radius:10px;padding:24px;display:flex;gap:16px;";
@@ -11139,3 +11145,63 @@ function peValidateAndApply() {
     if (cb) cb(fen);
   });
 }
+
+// ── Export PGN du laboratoire (issue #401, point 3) ──────────────────────────
+// Le serveur construit le PGN (SetUp/FEN + numérotation gérés par
+// chess.pgn.Game.setup(), voir LaboSession.export_pgn/pgn_manager.py) ;
+// ce module ne fait qu'afficher l'aperçu et proposer copier/classeur/
+// télécharger — même mécanisme "Ajouter au classeur" que basketAdd().
+
+let _laboExportPgn = "";
+
+function laboOpenExport() {
+  const titleEl = document.getElementById("labo-export-title");
+  if (titleEl) titleEl.value = `${t("labo.export.titre_defaut")} ${new Date().toISOString().slice(0, 10)}`;
+  const resultEl = document.getElementById("labo-export-result");
+  if (resultEl) resultEl.value = "*";
+  const preview = document.getElementById("labo-export-preview");
+  if (preview) preview.value = "";
+  document.getElementById("labo-export-overlay")?.classList.add("open");
+  _laboRequestExportPreview();
+}
+
+function _laboRequestExportPreview() {
+  const title  = document.getElementById("labo-export-title")?.value || "";
+  const result = document.getElementById("labo-export-result")?.value || "*";
+  sendAction({ type: "labo_export_pgn", title, result });
+}
+
+function laboExportCopy() {
+  if (!_laboExportPgn) return;
+  const onOk   = () => afficherToast(t("toast.copie"), "success");
+  const onFail = () => afficherToast(t("position_editor.err_copie"), "warning");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(_laboExportPgn).then(onOk, () => _copyFenFallback(_laboExportPgn, onOk, onFail));
+  } else {
+    _copyFenFallback(_laboExportPgn, onOk, onFail);
+  }
+}
+
+function laboExportBasket() {
+  if (!_laboExportPgn) return;
+  _basketSource = "Labo";
+  socket.emit("basket_add", { label: _basketLabel(), pgn: _laboExportPgn });
+}
+
+function laboExportDownload() {
+  if (!_laboExportPgn) return;
+  const blob = new Blob([_laboExportPgn], { type: "text/plain" });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement("a");
+  a.href     = url;
+  a.download = "labo_export.pgn";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+socket.on("labo_export_pgn_result", (data) => {
+  if (!data || !data.ok) return;
+  _laboExportPgn = data.pgn || "";
+  const preview = document.getElementById("labo-export-preview");
+  if (preview) preview.value = _laboExportPgn;
+});

@@ -52,8 +52,14 @@ def pe_state(at_menu):
 def test_pe_open_from_labo_shows_starting_position(pe_state):
     page = pe_state
     # Panneau "Position virtuelle" fermé par défaut (accordéon) : ouvrir
-    # la section avant de cliquer sur le bouton de l'éditeur.
-    page.evaluate("() => laboToggleSection('labo-sec-pos')")
+    # la section avant de cliquer sur le bouton de l'éditeur. Idempotent
+    # (ne bascule que si fermée) car la page/session est partagée entre
+    # tests e2e : un test précédent peut l'avoir laissée ouverte, un simple
+    # toggle la refermerait alors au lieu de l'ouvrir (issue #401).
+    page.evaluate(
+        "() => { const sec = document.getElementById('labo-sec-pos'); "
+        "if (sec.style.display === 'none') laboToggleSection('labo-sec-pos'); }"
+    )
     page.click("[data-action='labo_open_editor']")
     assert page.evaluate("() => document.getElementById('pe-overlay').classList.contains('open')") is True
     assert page.evaluate("() => _peFullFen()").startswith(

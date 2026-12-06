@@ -1026,5 +1026,13 @@
   "retrans.pos.physique": "Physical board",
   "retrans.pos.lecture_en_cours": "Reading the board…",
   "retrans.pos.echiquier_absent": "No board connected.",
-  "retrans.pos.aucune_position": "Choose a valid starting position first."
+  "retrans.pos.aucune_position": "Choose a valid starting position first.",
+  "labo.btn.exporter_pgn": "📤 Export as PGN",
+  "labo.export.titre": "📤 Export as PGN",
+  "labo.export.titre_defaut": "Endgame",
+  "labo.export.label_titre": "Title",
+  "labo.export.label_resultat": "Result",
+  "labo.export.btn.copier": "📋 Copy",
+  "labo.export.btn.classeur": "🗂️ Add to library",
+  "labo.export.btn.telecharger": "⬇️ Download"
 }

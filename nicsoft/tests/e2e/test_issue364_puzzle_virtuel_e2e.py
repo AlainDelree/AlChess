@@ -160,7 +160,10 @@ def test_promotion_choix_de_piece_a_l_ecran(at_menu):
 
     # "♛" (dame/queen/Dame) — seul repère indépendant de la langue active du
     # navigateur (le dialogue de promotion est générique, _virtAskPromotion,
-    # texte localisé via pieces.dame).
-    page.locator("button:has-text('♛')").click()
+    # texte localisé via pieces.dame). Scopé à #virt-promo-overlay (issue
+    # #401) : un preset de l'éditeur de position partage aussi ce glyphe
+    # dans le DOM (bouton "Dame et Roi contre Dame", toujours présent même
+    # masqué), d'où sinon une violation du mode strict Playwright.
+    page.locator("#virt-promo-overlay button:has-text('♛')").click()
     actions = _dernieres_actions(page)
     assert actions == [{"type": "lichess_puzzle_virtual_move", "from": "a7", "to": "a8", "promotion": "q"}]

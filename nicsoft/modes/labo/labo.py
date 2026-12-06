@@ -49,6 +49,15 @@ class LaboSession:
 
         self.board = chess.Board()
         self._fen_history: list[str] = [chess.STARTING_FEN]
+        # Point de départ de la série pour l'export PGN (issue #401, point 3)
+        # : position au début de la séance, remise à jour à chaque nouvelle
+        # position appliquée (set_board_from_fen / sync_from_physical) — pas
+        # à chaque coup. _move_history ne contient que les coups UCI joués
+        # DEPUIS ce point de départ ; do_undo() en retire le dernier avec
+        # _fen_history, _start_fen reste inchangé (un coup annulé ne doit
+        # jamais apparaître dans le PGN exporté).
+        self._start_fen: str = self.board.fen()
+        self._move_history: list[str] = []
         self._auto_on              = False
         self._engine_busy          = False
         self._running              = False
@@ -113,6 +122,7 @@ class LaboSession:
             "turn":         "white" if self.board.turn == chess.WHITE else "black",
             "auto":         self._auto_on,
             "can_undo":     len(self._fen_history) > 1,
+            "can_export":   len(self._move_history) > 0,
             "in_check":     self.board.is_check(),
             "engine_turn":  self.board.turn == self.engine_color,
         })
@@ -217,6 +227,7 @@ class LaboSession:
                 self.board.push(move)
                 self.active_turn = "white" if self.board.turn == chess.WHITE else "black"
                 self._fen_history.append(self.board.fen())
+                self._move_history.append(uci)
                 self.nl_inst.game_board = self.board.copy()
                 self.nl_inst.set_move_leds(uci)
                 engine_color = "black" if self.engine_color == chess.BLACK else "white"
@@ -260,10 +271,16 @@ class LaboSession:
 
 
     def do_undo(self) -> None:
-        """Annule le dernier coup (retour dans _fen_history)."""
+        """Annule le dernier coup (retour dans _fen_history).
+
+        _start_fen (point de départ de l'export PGN) reste inchangé : seul
+        _move_history perd son dernier coup, pour qu'un coup annulé ne soit
+        jamais exporté (issue #401, point 3)."""
         if len(self._fen_history) <= 1:
             return
         self._fen_history.pop()
+        if self._move_history:
+            self._move_history.pop()
         prev_fen = self._fen_history[-1]
         try:
             self.board = chess.Board(prev_fen)
@@ -275,10 +292,15 @@ class LaboSession:
             logger.error(f"do_undo : {e}")
 
     def set_board_from_fen(self, fen: str) -> None:
-        """Réinitialise le board depuis un FEN (après copie physique réussie)."""
+        """Réinitialise le board depuis un FEN (après copie physique réussie).
+
+        Nouveau point de départ de la série pour l'export PGN (issue #401,
+        point 3) : même effet que sync_from_physical() ci-dessous."""
         try:
             self.board = chess.Board(fen)
             self._fen_history = [fen]
+            self._start_fen = self.board.fen()
+            self._move_history = []
             self.nl_inst.game_board = self.board.copy()
             self._send_position()
         except Exception as e:
@@ -296,6 +318,8 @@ class LaboSession:
                 full_fen = f"{phys} {t} - - 0 1"
                 self.board = chess.Board(full_fen)
                 self._fen_history = [self.board.fen()]
+                self._start_fen = self.board.fen()
+                self._move_history = []
                 self.nl_inst.game_board = self.board.copy()
                 self.nl_inst.turn_off_all_leds()
                 self._send_position()
@@ -303,6 +327,22 @@ class LaboSession:
                                          "message_key": "labo.synchronise"})
         except Exception as e:
             logger.error(f"sync_from_physical : {e}")
+
+    def export_pgn(self, title: str = "", result: str = "*") -> str:
+        """Construit le PGN de la série jouée depuis _start_fen (issue #401,
+        point 3) — SetUp/FEN seulement si _start_fen n'est pas la position
+        initiale (chess.pgn.Game.setup(), voir nicsoft/engine/pgn_manager.py).
+        Aucune évaluation moteur incluse."""
+        from nicsoft.engine.pgn_manager import build_game_from_moves, game_to_pgn_string
+        import datetime
+        headers = {
+            "Event":  title or f"Finale {datetime.date.today().isoformat()}",
+            "Date":   datetime.date.today().strftime("%Y.%m.%d"),
+            "Result": result or "*",
+        }
+        game = build_game_from_moves(headers=headers, moves=list(self._move_history),
+                                      start_fen=self._start_fen)
+        return game_to_pgn_string(game)
 
     # ── Attente placement moteur ──────────────────────────────────────────
 
@@ -417,6 +457,7 @@ class LaboSession:
             # Mettre à jour active_turn pour refléter le nouveau tour
             self.active_turn = "white" if self.board.turn == chess.WHITE else "black"
             self._fen_history.append(self.board.fen())
+            self._move_history.append(uci)
             self.nl_inst.game_board = self.board.copy()
             last_fen      = phys
             candidate_fen = None

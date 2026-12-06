@@ -2496,10 +2496,10 @@
     <div class="pe-title" data-i18n="labo.export.titre">📤 Exporter en PGN</div>
 
     <label class="cfg-label" data-i18n="labo.export.label_titre">Titre</label>
-    <input type="text" id="labo-export-title" class="cfg-input">
+    <input type="text" id="labo-export-title" class="cfg-input" oninput="_laboRequestExportPreview()">
 
     <label class="cfg-label" data-i18n="labo.export.label_resultat">Résultat</label>
-    <select id="labo-export-result" class="cfg-input">
+    <select id="labo-export-result" class="cfg-input" onchange="_laboRequestExportPreview()">
       <option value="*" selected>*</option>
       <option value="1-0">1-0</option>
       <option value="0-1">0-1</option>

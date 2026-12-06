@@ -146,13 +146,19 @@ def finalize_pgn(tmp_path: str, save: bool, final_path: str = None) -> str | Non
 # Fonctions de construction PGN
 # ──────────────────────────────────────────────
 
-def build_game_from_moves(headers=None, moves=None, comments=None):
+def build_game_from_moves(headers=None, moves=None, comments=None, start_fen=None):
     """
     Construit un objet chess.pgn.Game à partir d'une liste de coups.
     Sans vérification de légalité — les coups viennent du game_board
     déjà validé par python-chess.
+
+    start_fen absent/position initiale -> comportement inchangé (pas
+    d'en-têtes SetUp/FEN). Sinon, Game.setup() les pose et numérote les
+    coups depuis le trait/numéro du FEN (issue #401).
     """
     game = chess.pgn.Game()
+    start_board = chess.Board(start_fen) if start_fen else chess.Board()
+    game.setup(start_board)
 
     if headers:
         for key, value in headers.items():
@@ -160,7 +166,7 @@ def build_game_from_moves(headers=None, moves=None, comments=None):
                 game.headers[key] = str(value)
 
     node = game
-    board = chess.Board()
+    board = start_board.copy()
     moves = moves or []
     comments = comments or []
 
@@ -173,6 +179,14 @@ def build_game_from_moves(headers=None, moves=None, comments=None):
             node.comment = str(comments[idx])
 
     return game
+
+
+def game_to_pgn_string(game) -> str:
+    """Sérialise un chess.pgn.Game en texte PGN (sans l'écrire sur disque)."""
+    import io
+    buf = io.StringIO()
+    print(game, file=buf)
+    return buf.getvalue()
 
 
 def save_game(game, output_path):

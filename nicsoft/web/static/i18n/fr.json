@@ -1026,5 +1026,13 @@
   "retrans.pos.physique": "Échiquier physique",
   "retrans.pos.lecture_en_cours": "Lecture de l'échiquier…",
   "retrans.pos.echiquier_absent": "Aucun échiquier connecté.",
-  "retrans.pos.aucune_position": "Choisissez d'abord une position de départ valide."
+  "retrans.pos.aucune_position": "Choisissez d'abord une position de départ valide.",
+  "labo.btn.exporter_pgn": "📤 Exporter en PGN",
+  "labo.export.titre": "📤 Exporter en PGN",
+  "labo.export.titre_defaut": "Finale",
+  "labo.export.label_titre": "Titre",
+  "labo.export.label_resultat": "Résultat",
+  "labo.export.btn.copier": "📋 Copier",
+  "labo.export.btn.classeur": "🗂️ Ajouter au classeur",
+  "labo.export.btn.telecharger": "⬇️ Télécharger"
 }
