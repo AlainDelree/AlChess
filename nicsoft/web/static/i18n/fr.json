@@ -1018,5 +1018,13 @@
   "position_editor.err_rois_adjacents": "Les deux rois ne peuvent pas être adjacents.",
   "position_editor.err_pion_bord": "Aucun pion sur la 1re ou la 8e rangée.",
   "position_editor.err_echec_adversaire": "Le camp qui n'a pas le trait ne peut pas être en échec.",
-  "position_editor.err_copie": "Copie impossible — sélectionnez le FEN manuellement."
+  "position_editor.err_copie": "Copie impossible — sélectionnez le FEN manuellement.",
+  "retrans.label.position_depart": "Position de départ",
+  "retrans.pos.initiale": "Position initiale",
+  "retrans.pos.fen": "Coller un FEN",
+  "retrans.pos.editeur": "Éditeur de position",
+  "retrans.pos.physique": "Échiquier physique",
+  "retrans.pos.lecture_en_cours": "Lecture de l'échiquier…",
+  "retrans.pos.echiquier_absent": "Aucun échiquier connecté.",
+  "retrans.pos.aucune_position": "Choisissez d'abord une position de départ valide."
 }

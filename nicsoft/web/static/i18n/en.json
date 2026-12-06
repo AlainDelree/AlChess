@@ -1018,5 +1018,13 @@
   "position_editor.err_rois_adjacents": "The two kings cannot be adjacent.",
   "position_editor.err_pion_bord": "No pawn on the 1st or 8th rank.",
   "position_editor.err_echec_adversaire": "The side not to move cannot be in check.",
-  "position_editor.err_copie": "Could not copy — select the FEN manually."
+  "position_editor.err_copie": "Could not copy — select the FEN manually.",
+  "retrans.label.position_depart": "Starting position",
+  "retrans.pos.initiale": "Starting position",
+  "retrans.pos.fen": "Paste a FEN",
+  "retrans.pos.editeur": "Position editor",
+  "retrans.pos.physique": "Physical board",
+  "retrans.pos.lecture_en_cours": "Reading the board…",
+  "retrans.pos.echiquier_absent": "No board connected.",
+  "retrans.pos.aucune_position": "Choose a valid starting position first."
 }

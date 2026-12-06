@@ -1018,5 +1018,13 @@
   "position_editor.err_rois_adjacents": "Die beiden Könige dürfen nicht benachbart sein.",
   "position_editor.err_pion_bord": "Kein Bauer auf der 1. oder 8. Reihe.",
   "position_editor.err_echec_adversaire": "Die Seite, die nicht am Zug ist, darf nicht im Schach stehen.",
-  "position_editor.err_copie": "Kopieren nicht möglich — FEN manuell markieren."
+  "position_editor.err_copie": "Kopieren nicht möglich — FEN manuell markieren.",
+  "retrans.label.position_depart": "Ausgangsstellung",
+  "retrans.pos.initiale": "Grundstellung",
+  "retrans.pos.fen": "FEN einfügen",
+  "retrans.pos.editeur": "Positionseditor",
+  "retrans.pos.physique": "Physisches Brett",
+  "retrans.pos.lecture_en_cours": "Brett wird gelesen…",
+  "retrans.pos.echiquier_absent": "Kein Brett verbunden.",
+  "retrans.pos.aucune_position": "Zuerst eine gültige Ausgangsstellung wählen."
 }

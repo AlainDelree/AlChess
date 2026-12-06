@@ -43,15 +43,22 @@ def _next_filepath(directory: pathlib.Path, base: str) -> pathlib.Path:
         i += 1
 
 
-def _build_pgn(moves_uci: list, headers: dict) -> str:
-    """Construit le contenu PGN depuis une liste de coups UCI."""
+def _build_pgn(moves_uci: list, headers: dict, start_fen: str | None = None) -> str:
+    """Construit le contenu PGN depuis une liste de coups UCI.
+
+    start_fen absent/position initiale -> comportement inchangé (pas
+    d'en-têtes SetUp/FEN). Sinon, chess.pgn.Game.setup() pose SetUp+FEN et
+    numérote les coups depuis le trait/numéro du FEN (issue #401, point 2).
+    """
     import chess.pgn as _pgn
     import io
     game = _pgn.Game()
+    start_board = chess.Board(start_fen) if start_fen else chess.Board()
+    game.setup(start_board)
     for k, v in headers.items():
         game.headers[k] = v
     node = game
-    b = chess.Board()
+    b = start_board.copy()
     for uci in moves_uci:
         move = chess.Move.from_uci(uci)
         node = node.add_variation(move)
@@ -79,7 +86,8 @@ def preview_path_exercice(nom: str) -> str:
 
 
 def export_partie(moves_uci: list, white: str, black: str,
-                  date: str, event: str, result: str) -> str:
+                  date: str, event: str, result: str,
+                  start_fen: str | None = None) -> str:
     """Sauvegarde une partie de club. Retourne le chemin du fichier."""
     GAMES_DIR.mkdir(parents=True, exist_ok=True)
     base = _safe(event) if event and event != "?" else _safe(f"{white}_vs_{black}")
@@ -93,13 +101,14 @@ def export_partie(moves_uci: list, white: str, black: str,
         "Black":  black,
         "Result": result,
     }
-    filepath.write_text(_build_pgn(moves_uci, headers), encoding="utf-8")
+    filepath.write_text(_build_pgn(moves_uci, headers, start_fen), encoding="utf-8")
     if DEBUG_MODE: print(f"[RETRANSCRIPTION] Partie sauvegardée : {filepath}")
     return str(filepath)
 
 
 def export_exercice(moves_uci: list, nom: str,
-                    camp_suggere: str, init_moves: list) -> str:
+                    camp_suggere: str, init_moves: list,
+                    start_fen: str | None = None) -> str:
     """
     Sauvegarde une ligne personnelle dans mes_lignes/<nom>/.
     Retourne le chemin du fichier.
@@ -115,7 +124,7 @@ def export_exercice(moves_uci: list, nom: str,
     }
     if init_str:
         headers["InitMoves"] = init_str
-    pgn = _build_pgn(moves_uci, headers)
+    pgn = _build_pgn(moves_uci, headers, start_fen)
     filepath.write_text(pgn, encoding="utf-8")
     if DEBUG_MODE: print(f"[RETRANSCRIPTION] Exercice sauvegardé : {filepath}")
     return str(filepath)
@@ -171,29 +180,38 @@ def run_retranscription(config: dict,
     result = config.get("result", "*")
     nom    = config.get("nom", "")
     camp   = config.get("camp_suggere", "white")
+    # Position de départ (issue #401, point 2) : initiale (défaut, inchangé),
+    # FEN collé, composée avec l'éditeur, ou lue sur l'échiquier physique —
+    # le choix est déjà résolu en un FEN unique côté frontend/menu avant
+    # d'arriver ici.
+    start_fen = config.get("start_fen") or None
 
     # Reprendre une session en cours si demandé
-    board = chess.Board()
     moves_uci = []
     if config.get("resume"):
         saved = load_session()
         if saved:
-            white  = saved.get("white", white)
-            black  = saved.get("black", black)
-            date   = saved.get("date", date)
-            event  = saved.get("event", event)
-            result = saved.get("result", result)
-            nom    = saved.get("nom", nom)
-            camp   = saved.get("camp_suggere", camp)
-            mode   = saved.get("mode", mode)
-            for uci in saved.get("moves", []):
-                try:
-                    board.push_uci(uci)
-                    moves_uci.append(uci)
-                except Exception as e:
-                    logger.warning(f"load_session : coup sauvegardé invalide ({uci}), reprise arrêtée après {len(moves_uci)} coups : {e}")
-                    break
-            if DEBUG_MODE: print(f"[RETRANSCRIPTION] Session reprise — {len(moves_uci)} coups")
+            white     = saved.get("white", white)
+            black     = saved.get("black", black)
+            date      = saved.get("date", date)
+            event     = saved.get("event", event)
+            result    = saved.get("result", result)
+            nom       = saved.get("nom", nom)
+            camp      = saved.get("camp_suggere", camp)
+            mode      = saved.get("mode", mode)
+            start_fen = saved.get("start_fen", start_fen)
+
+    start_board = chess.Board(start_fen) if start_fen else chess.Board()
+    board = start_board.copy()
+    if config.get("resume") and saved:
+        for uci in saved.get("moves", []):
+            try:
+                board.push_uci(uci)
+                moves_uci.append(uci)
+            except Exception as e:
+                logger.warning(f"load_session : coup sauvegardé invalide ({uci}), reprise arrêtée après {len(moves_uci)} coups : {e}")
+                break
+        if DEBUG_MODE: print(f"[RETRANSCRIPTION] Session reprise — {len(moves_uci)} coups")
 
     vb = VirtualBoard()
     vb.game_board = board.copy()
@@ -203,16 +221,19 @@ def run_retranscription(config: dict,
         save_session(moves_uci, {
             "mode": mode, "white": white, "black": black,
             "date": date, "event": event, "result": result,
-            "nom": nom, "camp_suggere": camp,
+            "nom": nom, "camp_suggere": camp, "start_fen": start_fen,
         })
 
     def _export(final_result, init_moves=None):
         if mode == "exercice":
-            return export_exercice(moves_uci, nom, camp, init_moves or [])
+            return export_exercice(moves_uci, nom, camp, init_moves or [], start_fen)
         else:
-            return export_partie(moves_uci, white, black, date, event, final_result)
+            return export_partie(moves_uci, white, black, date, event, final_result, start_fen)
 
-    # État initial → frontend
+    # État initial → frontend — "fen" est la position de DÉPART (avant tout
+    # coup, y compris ceux déjà rejoués par une reprise de session) : le
+    # frontend l'utilise pour initialiser son propre chess.js avant de
+    # rejouer "moves" dessus (numérotation cohérente avec le FEN, #401).
     web_server._app_state = "retrans_playing"
     send_event("app_state", {"state": "retrans_playing"})
     send_event("retranscription_init", {
@@ -221,7 +242,7 @@ def run_retranscription(config: dict,
         "date": date, "event": event, "result": result,
         "nom": nom, "camp_suggere": camp,
         "moves": moves_uci,
-        "fen": board.fen(),
+        "fen": start_board.fen(),
     })
 
     # Boucle principale

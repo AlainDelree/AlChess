@@ -390,6 +390,47 @@ def _check_retranscription_session():
     })
 
 
+def _read_physical_fen_once():
+    """Lecture ponctuelle de la position physique pour l'écran de choix de
+    la retranscription (issue #401, point 2 — option "Échiquier physique").
+
+    Lecture seule : ouvre une connexion temporaire (même schéma que
+    _check_board_at_startup), lit current_fen une fois stabilisé, puis
+    referme proprement — jamais deux accès USB ouverts en même temps, et
+    rien n'est écrit sur le plateau (aucune LED, aucun bip de confirmation
+    au-delà de celui de la connexion elle-même)."""
+    if os.environ.get("ALCHESS_SKIP_BOARD") == "1":
+        send_event("retrans_physical_fen", {"ok": False})
+        return
+    from nicsoft.niclink import hid_backend
+    if not hid_backend.check_physically_present():
+        send_event("retrans_physical_fen", {"ok": False})
+        return
+    nl = None
+    try:
+        nl = create_board(virtual=False, logger_name="NicLink_retrans_read")
+        fen = ""
+        for _ in range(20):
+            fen = nl.current_fen
+            if fen:
+                break
+            time.sleep(0.1)
+        if fen:
+            placement = fen.strip().split()[0]
+            send_event("retrans_physical_fen", {"ok": True, "fen": f"{placement} w - - 0 1"})
+        else:
+            send_event("retrans_physical_fen", {"ok": False})
+    except Exception as e:
+        logger.debug(f"_read_physical_fen_once : lecture échouée : {e}")
+        send_event("retrans_physical_fen", {"ok": False})
+    finally:
+        if nl is not None:
+            try:
+                nl.disconnect()
+            except Exception as e:
+                logger.debug(f"_read_physical_fen_once : déconnexion échouée : {e}")
+
+
 def main():
     _setup_logging()
     can_start, abort_message = single_instance.resolve_startup()
@@ -473,6 +514,8 @@ def main():
             elif atype == "mode" and action.get("value") == "retranscription":
                 set_app_state("retranscription")
                 _check_retranscription_session()
+            elif atype == "retrans_read_physical_fen":
+                threading.Thread(target=_read_physical_fen_once, daemon=True).start()
             elif atype == "set_virtual_mode":
                 gm.set_virtual_mode(action.get("virtual", False))
                 print(f"[MENU] Mode virtuel : {gm.get_virtual_mode()}")

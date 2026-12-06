@@ -1631,6 +1631,7 @@ socket.on("board_error", (data) => {
   _boardError       = true;
   _boardReconnecting = false;
   _syncVirtualCheckboxes();
+  _retransUpdatePosPhysicalBtn();
   // Appel direct si locale déjà chargée, puis via promise pour garantir le bon locale
   _refreshDynamicLabels();
   _applyBoardBadge();
@@ -1642,6 +1643,7 @@ socket.on("board_ok", () => {
   _boardError       = false;
   _boardReconnecting = false;
   _syncVirtualCheckboxes();
+  _retransUpdatePosPhysicalBtn();
   // Réactivation des boutons `[data-needs-board]` déléguée à
   // _applyBoardBadge() ci-dessous — même mécanisme que la (re)désactivation
   // à la déconnexion (issue #366), plus de second mécanisme ad hoc ici.
@@ -1744,6 +1746,10 @@ socket.on("app_state", (data) => {
   }
   document.getElementById("screen-retranscription").style.display          = data.state === "retranscription"      ? "flex" : "none";
   document.getElementById("screen-retrans-game").style.display             = data.state === "retrans_playing"      ? "grid" : "none";
+  if (data.state === "retranscription") {
+    retransSetPosSource("initial");
+    _retransUpdatePosPhysicalBtn();
+  }
 
   // Ouvertures (écran intermédiaire)
   const ouverturesEl = document.getElementById("screen-ouvertures");
@@ -8828,6 +8834,88 @@ let _retransTab     = "partie";
 let _retransCamp       = "white";
 let _retransPlayerData = null;  // {mode, camp_suggere, black, white} pour re-rendre au changement de langue
 
+// Position de départ (issue #401, point 2). _retransStartFen reste null
+// pour la position initiale (comportement inchangé) ; sinon il porte le
+// FEN choisi, déjà validé côté serveur (même route que l'éditeur, point 1).
+let _retransPositionSource = "initial"; // "initial" | "fen" | "editor" | "physical"
+let _retransStartFen       = null;
+let _retransStartTurn      = "w";
+let _retransStartFullmove  = 1;
+
+function _retransUpdatePosStatus(msg) {
+  const el = document.getElementById("retrans-pos-status");
+  if (el) el.textContent = msg || "";
+}
+
+// Option "Échiquier physique" visible seulement si un échiquier est
+// réellement connecté (_boardOk, mis à jour par board_ok/board_error).
+function _retransUpdatePosPhysicalBtn() {
+  const btn = document.getElementById("retrans-pos-physique");
+  if (!btn) return;
+  btn.style.display = _boardOk ? "inline-block" : "none";
+  if (!_boardOk && _retransPositionSource === "physical") {
+    retransSetPosSource("initial");
+  }
+}
+
+const RETRANS_POS_BTN_IDS = {
+  initial:  "retrans-pos-initiale",
+  fen:      "retrans-pos-fen",
+  editor:   "retrans-pos-editeur",
+  physical: "retrans-pos-physique",
+};
+
+function retransSetPosSource(source) {
+  _retransPositionSource = source;
+  Object.entries(RETRANS_POS_BTN_IDS).forEach(([s, id]) => {
+    document.getElementById(id)?.classList.toggle("selected", s === source);
+  });
+  const fenRow = document.getElementById("retrans-pos-fen-row");
+  if (fenRow) fenRow.style.display = source === "fen" ? "flex" : "none";
+  if (source === "initial") {
+    _retransStartFen = null;
+    _retransUpdatePosStatus("");
+  } else if (source === "editor") {
+    peOpen((fen) => {
+      _retransStartFen = fen;
+      _retransUpdatePosStatus(fen);
+    });
+  } else if (source === "physical") {
+    _retransUpdatePosStatus(t("retrans.pos.lecture_en_cours"));
+    socket.emit("retrans_read_physical_fen", {});
+  }
+  // "fen" : l'utilisateur doit encore coller/charger un FEN (retransApplyFen).
+}
+
+function retransApplyFen(raw) {
+  const fen = (raw || "").trim();
+  if (!fen) return;
+  const check = new Chess();
+  if (!check.load(fen)) {
+    _retransUpdatePosStatus(t("position_editor.err_fen_invalide"));
+    return;
+  }
+  socket.emit("validate_position", { fen });
+  socket.once("position_editor_validation", (data) => {
+    if (!data || !data.ok) {
+      _retransUpdatePosStatus(t((data && data.message_key) || "position_editor.err_fen_invalide", (data && data.vars) || {}));
+      return;
+    }
+    _retransStartFen = fen;
+    _retransUpdatePosStatus(fen);
+  });
+}
+
+socket.on("retrans_physical_fen", (data) => {
+  if (_retransPositionSource !== "physical") return;
+  if (data && data.ok && data.fen) {
+    _retransStartFen = data.fen;
+    _retransUpdatePosStatus(data.fen);
+  } else {
+    _retransUpdatePosStatus(t("retrans.pos.echiquier_absent"));
+  }
+});
+
 function retransSelectTab(tab) {
   _retransTab = tab;
   const pBtn  = document.getElementById("retrans-tab-partie");
@@ -8873,17 +8961,25 @@ function retransResume(resume) {
 }
 
 function startRetranscription() {
+  // Position de départ (issue #401, point 2) : "initial" (défaut, inchangé)
+  // n'envoie pas de start_fen. Les autres sources exigent un FEN déjà
+  // validé (retransApplyFen / éditeur / lecture physique) avant de démarrer.
+  if (!_retransResume && _retransPositionSource !== "initial" && !_retransStartFen) {
+    _retransUpdatePosStatus(t("retrans.pos.aucune_position"));
+    return;
+  }
+  const start_fen = (!_retransResume && _retransPositionSource !== "initial") ? _retransStartFen : undefined;
   if (_retransTab === "exercice") {
     const nom = document.getElementById("retrans-nom")?.value.trim() || "Exercice";
     sendAction({ type: "start_retranscription", mode: "exercice",
-      nom, camp_suggere: _retransCamp, resume: _retransResume });
+      nom, camp_suggere: _retransCamp, resume: _retransResume, start_fen });
   } else {
     const white = document.getElementById("retrans-white")?.value.trim() || "Blancs";
     const black = document.getElementById("retrans-black")?.value.trim() || "Noirs";
     const date  = document.getElementById("retrans-date")?.value || "";
     const event = document.getElementById("retrans-event")?.value.trim() || "";
     sendAction({ type: "start_retranscription", mode: "partie",
-      white, black, date, event, result: "*", resume: _retransResume });
+      white, black, date, event, result: "*", resume: _retransResume, start_fen });
   }
 }
 
@@ -9098,15 +9194,22 @@ function _rtOnClick(e) {
 function _retransRenderHistory() {
   const el = document.getElementById("retrans-history");
   if (!el) return;
-  const total = Math.ceil(_retransMoves.length / 2);
+  // Numérotation cohérente avec le trait/numéro de coup du FEN de départ
+  // (issue #401, point 2) : si les Noirs ont le trait au départ, le
+  // premier demi-coup de _retransMoves est un coup noir — décalage d'une
+  // colonne sur la première ligne, comme en notation PGN ("7... Kd8").
+  const offset = _retransStartTurn === "b" ? 1 : 0;
+  const total = Math.ceil((_retransMoves.length + offset) / 2);
   let html = '<table style="width:100%;border-collapse:collapse;font-size:0.85rem;">';
   html += '<tr><th style="color:#3a5a7a;width:24px;text-align:right;padding-right:6px"></th>';
   html += `<th style="color:#1a2a3a;font-weight:600;text-align:left;padding:2px 4px">${t("config.blancs")}</th>`;
   html += `<th style="color:#1a2a3a;font-weight:600;text-align:left;padding:2px 4px">${t("config.noirs")}</th></tr>`;
   for (let i = 0; i < total; i++) {
-    const w = _retransMoves[i * 2]     || "";
-    const b = _retransMoves[i * 2 + 1] || "";
-    html += `<tr><td style="color:#3a5a7a;text-align:right;padding-right:6px;font-size:0.75rem">${i+1}.</td>`;
+    const wIdx = i * 2 - offset;
+    const bIdx = i * 2 + 1 - offset;
+    const w = wIdx >= 0 ? (_retransMoves[wIdx] || "") : "";
+    const b = bIdx >= 0 ? (_retransMoves[bIdx] || "") : "";
+    html += `<tr><td style="color:#3a5a7a;text-align:right;padding-right:6px;font-size:0.75rem">${_retransStartFullmove + i}.</td>`;
     html += w ? `<td><span class="move-chip bon">${esc(w)}</span></td>` : `<td></td>`;
     html += b ? `<td><span class="move-chip bon">${esc(b)}</span></td>` : `<td></td>`;
     html += `</tr>`;
@@ -9119,7 +9222,10 @@ function _retransRenderHistory() {
 function _retransUpdateTurn() {
   const el = document.getElementById("retrans-turn");
   if (!el || !_retransChess) return;
-  el.textContent = t("retrans.tour", {n: Math.floor(_retransMoves.length / 2) + 1, color: t(_retransChess.turn() === "w" ? "config.blancs" : "config.noirs")});
+  // Numéro de coup courant lu directement dans le FEN (chess.js), toujours
+  // correct quelle que soit la position de départ (#401, point 2).
+  const fullmove = parseInt(_retransChess.fen().split(" ")[5], 10) || _retransStartFullmove;
+  el.textContent = t("retrans.tour", {n: fullmove, color: t(_retransChess.turn() === "w" ? "config.blancs" : "config.noirs")});
 }
 
 socket.on("retranscription_en_cours", (data) => {
@@ -9133,7 +9239,15 @@ socket.on("retranscription_en_cours", (data) => {
 socket.on("retranscription_init", (data) => {
   document.getElementById("screen-retranscription").style.display = "none";
   document.getElementById("screen-retrans-game").style.display    = "grid";
-  _retransMoves = []; _retransUciLine = ""; _retransChess = new Chess();
+  // data.fen = position de DÉPART de la série (#401, point 2) — jamais la
+  // position courante : _retransChess doit en partir avant de rejouer
+  // data.moves, sinon une reprise de session ou une finale appliquerait
+  // les coups sur la mauvaise base (illégal, ou numérotation fausse).
+  _retransMoves = []; _retransUciLine = "";
+  _retransChess = data.fen ? new Chess(data.fen) : new Chess();
+  const startParts = (data.fen || "").trim().split(/\s+/);
+  _retransStartTurn     = startParts[1] === "b" ? "b" : "w";
+  _retransStartFullmove = parseInt(startParts[5], 10) || 1;
   _retransWhite = _localPlayerName(data.white, "config.blancs");
   _retransBlack = _localPlayerName(data.black, "config.noirs");
   _rtFlipped = (data.mode === "exercice" && data.camp_suggere === "black");
@@ -9148,7 +9262,7 @@ socket.on("retranscription_init", (data) => {
   if (title) title.textContent = data.mode === "exercice" ? (data.nom || "Exercice") : `${_retransWhite} vs ${_retransBlack}`;
   _retransPlayerData = {mode: data.mode, camp_suggere: data.camp_suggere, black: data.black, white: data.white};
   _retransUpdatePlayerNames();
-  retransBuildBoard(); retransRenderBoard(data.fen, null, null);
+  retransBuildBoard(); retransRenderBoard(_retransChess.fen(), null, null);
   _rtActivateBoard(); _retransRenderHistory(); _retransUpdateTurn();
   // Bouton "Sauver et continuer" uniquement en mode exercice
   const btnSC = document.getElementById("btn-retrans-save-continue");
