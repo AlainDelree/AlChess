@@ -264,6 +264,15 @@ document.addEventListener("click", (e) => {
     case "retrans_quit_sans_sauver":
       retransQuitSansSauver();
       break;
+    case "retrans_end_open_analyse":
+      retransEndOpenAnalyse();
+      break;
+    case "retrans_end_nouvelle":
+      retransEndNouvelle();
+      break;
+    case "retrans_end_copy_path":
+      retransEndCopyPath();
+      break;
     case "expl_chat_send":
       explChatSend();
       break;
@@ -1720,6 +1729,15 @@ let _lichessMenuBannerChecked = false;
 socket.on("app_state", (data) => {
   // Si game_over avec skip=true (back_menu), on ignore complètement
   if (data.state === "game_over" && data.skip) return;
+  // Issue #406 : la fin d'une retranscription (mat/pat/nulle/fin choisie)
+  // est TOUJOURS suivie côté serveur d'un retour automatique à "menu" —
+  // c'est cet unique app_state automatique qu'on ignore ici pour rester
+  // sur l'écran de fin tant que l'utilisateur n'a pas cliqué une action ;
+  // tout "menu" ultérieur (vrai retour menu) retrouve le flag déjà consommé.
+  if (data.state === "menu" && _retransPendingEndScreen) {
+    _retransPendingEndScreen = false;
+    return;
+  }
   if (data.state === "menu") {
     if (!_lichessMenuBannerChecked) {
       _lichessMenuBannerChecked = true;
@@ -1753,9 +1771,36 @@ socket.on("app_state", (data) => {
   }
   document.getElementById("screen-retranscription").style.display          = data.state === "retranscription"      ? "flex" : "none";
   document.getElementById("screen-retrans-game").style.display             = data.state === "retrans_playing"      ? "grid" : "none";
+  // Écran de fin de retranscription (issue #406) : masqué par défaut à
+  // chaque VRAIE transition d'état — seul _retransShowEndScreen() (appelé
+  // depuis "retranscription_saved") le réaffiche, jamais ce handler.
+  const retransEndEl = document.getElementById("screen-retrans-end");
+  if (retransEndEl) retransEndEl.style.display = "none";
   if (data.state === "retranscription") {
     retransSetPosSource("initial");
     _retransUpdatePosPhysicalBtn();
+    // "Nouvelle retranscription" depuis l'écran de fin (issue #406) : type
+    // de partie, noms/événement/date (ou nom/camp en exercice) repris —
+    // la position de départ, elle, reste "initial" (déjà remise ci-dessus).
+    if (_retransPendingCarryOver) {
+      const c = _retransPendingCarryOver;
+      _retransPendingCarryOver = null;
+      retransSelectTab(c.mode === "exercice" ? "exercice" : "partie");
+      if (c.mode === "exercice") {
+        const nomEl = document.getElementById("retrans-nom");
+        if (nomEl) nomEl.value = c.nom || "";
+        retransSetCamp(c.camp_suggere || "white");
+      } else {
+        const wEl = document.getElementById("retrans-white");
+        const bEl = document.getElementById("retrans-black");
+        const dEl = document.getElementById("retrans-date");
+        const eEl = document.getElementById("retrans-event");
+        if (wEl) wEl.value = c.white || "";
+        if (bEl) bEl.value = c.black || "";
+        if (dEl) dEl.value = c.date  || "";
+        if (eEl) eEl.value = c.event || "";
+      }
+    }
   }
 
   // Ouvertures (écran intermédiaire)
@@ -8897,6 +8942,19 @@ let _retransTab     = "partie";
 let _retransCamp       = "white";
 let _retransPlayerData = null;  // {mode, camp_suggere, black, white} pour re-rendre au changement de langue
 
+// Écran de fin de retranscription (issue #406) — remplace le retour direct
+// au menu après mat/pat/nulle/fin choisie. _retransEndData porte le dernier
+// payload de "retranscription_saved" (résultat, fichier, PGN complet tel
+// qu'écrit sur disque — jamais reconstruit côté client, pour garantir
+// l'identité avec le fichier réel). _retransPendingEndScreen fait ignorer
+// UNE SEULE fois le prochain app_state "menu" (celui, automatique, qui suit
+// toujours la fin de session côté serveur) pour rester sur cet écran tant
+// que l'utilisateur n'a pas cliqué une action.
+let _retransEndData          = null;
+let _retransPendingEndScreen = false;
+let _retransPendingAnalysePgn  = null;
+let _retransPendingCarryOver   = null;
+
 // Position de départ (issue #401, point 2). _retransStartFen reste null
 // pour la position initiale (comportement inchangé) ; sinon il porte le
 // FEN choisi, déjà validé côté serveur (même route que l'éditeur, point 1).
@@ -9418,7 +9476,10 @@ socket.on("retranscription_end", (data) => {
   const reasonKeys = { checkmate: "retrans.fin.checkmate", stalemate: "retrans.fin.stalemate", material: "retrans.fin.material" };
   const reasonTxt = reasonKeys[data.reason] ? t(reasonKeys[data.reason]) : t("game.fin_partie_default");
   if (statusEl) { statusEl.textContent = `${reasonTxt} — ${data.result}`; statusEl.style.color = "#4caf50"; }
-  sendAction({ type: "retranscription_end", result: data.result });
+  // reason transmis au serveur (issue #406) : repris tel quel dans
+  // "retranscription_saved" pour afficher un libellé précis ("Les Blancs
+  // gagnent par échec et mat") sur l'écran de fin plutôt qu'un générique.
+  sendAction({ type: "retranscription_end", result: data.result, reason: data.reason });
 });
 
 socket.on("retranscription_path_preview", (data) => {
@@ -9440,11 +9501,99 @@ socket.on("retranscription_path_preview", (data) => {
 });
 
 socket.on("retranscription_saved", (data) => {
+  // Issue #406 : écran de fin (résultat, fichier créé, actions) au lieu du
+  // retour direct au menu — l'ancien toast "fichier créé" est repris comme
+  // simple information dans ce nouvel écran plutôt que dupliqué ici.
   fermerModal();
-  const parts = (data.path || "").split("/");
-  const fname = parts[parts.length - 1];
-  afficherToast(t("toast.pgn_fichier", {fname}), "success");
+  _retransEndData = data;
+  _retransPendingEndScreen = true;
+  _retransShowEndScreen(data);
 });
+
+// Appelé après "mode":"analyse" déclenché par le bouton "Ouvrir dans
+// l'analyse" de l'écran de fin — une fois l'écran d'analyse vide en place
+// (voir le gros handler socket.on("app_state") plus haut), charge le PGN
+// EXACT écrit sur disque (jamais reconstruit côté client, voir
+// retranscription.py::atype=="retranscription_end").
+socket.on("app_state", (data) => {
+  if (data.state === "game_over" && data.mode === "analyse" && _retransPendingAnalysePgn) {
+    const pgn = _retransPendingAnalysePgn;
+    _retransPendingAnalysePgn = null;
+    parsePgn(pgn);
+  }
+});
+
+function _retransEndResultLabel(data) {
+  if (data.reason === "checkmate") {
+    return t(data.result === "1-0" ? "retrans.end.mat_blancs" : "retrans.end.mat_noirs");
+  }
+  if (data.reason === "stalemate") return t("retrans.fin.stalemate");
+  if (data.reason === "material")  return t("retrans.fin.material");
+  const labelKeys = {"1-0": "retrans.blancs_gagnent", "0-1": "retrans.noirs_gagnent", "1/2-1/2": "retrans.nulle"};
+  return labelKeys[data.result] ? t(labelKeys[data.result]) : t("retrans.end.sans_resultat");
+}
+
+function _retransShowEndScreen(data) {
+  document.getElementById("screen-retrans-game").style.display = "none";
+  const screen = document.getElementById("screen-retrans-end");
+  if (screen) screen.style.display = "flex";
+
+  const titleEl  = document.getElementById("retrans-end-title");
+  const resultEl = document.getElementById("retrans-end-result");
+  const infoEl   = document.getElementById("retrans-end-info");
+  if (titleEl)  titleEl.textContent  = _retransEndResultLabel(data);
+  if (resultEl) resultEl.textContent = data.result || "*";
+
+  if (infoEl) {
+    if (data.mode === "exercice") {
+      const campTxt = t(data.camp_suggere === "black" ? "config.color.noirs" : "config.color.blancs");
+      infoEl.textContent = t("retrans.end.exercice_info", { nom: data.nom || "", camp: campTxt });
+    } else {
+      const white = data.white || t("config.blancs");
+      const black = data.black || t("config.noirs");
+      let txt = t("retrans.end.vs", { white, black });
+      const extras = [];
+      if (data.event) extras.push(data.event);
+      if (data.date)  extras.push(data.date);
+      if (extras.length) txt += " — " + extras.join(" · ");
+      infoEl.textContent = txt;
+    }
+  }
+
+  const nameEl = document.getElementById("retrans-end-file-name");
+  const dirEl  = document.getElementById("retrans-end-file-dir");
+  if (nameEl) nameEl.textContent = t("retrans.end.fichier_nom", { fname: data.fname || "" });
+  if (dirEl) {
+    dirEl.textContent = t("retrans.end.fichier_dossier", { dir: data.dir_display || "" });
+    dirEl.title = data.path || "";
+  }
+
+  const btnAnalyse = document.getElementById("retrans-end-btn-analyse");
+  if (btnAnalyse) btnAnalyse.disabled = !data.pgn;
+}
+
+function retransEndOpenAnalyse() {
+  if (!_retransEndData || !_retransEndData.pgn) return;
+  _retransPendingAnalysePgn = _retransEndData.pgn;
+  sendAction({ type: "mode", value: "analyse" });
+}
+
+function retransEndNouvelle() {
+  if (!_retransEndData) return;
+  _retransPendingCarryOver = {
+    mode: _retransEndData.mode, white: _retransEndData.white, black: _retransEndData.black,
+    date: _retransEndData.date, event: _retransEndData.event,
+    nom: _retransEndData.nom, camp_suggere: _retransEndData.camp_suggere,
+  };
+  sendAction({ type: "mode", value: "retranscription" });
+}
+
+function retransEndCopyPath() {
+  if (!_retransEndData || !_retransEndData.path) return;
+  navigator.clipboard.writeText(_retransEndData.path).then(() => {
+    afficherToast(t("retrans.end.chemin_copie"), "success");
+  });
+}
 
 buildBoard();
 _buildBoardPosInit(false);

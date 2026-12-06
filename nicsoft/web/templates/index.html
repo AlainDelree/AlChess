@@ -818,6 +818,27 @@
   </div>
 </div>
 
+<!-- ── Écran de fin de retranscription (issue #406) : résultat, fichier
+     créé et actions, au lieu du retour direct au menu. -->
+<div id="screen-retrans-end">
+  <div class="card retrans-end-card">
+    <div id="retrans-end-title" class="retrans-end-title"></div>
+    <div id="retrans-end-result" class="retrans-end-result"></div>
+    <div id="retrans-end-info" class="retrans-end-info"></div>
+    <div class="retrans-end-file-card">
+      <div class="retrans-end-file-label" data-i18n="retrans.end.fichier_titre">Fichier créé</div>
+      <div id="retrans-end-file-name" class="retrans-end-file-name"></div>
+      <div id="retrans-end-file-dir" class="retrans-end-file-dir" data-action="retrans_end_copy_path" data-i18n-title="retrans.end.chemin_clic_title" title="Cliquer pour copier le chemin complet"></div>
+    </div>
+    <div class="retrans-end-actions">
+      <button id="retrans-end-btn-analyse" class="btn btn-reprendre retrans-end-btn" data-action="retrans_end_open_analyse" data-i18n="retrans.end.btn.analyse">📊 Ouvrir dans l'analyse</button>
+      <button class="btn retrans-end-btn" data-action="basket_add_retrans" data-i18n="retrans.btn.corbeille">🗂️ Ajouter au classeur</button>
+      <button class="btn btn-continuer retrans-end-btn" data-action="retrans_end_nouvelle" data-i18n="retrans.end.btn.nouvelle">📝 Nouvelle retranscription</button>
+      <button class="btn retrans-end-btn" data-action="back_menu" data-i18n="retrans.end.btn.menu">← Retour au menu</button>
+    </div>
+  </div>
+</div>
+
 <!-- ── Écran jeu ── -->
 <div id="screen-game">
   <div id="left-panel">

@@ -15,7 +15,7 @@ import json
 import logging
 import pathlib
 import re
-from nicsoft.config import DATA_DIR, GAMES_DIR as _GAMES_DIR
+from nicsoft.config import APP_DIR, DATA_DIR, GAMES_DIR as _GAMES_DIR
 
 logger = logging.getLogger("NL retranscription")
 
@@ -30,6 +30,16 @@ LIGNES_DIR = DATA_DIR / "mes_lignes"
 
 def _safe(s: str) -> str:
     return re.sub(r'[^a-zA-Z0-9_-]', '_', s).strip('_')
+
+
+def _display_dir(filepath) -> str:
+    """Dossier d'un fichier sauvegardé, lisible pour l'écran de fin (issue
+    #406) : relatif à APP_DIR (ex. "games/Transcription"), jamais le chemin
+    absolu complet — celui-ci reste disponible tel quel (infobulle/copie)."""
+    try:
+        return str(pathlib.Path(filepath).parent.relative_to(APP_DIR))
+    except ValueError:
+        return str(pathlib.Path(filepath).parent)
 
 
 def _next_filepath(directory: pathlib.Path, base: str) -> pathlib.Path:
@@ -314,10 +324,24 @@ def run_retranscription(config: dict,
 
         elif atype == "retranscription_end":
             final_result = action.get("result", result)
+            reason       = action.get("reason")
             init_moves   = action.get("init_moves", [])
             filepath = _export(final_result, init_moves)
             delete_session()
-            send_event("retranscription_saved", {"path": filepath, "result": final_result})
+            # Issue #406 : écran de fin (résultat, fichier créé, actions) au
+            # lieu du retour direct au menu — le PGN envoyé est relu TEL
+            # QUEL depuis le fichier qu'on vient d'écrire (jamais reconstruit
+            # côté client), pour garantir une identité parfaite avec le
+            # fichier réel quand "Ouvrir dans l'analyse" le recharge.
+            pgn_text = pathlib.Path(filepath).read_text(encoding="utf-8")
+            send_event("retranscription_saved", {
+                "path": filepath, "result": final_result, "reason": reason,
+                "pgn": pgn_text, "mode": mode,
+                "fname": pathlib.Path(filepath).name,
+                "dir_display": _display_dir(filepath),
+                "white": white, "black": black, "date": date, "event": event,
+                "nom": nom, "camp_suggere": camp,
+            })
             running = False
 
         elif atype == "retrans_quit_no_save":
