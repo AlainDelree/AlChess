@@ -1941,3 +1941,34 @@
 /* Copie du FEN / analyse externe (issue #390, point 3) — uniquement visible
    une fois le problème terminé (voir #lichess-puzzle-result ci-dessus). */
 .lichess-puzzle-fen-actions { display: flex; gap: 0.625rem; flex-wrap: wrap; margin-top: 0.5rem; }
+
+/* ── Éditeur de position / export PGN labo (issue #401) ──────────────────────
+   Overlay indépendant de #modal-overlay (structure propre : échiquier +
+   palette), même langage visuel (fond clair #c2d4e8, accent #e94560).
+   #pe-board a sa propre taille fixe — volontairement PAS dans le groupe
+   "taille identique" de #board/#labo-board/... (docs/contexte/interface.md) :
+   c'est une mini-carte dans un panneau de contrôle, pas un écran de jeu. */
+.pe-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 220; align-items: center; justify-content: center; }
+.pe-overlay.open { display: flex; }
+.pe-box { background: #c2d4e8; border: 1px solid #e94560; border-radius: 0.625rem; padding: 1.25rem 1.5rem; max-width: 56rem; max-height: 90vh; overflow-y: auto; }
+.pe-box-narrow { max-width: 32.5rem; }
+.pe-title { font-size: 1.1rem; color: #1a2a3a; margin-bottom: 0.875rem; font-weight: 600; }
+.pe-body { display: flex; gap: 1.25rem; flex-wrap: wrap; }
+.pe-board-col { flex: 0 0 auto; }
+.pe-board { display: grid; grid-template-columns: repeat(8, 1fr); width: 20rem; height: 20rem; border: 2px solid #a0b8d0; border-radius: 0.25rem; overflow: hidden; }
+.pe-board .square { cursor: pointer; }
+.pe-error { margin-top: 0.625rem; color: #b00020; font-size: 0.82rem; max-width: 20rem; }
+.pe-controls-col { flex: 1 1 16rem; min-width: 16rem; display: flex; flex-direction: column; }
+.pe-section-label { font-size: 0.8rem; color: #3a5a7a; font-weight: 600; margin: 0.625rem 0 0.375rem; }
+.pe-palette { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.25rem; margin-bottom: 0.375rem; }
+.pe-palette button { padding: 0.25rem; border: 1px solid #a0b8d0; border-radius: 0.25rem; background: #eef4fa; cursor: pointer; }
+.pe-palette button img { width: 1.5rem; height: 1.5rem; display: block; margin: 0 auto; }
+.pe-palette button.selected, .pe-btn-tool.selected { outline: 2px solid #e94560; }
+.pe-turn-row, .pe-actions-row, .pe-presets-row, .pe-fen-row, .pe-final-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.375rem; }
+.pe-fen-row input { flex: 1 1 auto; min-width: 10rem; }
+.pe-btn-mb0 { margin-bottom: 0; }
+.retrans-pos-row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.retrans-pos-fen-row { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
+.retrans-pos-fen-row input { flex: 1 1 auto; }
+.retrans-pos-status { font-size: 0.8rem; color: #3a5a7a; min-height: 1.1rem; }
+.labo-export-preview { width: 100%; box-sizing: border-box; min-height: 6rem; margin: 0.5rem 0; font-family: monospace; font-size: 0.78rem; resize: vertical; }

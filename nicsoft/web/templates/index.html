@@ -714,6 +714,22 @@
     </button>
   </div>
 
+  <!-- Position de départ (issue #401, point 2) — commune aux deux onglets -->
+  <div class="card retrans-form-card">
+    <label class="cfg-label" data-i18n="retrans.label.position_depart">Position de départ</label>
+    <div class="retrans-pos-row">
+      <button class="btn color-btn selected" id="retrans-pos-initiale" data-action="retrans_set_pos_source" data-source="initial" data-i18n="retrans.pos.initiale">Position initiale</button>
+      <button class="btn color-btn" id="retrans-pos-fen" data-action="retrans_set_pos_source" data-source="fen" data-i18n="retrans.pos.fen">Coller un FEN</button>
+      <button class="btn color-btn" id="retrans-pos-editeur" data-action="retrans_set_pos_source" data-source="editor" data-i18n="retrans.pos.editeur">Éditeur de position</button>
+      <button class="btn color-btn" id="retrans-pos-physique" data-action="retrans_set_pos_source" data-source="physical" style="display:none;" data-i18n="retrans.pos.physique">Échiquier physique</button>
+    </div>
+    <div id="retrans-pos-fen-row" class="retrans-pos-fen-row" style="display:none;">
+      <input type="text" id="retrans-pos-fen-input" class="cfg-input" data-i18n-placeholder="position_editor.fen_placeholder" placeholder="FEN...">
+      <button class="btn pe-btn-mb0" data-action="retrans_apply_fen" data-i18n="position_editor.btn.charger_fen">Charger</button>
+    </div>
+    <div id="retrans-pos-status" class="retrans-pos-status"></div>
+  </div>
+
   <!-- Formulaire Partie -->
   <div id="retrans-form-partie" class="card retrans-form-card">
     <label class="cfg-label" data-i18n="retrans.label.blancs">Blancs</label>
@@ -1638,6 +1654,10 @@
     <button class="btn btn-continuer labo-btn-mb0" id="labo-btn-source-physique"
       data-action="labo_sync_physique" data-i18n="labo.btn.source_physique">🔄 Source physique → Virtuel</button>
 
+    <!-- Export PGN de la série de coups jouée (issue #401, point 3) -->
+    <button class="btn labo-btn-mb0" id="labo-btn-export-pgn" data-action="labo_open_export" disabled
+      data-i18n="labo.btn.exporter_pgn">📤 Exporter en PGN</button>
+
     <!-- ── Moteur (ouvert par défaut) ── -->
     <div class="card labo-acc-card">
       <div class="labo-acc-header" data-action="labo_toggle_section" data-section="labo-sec-moteur">
@@ -1727,6 +1747,7 @@
         <span id="labo-sec-pos-arrow" class="labo-acc-arrow">▼</span>
       </div>
       <div id="labo-sec-pos" class="labo-pos-body" style="display:none;">
+        <button class="btn btn-best labo-btn-mb0" data-action="labo_open_editor" data-i18n="position_editor.btn.ouvrir">✏️ Éditeur de position</button>
         <input type="file" id="labo-pgn-input" accept=".pgn" class="labo-pos-file-input" onchange="laboLoadPgn(event)">
         <button class="btn btn-best labo-btn-mb0" data-action="labo_trigger_pgn_input" data-i18n="labo.btn.importer_pgn">📂 Importer PGN</button>
         <div class="labo-pos-row">
@@ -2409,6 +2430,91 @@
       <button id="modal-btn-blanc" class="btn btn-warning" style="min-width:12.5rem;" onclick="fermerModal(); sendAction({type:'abandonner', couleur:'blanc'})" data-i18n="modal.blancs_abandonnent">⚐ Blancs abandonnent</button>
       <button id="modal-btn-noir"  class="btn btn-warning" style="min-width:12.5rem;" onclick="fermerModal(); sendAction({type:'abandonner', couleur:'noir'})" data-i18n="modal.noirs_abandonnent">⚐ Noirs abandonnent</button>
       <button class="btn btn-continuer" style="min-width:12.5rem;" onclick="fermerModal()" data-i18n="modal.annuler">Annuler</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Éditeur de position (échiquier virtuel, issue #401) — commun au
+     laboratoire et à la retranscription, ouvert via peOpen(onApply) ── -->
+<div id="pe-overlay" class="pe-overlay">
+  <div class="pe-box">
+    <div class="pe-title" data-i18n="position_editor.titre">✏️ Éditeur de position</div>
+
+    <div class="pe-body">
+      <div class="pe-board-col">
+        <div id="pe-board" class="board pe-board"></div>
+        <div id="pe-error" class="pe-error" style="display:none;"></div>
+      </div>
+
+      <div class="pe-controls-col">
+        <div class="pe-section-label" data-i18n="position_editor.palette">Palette</div>
+        <div class="pe-palette" id="pe-palette"></div>
+        <button class="btn pe-btn-tool" id="pe-tool-erase" data-action="pe_set_tool" data-piece="" data-i18n="position_editor.btn.effacer_case">🧹 Effacer la case</button>
+
+        <div class="pe-section-label" data-i18n="position_editor.trait">Trait</div>
+        <div class="pe-turn-row">
+          <button class="btn color-btn selected" id="pe-turn-white" data-action="pe_set_turn" data-turn="w" data-i18n="config.color.blancs">♔ Blancs</button>
+          <button class="btn color-btn" id="pe-turn-black" data-action="pe_set_turn" data-turn="b" data-i18n="config.color.noirs">♚ Noirs</button>
+        </div>
+
+        <div class="pe-actions-row">
+          <button class="btn btn-warning pe-btn-mb0" data-action="pe_clear" data-i18n="position_editor.btn.vider">🗑 Vider l'échiquier</button>
+          <button class="btn btn-continuer pe-btn-mb0" data-action="pe_reset" data-i18n="position_editor.btn.position_initiale">🔄 Position initiale</button>
+        </div>
+
+        <div class="pe-section-label" data-i18n="position_editor.presets">Finales prêtes à l'emploi</div>
+        <div class="pe-presets-row">
+          <button class="btn pe-btn-mb0" data-action="pe_preset" data-preset="dame_roi_vs_dame" data-i18n="position_editor.preset.dame_roi_vs_dame">♕♔ vs ♛</button>
+          <button class="btn pe-btn-mb0" data-action="pe_preset" data-preset="roi_tour_vs_roi" data-i18n="position_editor.preset.roi_tour_vs_roi">♖♔ vs ♚</button>
+          <button class="btn pe-btn-mb0" data-action="pe_preset" data-preset="roi_pion_vs_roi" data-i18n="position_editor.preset.roi_pion_vs_roi">♙♔ vs ♚</button>
+        </div>
+
+        <div class="pe-section-label" data-i18n="position_editor.fen_coller">Coller un FEN</div>
+        <div class="pe-fen-row">
+          <input type="text" id="pe-fen-input" class="cfg-input" data-i18n-placeholder="position_editor.fen_placeholder" placeholder="FEN...">
+          <button class="btn pe-btn-mb0" data-action="pe_load_fen" data-i18n="position_editor.btn.charger_fen">Charger</button>
+        </div>
+
+        <div class="pe-section-label" data-i18n="position_editor.fen_resultante">FEN de la position composée</div>
+        <div class="pe-fen-row">
+          <input type="text" id="pe-fen-display" class="cfg-input" readonly>
+          <button class="btn pe-btn-mb0" data-action="pe_copy_fen" data-i18n="position_editor.btn.copier_fen">📋 Copier</button>
+        </div>
+
+        <div class="pe-final-actions">
+          <button class="btn btn-continuer pe-btn-mb0" data-action="pe_cancel" data-i18n="common.annuler">✖ Annuler</button>
+          <button class="btn btn-reprendre pe-btn-mb0" data-action="pe_apply" data-i18n="position_editor.btn.appliquer">✔ Appliquer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Export PGN du laboratoire (issue #401, point 3) ── -->
+<div id="labo-export-overlay" class="pe-overlay">
+  <div class="pe-box pe-box-narrow">
+    <div class="pe-title" data-i18n="labo.export.titre">📤 Exporter en PGN</div>
+
+    <label class="cfg-label" data-i18n="labo.export.label_titre">Titre</label>
+    <input type="text" id="labo-export-title" class="cfg-input">
+
+    <label class="cfg-label" data-i18n="labo.export.label_resultat">Résultat</label>
+    <select id="labo-export-result" class="cfg-input">
+      <option value="*" selected>*</option>
+      <option value="1-0">1-0</option>
+      <option value="0-1">0-1</option>
+      <option value="1/2-1/2">½-½</option>
+    </select>
+
+    <textarea id="labo-export-preview" class="labo-export-preview" readonly></textarea>
+
+    <div class="pe-final-actions">
+      <button class="btn pe-btn-mb0" data-action="labo_export_copy" data-i18n="labo.export.btn.copier">📋 Copier</button>
+      <button class="btn pe-btn-mb0" data-action="labo_export_basket" data-i18n="labo.export.btn.classeur">🗂️ Ajouter au classeur</button>
+      <button class="btn pe-btn-mb0" data-action="labo_export_download" data-i18n="labo.export.btn.telecharger">⬇️ Télécharger</button>
+    </div>
+    <div class="pe-final-actions">
+      <button class="btn btn-continuer pe-btn-mb0" data-action="labo_export_cancel" data-i18n="common.fermer">✖ Fermer</button>
     </div>
   </div>
 </div>
