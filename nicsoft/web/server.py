@@ -1072,6 +1072,22 @@ def on_outils_san_to_uci(data):
     emit("outils_san_to_uci_result", {"ok": True, "moves": moves})
 
 
+# ── Éditeur de position (issue #401) ─────────────────────────────────────────
+
+@socketio.on("validate_position")
+def on_validate_position(data):
+    """Valide une position composée par l'éditeur avant application —
+    source unique de vérité pour les règles (voir
+    nicsoft/engine/position_editor.py), partagée par le laboratoire et la
+    retranscription."""
+    from nicsoft.engine.position_editor import validate_position
+    fen = (data or {}).get("fen", "")
+    ok, message_key, variables = validate_position(fen)
+    socketio.emit("position_editor_validation", {
+        "ok": ok, "fen": fen, "message_key": message_key, "vars": variables,
+    })
+
+
 # ── Corbeille de session ─────────────────────────────────────────────────────
 
 _session_basket: list[dict] = []
