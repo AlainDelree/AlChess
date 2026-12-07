@@ -9445,6 +9445,10 @@ socket.on("retranscription_init", (data) => {
   }
   const title = document.getElementById("retrans-title");
   if (title) title.textContent = data.mode === "exercice" ? (data.nom || "Exercice") : `${_retransWhite} vs ${_retransBlack}`;
+  // Reste de la partie précédente (message de fin/résultat) sinon affiché
+  // sous "Coup 1" dès le démarrage d'une nouvelle session (issue #407).
+  const statusEl = document.getElementById("retrans-status");
+  if (statusEl) { statusEl.textContent = ""; statusEl.style.color = ""; }
   _retransPlayerData = {mode: data.mode, camp_suggere: data.camp_suggere, black: data.black, white: data.white};
   _retransUpdatePlayerNames();
   retransBuildBoard(); retransRenderBoard(_retransChess.fen(), null, null);
