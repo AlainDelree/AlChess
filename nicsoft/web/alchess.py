@@ -562,6 +562,13 @@ def main():
                 _check_retranscription_session()
             elif atype == "retrans_read_physical_fen":
                 threading.Thread(target=_read_physical_fen_once, daemon=True).start()
+            elif atype == "retrans_end_rename":
+                # Renommage du fichier PGN depuis l'écran de fin (issue
+                # #408) — opération locale rapide (pas d'USB/réseau),
+                # traitée directement, sans thread dédié.
+                from nicsoft.modes.retranscription.retranscription import rename_file
+                result = rename_file(action.get("old_path", ""), action.get("name", ""))
+                send_event("retrans_end_renamed", result)
             elif atype == "set_virtual_mode":
                 gm.set_virtual_mode(action.get("virtual", False))
                 print(f"[MENU] Mode virtuel : {gm.get_virtual_mode()}")

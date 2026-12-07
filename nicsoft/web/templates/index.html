@@ -829,13 +829,20 @@
       <div class="retrans-end-file-label" data-i18n="retrans.end.fichier_titre">Fichier créé</div>
       <div id="retrans-end-file-name" class="retrans-end-file-name"></div>
       <div id="retrans-end-file-dir" class="retrans-end-file-dir" data-action="retrans_end_copy_path" data-i18n-title="retrans.end.chemin_clic_title" title="Cliquer pour copier le chemin complet"></div>
+      <label class="cfg-label retrans-end-rename-label" data-i18n="retrans.end.label.nom_fichier">Nom du fichier</label>
+      <div class="retrans-end-rename-row">
+        <input id="retrans-end-filename" class="cfg-input" type="text">
+        <button id="retrans-end-btn-rename" class="btn pe-btn-mb0" data-action="retrans_end_rename" data-i18n="retrans.end.btn.renommer">💾 Enregistrer sous ce nom</button>
+      </div>
     </div>
     <div class="retrans-end-actions">
       <button id="retrans-end-btn-analyse" class="btn btn-reprendre retrans-end-btn" data-action="retrans_end_open_analyse" data-i18n="retrans.end.btn.analyse">📊 Ouvrir dans l'analyse</button>
       <button class="btn retrans-end-btn" data-action="basket_add_retrans" data-i18n="retrans.btn.corbeille">🗂️ Ajouter au classeur</button>
+      <button id="retrans-end-btn-copy-pgn" class="btn retrans-end-btn" data-action="retrans_end_copy_pgn" data-i18n="retrans.end.btn.copier_pgn">📋 Copier le PGN</button>
       <button class="btn btn-continuer retrans-end-btn" data-action="retrans_end_nouvelle" data-i18n="retrans.end.btn.nouvelle">📝 Nouvelle retranscription</button>
       <button class="btn retrans-end-btn" data-action="back_menu" data-i18n="retrans.end.btn.menu">← Retour au menu</button>
     </div>
+    <textarea id="retrans-end-pgn-fallback" class="retrans-end-pgn-fallback" style="display:none;" readonly></textarea>
   </div>
 </div>
 

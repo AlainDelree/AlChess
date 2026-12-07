@@ -273,6 +273,12 @@ document.addEventListener("click", (e) => {
     case "retrans_end_copy_path":
       retransEndCopyPath();
       break;
+    case "retrans_end_rename":
+      retransEndRename();
+      break;
+    case "retrans_end_copy_pgn":
+      retransEndCopyPgn();
+      break;
     case "expl_chat_send":
       explChatSend();
       break;
@@ -554,12 +560,10 @@ if (_testMode) {
 }
 
 const _TEST_NAMES  = ["Magnus","Hikaru","Fabiano","Alireza","Ding","Gukesh","Pragg","Arjun","Vidit","Vincent"];
-const _TEST_EVENTS = ["Tournoi du club","Championnat régional","Partie amicale","Blitz du vendredi","Simultanée"];
 
 // Cache des dernières valeurs randomisées — persiste même quand le DOM est effacé
 let _lastPeda    = null;
 let _lastHH      = null;
-let _lastRetrans = null;
 
 function _pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function _randBool() { return Math.random() < 0.5; }
@@ -626,29 +630,10 @@ function _randomizeConfigHH() {
   _lastHH = { blancs: white, noirs: black, couleur, type };
 }
 
-function _randomizeConfigRetrans() {
-  const white = _pick(_TEST_NAMES);
-  const black = _pick(_TEST_NAMES.filter(n => n !== white));
-  const wEl = document.getElementById("retrans-white");
-  const bEl = document.getElementById("retrans-black");
-  if (wEl) wEl.value = white;
-  if (bEl) bEl.value = black;
-  const start = new Date("2020-01-01").getTime();
-  const randDate = new Date(start + Math.random() * (Date.now() - start));
-  const date = randDate.toISOString().split("T")[0];
-  const dateEl = document.getElementById("retrans-date");
-  if (dateEl) dateEl.value = date;
-  const event = _pick(_TEST_EVENTS);
-  const evEl = document.getElementById("retrans-event");
-  if (evEl) evEl.value = event;
-  _lastRetrans = { blancs: white, noirs: black, date, evenement: event };
-}
-
 function saveTestConfig(e) {
   if (e) e.preventDefault();
   const p = _lastPeda || {};
   const h = _lastHH   || {};
-  const r = _lastRetrans || {};
   const config = {
     "Pédagogique": {
       "Joueur":       p.joueur       || document.getElementById("cfg-player")?.value || "(non visité)",
@@ -670,10 +655,10 @@ function saveTestConfig(e) {
       "Type":    h.type    || document.getElementById("cfg-hh-type")?.value || "",
     },
     "Retranscription": {
-      "Blancs":    r.blancs    || "(non visité)",
-      "Noirs":     r.noirs     || "(non visité)",
-      "Date":      r.date      || "(non visité)",
-      "Événement": r.evenement || "(non visité)",
+      "Blancs":    document.getElementById("retrans-white")?.value || "(non visité)",
+      "Noirs":     document.getElementById("retrans-black")?.value || "(non visité)",
+      "Date":      document.getElementById("retrans-date")?.value  || "(non visité)",
+      "Événement": document.getElementById("retrans-event")?.value || "(non visité)",
     },
   };
   fetch("/test/save-config", {
@@ -1776,6 +1761,7 @@ socket.on("app_state", (data) => {
   // depuis "retranscription_saved") le réaffiche, jamais ce handler.
   const retransEndEl = document.getElementById("screen-retrans-end");
   if (retransEndEl) retransEndEl.style.display = "none";
+  let _retransHadCarryOver = false;
   if (data.state === "retranscription") {
     retransSetPosSource("initial");
     _retransUpdatePosPhysicalBtn();
@@ -1783,6 +1769,7 @@ socket.on("app_state", (data) => {
     // de partie, noms/événement/date (ou nom/camp en exercice) repris —
     // la position de départ, elle, reste "initial" (déjà remise ci-dessus).
     if (_retransPendingCarryOver) {
+      _retransHadCarryOver = true;
       const c = _retransPendingCarryOver;
       _retransPendingCarryOver = null;
       retransSelectTab(c.mode === "exercice" ? "exercice" : "partie");
@@ -2142,7 +2129,25 @@ socket.on("app_state", (data) => {
     if (data.black && data.black !== "Noirs")  { const el = document.getElementById("retrans-black"); if (el) el.value = data.black; }
     if (data.date)  { const el = document.getElementById("retrans-date");  if (el) el.value = data.date; }
     if (data.event) { const el = document.getElementById("retrans-event"); if (el) el.value = data.event; }
-    if (_testMode) _randomizeConfigRetrans();
+    // Issue #408 : plus de noms/événement tirés au hasard — à chaque VRAI
+    // premier lancement (pas une "Nouvelle retranscription" depuis l'écran
+    // de fin, qui reprend ses propres valeurs ci-dessus), les champs partent
+    // de valeurs neutres : "Blancs"/"Noirs", événement vide (-> "?" dans le
+    // PGN), date du jour. L'utilisateur reste libre de les modifier.
+    if (!_retransHadCarryOver) {
+      const wEl = document.getElementById("retrans-white");
+      const bEl = document.getElementById("retrans-black");
+      const dEl = document.getElementById("retrans-date");
+      const eEl = document.getElementById("retrans-event");
+      if (wEl) wEl.value = t("config.blancs");
+      if (bEl) bEl.value = t("config.noirs");
+      if (eEl) eEl.value = "";
+      if (dEl) {
+        const now = new Date();
+        const pad = n => String(n).padStart(2, "0");
+        dEl.value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      }
+    }
   }
   if (data.state === "menu") {
     _lastTurnInfo = null;
@@ -9537,10 +9542,26 @@ function _retransEndResultLabel(data) {
   return labelKeys[data.result] ? t(labelKeys[data.result]) : t("retrans.end.sans_resultat");
 }
 
+// Nom de fichier neutre daté proposé par défaut à l'écran de fin (issue
+// #408) — remplace les noms/événement tirés au hasard ; purement une
+// suggestion, modifiable avant de cliquer "Enregistrer sous ce nom".
+function _retransDefaultFilename() {
+  const now = new Date();
+  const pad = n => String(n).padStart(2, "0");
+  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const time = `${pad(now.getHours())}${pad(now.getMinutes())}`;
+  return `Retranscription_${date}_${time}`;
+}
+
 function _retransShowEndScreen(data) {
   document.getElementById("screen-retrans-game").style.display = "none";
   const screen = document.getElementById("screen-retrans-end");
   if (screen) screen.style.display = "flex";
+
+  const fnameInput = document.getElementById("retrans-end-filename");
+  if (fnameInput) fnameInput.value = _retransDefaultFilename();
+  const pgnFallback = document.getElementById("retrans-end-pgn-fallback");
+  if (pgnFallback) { pgnFallback.style.display = "none"; pgnFallback.value = ""; }
 
   const titleEl  = document.getElementById("retrans-end-title");
   const resultEl = document.getElementById("retrans-end-result");
@@ -9597,6 +9618,76 @@ function retransEndCopyPath() {
   navigator.clipboard.writeText(_retransEndData.path).then(() => {
     afficherToast(t("retrans.end.chemin_copie"), "success");
   });
+}
+
+// Renommage du fichier PGN depuis l'écran de fin (issue #408) — le fichier
+// reste de toute façon déjà enregistré automatiquement sous son nom neutre
+// dès la fin de la partie (export_partie) ; ce bouton ne fait que le
+// renommer. Réponse asynchrone : voir socket.on("retrans_end_renamed").
+function retransEndRename() {
+  if (!_retransEndData || !_retransEndData.path) return;
+  const input = document.getElementById("retrans-end-filename");
+  const name = input ? input.value.trim() : "";
+  if (!name) {
+    afficherToast(t("retrans.end.erreur.nom_vide"), "warning");
+    return;
+  }
+  sendAction({ type: "retrans_end_rename", old_path: _retransEndData.path, name });
+}
+
+socket.on("retrans_end_renamed", (data) => {
+  if (!data || !data.ok) {
+    const key = (data && data.error === "empty_name")
+      ? "retrans.end.erreur.nom_vide"
+      : "retrans.end.erreur.renommage";
+    afficherToast(t(key), "warning");
+    return;
+  }
+  if (_retransEndData) {
+    _retransEndData.path = data.path;
+    _retransEndData.fname = data.fname;
+    _retransEndData.dir_display = data.dir_display;
+  }
+  const nameEl = document.getElementById("retrans-end-file-name");
+  const dirEl  = document.getElementById("retrans-end-file-dir");
+  if (nameEl) nameEl.textContent = t("retrans.end.fichier_nom", { fname: data.fname || "" });
+  if (dirEl) {
+    dirEl.textContent = t("retrans.end.fichier_dossier", { dir: data.dir_display || "" });
+    dirEl.title = data.path || "";
+  }
+  const input = document.getElementById("retrans-end-filename");
+  if (input) input.value = data.fname ? data.fname.replace(/\.pgn$/i, "") : "";
+  afficherToast(
+    data.renamed_suffix ? t("retrans.end.renomme_suffixe", { fname: data.fname }) : t("retrans.end.renomme_ok"),
+    "success"
+  );
+});
+
+// "Copier le PGN" (issue #408) — place le texte EXACT reçu avec
+// "retranscription_saved" (déjà relu sur le fichier écrit, jamais
+// reconstruit) dans le presse-papiers. Repli si l'API est absente/refusée
+// (contexte non sécurisé, permission refusée...) : zone de texte visible,
+// contenu déjà sélectionné pour un copier manuel (Ctrl+C).
+function retransEndCopyPgn() {
+  if (!_retransEndData || !_retransEndData.pgn) return;
+  const pgn = _retransEndData.pgn;
+  const onFail = () => {
+    afficherToast(t("retrans.end.pgn_copie_echec"), "warning");
+    const fallback = document.getElementById("retrans-end-pgn-fallback");
+    if (fallback) {
+      fallback.value = pgn;
+      fallback.style.display = "block";
+      fallback.focus();
+      fallback.select();
+    }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(pgn).then(() => {
+      afficherToast(t("retrans.end.pgn_copie"), "success");
+    }).catch(onFail);
+  } else {
+    onFail();
+  }
 }
 
 buildBoard();

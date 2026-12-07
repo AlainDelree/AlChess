@@ -32,6 +32,21 @@ def _safe(s: str) -> str:
     return re.sub(r'[^a-zA-Z0-9_-]', '_', s).strip('_')
 
 
+# Caractères interdits dans un nom de fichier (union Windows/Linux) — à
+# l'inverse de _safe() ci-dessus (utilisé pour le nom AUTOMATIQUE déduit des
+# noms/événement), celui-ci ne touche PAS aux accents ni aux espaces usuels :
+# il sert au nom CHOISI par l'utilisateur à l'écran de fin (issue #408).
+_INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _sanitize_filename(name: str) -> str:
+    """Nettoie un nom de fichier saisi par l'utilisateur : retire les
+    caractères interdits par le système de fichiers, sans toucher aux
+    accents ni aux espaces usuels."""
+    cleaned = _INVALID_FILENAME_CHARS.sub('', name or '')
+    return cleaned.strip().strip('. ')
+
+
 def _display_dir(filepath) -> str:
     """Dossier d'un fichier sauvegardé, lisible pour l'écran de fin (issue
     #406) : relatif à APP_DIR (ex. "games/Transcription"), jamais le chemin
@@ -51,6 +66,55 @@ def _next_filepath(directory: pathlib.Path, base: str) -> pathlib.Path:
         if not path.exists():
             return path
         i += 1
+
+
+def rename_file(old_path: str, new_name: str) -> dict:
+    """Renomme le fichier PGN d'une retranscription vers un nom choisi par
+    l'utilisateur à l'écran de fin (issue #408). Ne touche jamais au
+    contenu, seulement au nom du fichier déjà écrit sur disque par
+    export_partie/export_exercice.
+
+    old_path DOIT rester dans GAMES_DIR (jamais un chemin arbitraire fourni
+    par le client) — contrôle de sécurité minimal avant toute opération sur
+    le système de fichiers. Retourne un dict {"ok": True, "path", "fname",
+    "dir_display", "renamed_suffix"} ou {"ok": False, "error": <code>}.
+    """
+    try:
+        old = pathlib.Path(old_path).resolve()
+        games_dir = GAMES_DIR.resolve()
+    except OSError:
+        return {"ok": False, "error": "invalid_path"}
+    if old != games_dir and games_dir not in old.parents:
+        return {"ok": False, "error": "invalid_path"}
+    if not old.is_file():
+        return {"ok": False, "error": "source_missing"}
+
+    cleaned = _sanitize_filename(new_name)
+    if not cleaned:
+        return {"ok": False, "error": "empty_name"}
+    if not cleaned.lower().endswith(".pgn"):
+        cleaned += ".pgn"
+
+    target = old.parent / cleaned
+    if target == old:
+        return {"ok": True, "path": str(old), "fname": old.name,
+                "dir_display": _display_dir(str(old)), "renamed_suffix": False}
+
+    renamed_suffix = False
+    if target.exists():
+        stem = cleaned[:-len(".pgn")]
+        i = 2
+        while True:
+            candidate = old.parent / f"{stem}_{i}.pgn"
+            if not candidate.exists():
+                target = candidate
+                renamed_suffix = True
+                break
+            i += 1
+
+    old.rename(target)
+    return {"ok": True, "path": str(target), "fname": target.name,
+            "dir_display": _display_dir(str(target)), "renamed_suffix": renamed_suffix}
 
 
 def _build_pgn(moves_uci: list, headers: dict, start_fen: str | None = None) -> str:
