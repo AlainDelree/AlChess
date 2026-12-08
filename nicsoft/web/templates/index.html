@@ -519,7 +519,7 @@
            de l'angle (_resolve_puzzle_series_angle) inchangées, la classe
            "selected" initiale reste sur "Mélange" (comportement par défaut
            avant tout chargement de config.json). -->
-      <div class="color-btns">
+      <div class="color-btns" id="cfg-lichess-puzzle-serie-mode-row">
         <button class="color-btn" id="cfg-lichess-puzzle-serie-theme" data-action="select_puzzle_series_mode_lichess" data-serie-mode="theme" data-i18n="config.lichess.probleme_serie_theme">Thème</button>
         <button class="color-btn" id="cfg-lichess-puzzle-serie-phase" data-action="select_puzzle_series_mode_lichess" data-serie-mode="phase" data-i18n="config.lichess.probleme_serie_phase">Phase de partie</button>
         <button class="color-btn selected" id="cfg-lichess-puzzle-serie-mix" data-action="select_puzzle_series_mode_lichess" data-serie-mode="mix" data-i18n="config.lichess.probleme_serie_melange">Mélange</button>
@@ -543,10 +543,33 @@
            autres réglages — 0 = sans limite (comportement d'avant cette
            issue). Sauvegardée immédiatement au changement, même mécanisme
            que lichessToggleBeep (app.js). -->
-      <label class="cfg-label" for="cfg-lichess-puzzle-session-size" data-i18n="config.lichess.probleme_session_taille">Nombre de problèmes de la séance</label>
-      <input id="cfg-lichess-puzzle-session-size" class="cfg-input" type="number" min="0" step="1" value="25"
-             onchange="lichessSavePuzzleSessionSize()" oninput="_lichessPuzzleOnSessionSizeInput()">
-      <p class="outil-desc" data-i18n="config.lichess.probleme_session_illimitee">0 = sans limite</p>
+      <div id="cfg-lichess-puzzle-session-size-row">
+        <label class="cfg-label" for="cfg-lichess-puzzle-session-size" data-i18n="config.lichess.probleme_session_taille">Nombre de problèmes de la séance</label>
+        <input id="cfg-lichess-puzzle-session-size" class="cfg-input" type="number" min="0" step="1" value="25"
+               onchange="lichessSavePuzzleSessionSize()" oninput="_lichessPuzzleOnSessionSizeInput()">
+        <p class="outil-desc" data-i18n="config.lichess.probleme_session_illimitee">0 = sans limite</p>
+      </div>
+      <!-- Enchaînement de deux séries (issue #409) : série "Thème" (celui
+           choisi ci-dessus, réutilisé) puis série "Phase" figée sur
+           "milieu de partie" — sans limite de temps (comme le reste des
+           problèmes, voir docs/contexte/lichess.md), un seul bilan commun
+           à la fin (voir _show_puzzle_session_summary_and_wait,
+           game_manager_modes/lichess.py). Masque la taille de séance
+           ci-dessus et les 3 boutons Thème/Phase/Mélange ci-dessous (sans
+           effet tant qu'activé) — _lichessPuzzleUpdateSeriesRows() (app.js)
+           gère toute la visibilité. -->
+      <div id="lichess-puzzle-chain-toggle-row" class="lichess-beep-toggle-row">
+        <input type="checkbox" id="lichess-puzzle-chain-toggle" class="lichess-beep-checkbox" onchange="lichessTogglePuzzleChain(this.checked)">
+        <label for="lichess-puzzle-chain-toggle" data-i18n="config.lichess.probleme_chain_toggle">Enchaîner une série Thème puis une série Phase (milieu de partie)</label>
+      </div>
+      <div id="cfg-lichess-puzzle-chain-counts" style="display:none;">
+        <label class="cfg-label" for="cfg-lichess-puzzle-chain-theme-count" data-i18n="config.lichess.probleme_chain_theme_count">Nombre de problèmes — série Thème</label>
+        <input id="cfg-lichess-puzzle-chain-theme-count" class="cfg-input" type="number" min="1" max="50" step="1" value="10"
+               onchange="lichessSavePuzzleChainCounts()">
+        <label class="cfg-label" for="cfg-lichess-puzzle-chain-phase-count" data-i18n="config.lichess.probleme_chain_phase_count">Nombre de problèmes — série Phase (milieu de partie)</label>
+        <input id="cfg-lichess-puzzle-chain-phase-count" class="cfg-input" type="number" min="1" max="50" step="1" value="10"
+               onchange="lichessSavePuzzleChainCounts()">
+      </div>
       <!-- Compteur du jour par type de série (issue #390, point 2 ;
            tableau lisible issue #393, point 5) — rempli par
            _lichessPuzzleRenderDailyCounts() (app.js), source purement
@@ -1437,6 +1460,13 @@
          valeur que series_theme/l'historique local, jamais deux
          représentations distinctes du même réglage. -->
     <div id="lichess-puzzle-summary-serie" class="lichess-puzzle-summary-serie"></div>
+    <!-- Détail par série (issue #409, enchaînement) — remplace la ligne
+         unique ci-dessus seulement quand le bilan porte sur plus d'une
+         série (data.series_breakdown.length > 1, voir
+         _renderLichessPuzzleSessionSummary, app.js) ; jamais affiché pour
+         une séance simple (comportement d'avant cette issue inchangé dans
+         ce cas). Valeurs insérées en texte (textContent) uniquement. -->
+    <ul id="lichess-puzzle-summary-series-breakdown" class="lichess-puzzle-summary-serie" style="display:none;"></ul>
     <!-- Indicateurs bien séparés (issue #390, point 6) — réussis/ratés/
          durée moyenne/variation totale (signée, couleur verte/rouge selon
          le signe — jamais la seule information, le signe et le nombre sont

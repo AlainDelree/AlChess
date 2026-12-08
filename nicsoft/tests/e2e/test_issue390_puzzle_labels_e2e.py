@@ -139,6 +139,12 @@ def _lancer_probleme(page, puzzle_index, puzzle_total):
         "fen": FEN_PROBLEME, "color": "black",
         "puzzle_id": "pzl_e2e_label", "puzzle_index": puzzle_index, "puzzle_total": puzzle_total,
         "setup_fen": FEN_PROBLEME, "series_theme": "", "series_type": "mix",
+        # Issue #409 : session_position/session_final, désormais distincts
+        # de puzzle_index/puzzle_total (qui ne portent plus que sur la
+        # série en cours) — identiques pour une séance à une seule série
+        # comme ici (voir game_manager_modes/lichess.py).
+        "session_position": puzzle_index,
+        "session_final": bool(puzzle_total) and puzzle_index == puzzle_total,
     }
     _declencher_evenement_socket_client(page, "app_state", payload)
     page.wait_for_selector("#screen-lichess-puzzle", state="visible", timeout=5000)

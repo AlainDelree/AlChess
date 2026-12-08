@@ -1899,13 +1899,20 @@ socket.on("app_state", (data) => {
     // phase (déjà utilisée par l'écran de bilan/résultat).
     const seriesLabelEl = document.getElementById("lichess-puzzle-series-label");
     if (seriesLabelEl) {
+      let label = "";
       if (data.series_type === "theme" && data.series_theme) {
-        seriesLabelEl.textContent = t("lichess.puzzle.serie_theme_titre", { label: _lichessPuzzleThemeLabel(data.series_theme) });
+        label = t("lichess.puzzle.serie_theme_titre", { label: _lichessPuzzleThemeLabel(data.series_theme) });
       } else if (data.series_type === "phase" && data.series_theme) {
-        seriesLabelEl.textContent = t("lichess.puzzle.serie_phase_titre", { label: _lichessPuzzleThemeLabel(data.series_theme) });
-      } else {
-        seriesLabelEl.textContent = "";
+        label = t("lichess.puzzle.serie_phase_titre", { label: _lichessPuzzleThemeLabel(data.series_theme) });
       }
+      // Issue #409 : indicateur « Série X sur Y » — uniquement pendant un
+      // enchaînement (series_count > 1, toujours 1 pour une séance simple,
+      // comportement visuel inchangé dans ce cas).
+      if (typeof data.series_count === "number" && data.series_count > 1) {
+        const numEl = t("lichess.puzzle.serie_numero", { index: data.series_number, total: data.series_count });
+        label = label ? `${numEl} — ${label}` : numEl;
+      }
+      seriesLabelEl.textContent = label;
     }
     // Issue #390, point 7 : cote du PROBLÈME masquée tant qu'il n'est pas
     // terminé (indice de difficulté — lichess.org la masque aussi) —
@@ -1961,21 +1968,27 @@ socket.on("app_state", (data) => {
     // l'échiquier physique/virtuel, _lichessPuzzleFlipped).
     _puzzleSetupColor = (data.color === "white" || data.color === "black") ? data.color : "";
     // Bande des résultats (issue #390, point 5) — remise à zéro au tout
-    // premier problème d'une nouvelle séance (puzzle_index === 1, toujours
-    // vrai au lancement d'une séance, voir _build_puzzle_session côté
-    // serveur) ; le problème EN COURS obtient une pastille "orange" tout de
-    // suite, mise à jour par socket.on("lichess_puzzle_result") plus bas.
-    const puzzleIdx = (typeof data.puzzle_index === "number" && data.puzzle_index > 0) ? data.puzzle_index : 1;
-    if (puzzleIdx === 1) _puzzleSeriesResults = [];
-    _puzzleSeriesCurrentIndex = puzzleIdx - 1;
+    // premier problème de TOUTE LA SÉANCE (data.session_position === 1,
+    // toujours vrai au lancement, voir _build_puzzle_session côté serveur)
+    // — PAS à chaque nouvelle série d'un enchaînement (issue #409 :
+    // session_position continue de progresser au changement de série,
+    // puzzle_index/puzzle_total ci-dessous repartent à 1 pour la série
+    // mais ne pilotent plus cette remise à zéro, pour garder toute la
+    // bande visible dans le bilan commun). Le problème EN COURS obtient
+    // une pastille "orange" tout de suite, mise à jour par
+    // socket.on("lichess_puzzle_result") plus bas.
+    const sessionPos = (typeof data.session_position === "number" && data.session_position > 0)
+      ? data.session_position : 1;
+    if (sessionPos === 1) _puzzleSeriesResults = [];
+    _puzzleSeriesCurrentIndex = sessionPos - 1;
     _puzzleSeriesResults[_puzzleSeriesCurrentIndex] = { status: "current", diff: null };
     _lichessPuzzleRenderSeriesStrip();
-    // Issue #390, point 8 : retenus pour le libellé du bouton de fin de
-    // problème ("Voir le bilan" seulement au DERNIER problème d'une séance
-    // bornée — voir socket.on("lichess_puzzle_result") plus bas), puisque
-    // le résultat n'a plus accès à ces deux valeurs par ailleurs.
-    _puzzlePlayingIndex = puzzleIdx;
-    _puzzlePlayingTotal = (typeof data.puzzle_total === "number" && data.puzzle_total > 0) ? data.puzzle_total : 0;
+    // Issue #390, point 8 ; issue #409 — "Voir le bilan" dépend maintenant
+    // directement de data.session_final (calculé côté serveur sur TOUTE la
+    // séance, pas la seule série en cours) plutôt que d'être redérivé ici
+    // de puzzle_index/puzzle_total (qui ne portent plus que sur la série
+    // en cours depuis cette issue).
+    _puzzlePlayingSessionFinal = data.session_final === true;
     _puzzleDeactivateBoard();
     const virtualInstr = document.getElementById("lichess-puzzle-virtual-instructions");
     if (virtualInstr) virtualInstr.style.display = _puzzleVirtualActive ? "" : "none";
@@ -2833,8 +2846,7 @@ function _lichessPuzzleUpdateStartButtonLabel() {
 function _lichessPuzzleUpdateNextButtonLabel() {
   const btn = document.getElementById("lichess-puzzle-btn-next");
   if (!btn) return;
-  const isLastOfBoundedSession = _puzzlePlayingTotal > 0 && _puzzlePlayingIndex === _puzzlePlayingTotal;
-  btn.textContent = t(isLastOfBoundedSession ? "lichess.puzzle.voir_bilan" : "lichess.puzzle.suivant");
+  btn.textContent = t(_puzzlePlayingSessionFinal ? "lichess.puzzle.voir_bilan" : "lichess.puzzle.suivant");
 }
 
 // Poussé par game.py::_maybe_fetch_new_rating, en meilleur effort et
@@ -2878,6 +2890,44 @@ function lichessSavePuzzleSessionSize() {
   if (!Number.isFinite(value) || value < 0) value = 25;
   el.value = value;
   socket.emit("config_save", { lichess_puzzle_session_size: value });
+}
+
+// Enchaînement « série Thème puis série Phase (milieu de partie) » — issue
+// #409. État mémorisé côté serveur (config.json, comme les réglages
+// ci-dessus) : `lichess_puzzle_chain_enabled` et un nombre de problèmes par
+// série (`lichess_puzzle_chain_theme_count`/`_phase_count`), bornés
+// [LICHESS_PUZZLE_CHAIN_COUNT_MIN, LICHESS_PUZZLE_CHAIN_COUNT_MAX] — mêmes
+// bornes que côté serveur (_resolve_chain_series_count,
+// game_manager_modes/lichess.py), jamais 0 (contrairement à la taille de
+// séance ci-dessus : un enchaînement a besoin d'une transition définie
+// entre ses deux séries).
+const LICHESS_PUZZLE_CHAIN_COUNT_DEFAUT = 10;
+const LICHESS_PUZZLE_CHAIN_COUNT_MIN = 1;
+const LICHESS_PUZZLE_CHAIN_COUNT_MAX = 50;
+let _lichessPuzzleChainEnabled = false;
+
+function lichessTogglePuzzleChain(checked) {
+  _lichessPuzzleChainEnabled = !!checked;
+  _lichessPuzzleUpdateSeriesModeButtonsUI();
+  socket.emit("config_save", { lichess_puzzle_chain_enabled: _lichessPuzzleChainEnabled });
+}
+
+function lichessSavePuzzleChainCounts() {
+  const clamp = (raw) => {
+    const n = parseInt(raw, 10);
+    if (!Number.isFinite(n)) return LICHESS_PUZZLE_CHAIN_COUNT_DEFAUT;
+    return Math.min(LICHESS_PUZZLE_CHAIN_COUNT_MAX, Math.max(LICHESS_PUZZLE_CHAIN_COUNT_MIN, n));
+  };
+  const themeEl = document.getElementById("cfg-lichess-puzzle-chain-theme-count");
+  const phaseEl = document.getElementById("cfg-lichess-puzzle-chain-phase-count");
+  const themeCount = clamp(themeEl && themeEl.value);
+  const phaseCount = clamp(phaseEl && phaseEl.value);
+  if (themeEl) themeEl.value = themeCount;
+  if (phaseEl) phaseEl.value = phaseCount;
+  socket.emit("config_save", {
+    lichess_puzzle_chain_theme_count: themeCount,
+    lichess_puzzle_chain_phase_count: phaseCount,
+  });
 }
 
 const LICHESS_STATUS_BANNER_IDS = [
@@ -4856,10 +4906,21 @@ function _lichessPuzzleUpdateSeriesModeButtonsUI() {
   document.getElementById("cfg-lichess-puzzle-serie-mix")?.classList.toggle("selected", _lichessPuzzleSeriesMode === "mix");
   document.getElementById("cfg-lichess-puzzle-serie-theme")?.classList.toggle("selected", _lichessPuzzleSeriesMode === "theme");
   document.getElementById("cfg-lichess-puzzle-serie-phase")?.classList.toggle("selected", _lichessPuzzleSeriesMode === "phase");
+  // Issue #409 : enchaînement activé — toujours le sélecteur de thème
+  // (série 1), jamais celui de phase (série 2 figée sur "milieu de
+  // partie"), les 3 boutons Mélange/Thème/Phase et la taille de séance
+  // simple n'ont alors aucun effet (voir _build_puzzle_session côté
+  // serveur) donc sont masqués plutôt que laissés actifs sans effet.
   const themeRow = document.getElementById("cfg-lichess-puzzle-theme-row");
-  if (themeRow) themeRow.style.display = _lichessPuzzleSeriesMode === "theme" ? "" : "none";
+  if (themeRow) themeRow.style.display = (_lichessPuzzleChainEnabled || _lichessPuzzleSeriesMode === "theme") ? "" : "none";
   const phaseRow = document.getElementById("cfg-lichess-puzzle-phase-row");
-  if (phaseRow) phaseRow.style.display = _lichessPuzzleSeriesMode === "phase" ? "" : "none";
+  if (phaseRow) phaseRow.style.display = (!_lichessPuzzleChainEnabled && _lichessPuzzleSeriesMode === "phase") ? "" : "none";
+  const serieModeRow = document.getElementById("cfg-lichess-puzzle-serie-mode-row");
+  if (serieModeRow) serieModeRow.style.display = _lichessPuzzleChainEnabled ? "none" : "";
+  const sizeRow = document.getElementById("cfg-lichess-puzzle-session-size-row");
+  if (sizeRow) sizeRow.style.display = _lichessPuzzleChainEnabled ? "none" : "";
+  const chainCounts = document.getElementById("cfg-lichess-puzzle-chain-counts");
+  if (chainCounts) chainCounts.style.display = _lichessPuzzleChainEnabled ? "" : "none";
 }
 
 function selectPuzzleSeriesModeLichess(mode) {
@@ -5298,11 +5359,12 @@ socket.on("lichess_puzzle_result", (data) => {
   // solution", qui réémet ce même évènement, voir puzzle_game.py::_show_solution).
   const ratingEl = document.getElementById("lichess-puzzle-rating");
   if (ratingEl) ratingEl.textContent = (typeof data.rating === "number") ? t("lichess.puzzle.cote", { rating: data.rating }) : "";
-  // Issue #390, point 8 : "Voir le bilan" seulement au DERNIER problème
-  // d'une séance BORNÉE (_puzzlePlayingTotal > 0 — "0"/sans limite garde
-  // toujours "Problème suivant", quel que soit l'index). Comportement du
-  // bouton inchangé : même data-action="lichess_puzzle_next" dans les deux
-  // cas, c'est le serveur qui décide d'enchaîner ou d'afficher le bilan.
+  // Issue #390, point 8 ; issue #409 : "Voir le bilan" seulement au
+  // DERNIER problème de TOUTE la séance (_puzzlePlayingSessionFinal, voir
+  // data.session_final ci-dessus — "sans limite" ou "série intermédiaire
+  // d'un enchaînement" gardent toujours "Problème suivant"). Comportement
+  // du bouton inchangé : même data-action="lichess_puzzle_next" dans les
+  // deux cas, c'est le serveur qui décide d'enchaîner ou d'afficher le bilan.
   _lichessPuzzleUpdateNextButtonLabel();
   const resultBox = document.getElementById("lichess-puzzle-result");
   if (resultBox) resultBox.style.display = "";
@@ -5431,14 +5493,45 @@ function _renderLichessPuzzleSessionSummary(data) {
   // "" (mélange) ou une clé de PUZZLE_THEME_KEYS/PUZZLE_PHASE_KEYS, comme
   // avant cette issue (contenu/comportement inchangés, seule la présentation
   // change — plus de texte brut en liste à puces).
+  // Issue #409 : enchaînement — détail par série (thème, puis phase) à la
+  // place de la ligne unique ci-dessous, seulement s'il y a VRAIMENT
+  // plusieurs séries (data.series_breakdown.length > 1) ; une séance
+  // simple garde exactement l'affichage d'avant cette issue.
+  const breakdown = Array.isArray(data.series_breakdown) ? data.series_breakdown : [];
   const serieEl = document.getElementById("lichess-puzzle-summary-serie");
-  if (serieEl) {
-    const angle = data.series_angle || "";
-    if (!angle) {
-      serieEl.textContent = t("lichess.puzzle.bilan_serie_melange");
-    } else {
-      const key = LICHESS_PUZZLE_PHASE_KEYS.includes(angle) ? `lichess.puzzle_phase.${angle}` : `lichess.puzzle_theme.${angle}`;
-      serieEl.textContent = t("lichess.puzzle.bilan_serie", { label: t(key) });
+  const breakdownEl = document.getElementById("lichess-puzzle-summary-series-breakdown");
+  if (breakdown.length > 1) {
+    if (serieEl) serieEl.style.display = "none";
+    if (breakdownEl) {
+      breakdownEl.style.display = "";
+      breakdownEl.textContent = "";
+      breakdown.forEach((entry) => {
+        const li = document.createElement("li");
+        const angle = entry.theme || "";
+        let label;
+        if (!angle) {
+          label = t("lichess.puzzle.bilan_serie_melange");
+        } else {
+          const key = LICHESS_PUZZLE_PHASE_KEYS.includes(angle) ? `lichess.puzzle_phase.${angle}` : `lichess.puzzle_theme.${angle}`;
+          label = t("lichess.puzzle.bilan_serie", { label: t(key) });
+        }
+        li.textContent = t("lichess.puzzle.bilan_serie_detail", {
+          label, solved: entry.solved || 0, failed: entry.failed || 0,
+        });
+        breakdownEl.appendChild(li);
+      });
+    }
+  } else {
+    if (breakdownEl) { breakdownEl.style.display = "none"; breakdownEl.textContent = ""; }
+    if (serieEl) {
+      serieEl.style.display = "";
+      const angle = data.series_angle || "";
+      if (!angle) {
+        serieEl.textContent = t("lichess.puzzle.bilan_serie_melange");
+      } else {
+        const key = LICHESS_PUZZLE_PHASE_KEYS.includes(angle) ? `lichess.puzzle_phase.${angle}` : `lichess.puzzle_theme.${angle}`;
+        serieEl.textContent = t("lichess.puzzle.bilan_serie", { label: t(key) });
+      }
     }
   }
 
@@ -8628,13 +8721,13 @@ let _puzzleSetupColor = "";
 // purement serveur) — uniquement ceux de CETTE séance, connus du navigateur.
 let _puzzleSeriesResults = [];
 let _puzzleSeriesCurrentIndex = -1;
-// Problème EN COURS (issue #390, point 8) — puzzle_index/puzzle_total du
-// dernier payload "lichess_puzzle_playing" reçu, utilisés uniquement pour
-// savoir si le bouton de fin de problème doit dire "Voir le bilan" (dernier
-// problème d'une séance bornée) ou "Problème suivant" (sinon) — jamais pour
-// l'affichage du compteur "Problème X / N" (déjà géré séparément).
-let _puzzlePlayingIndex = 1;
-let _puzzlePlayingTotal = 0;
+// Problème EN COURS (issue #390, point 8 ; issue #409) —
+// `session_final` du dernier payload "lichess_puzzle_playing" reçu,
+// utilisé uniquement pour savoir si le bouton de fin de problème doit dire
+// "Voir le bilan" (dernier problème de la séance, toutes séries confondues)
+// ou "Problème suivant" (sinon) — jamais pour l'affichage du compteur
+// "Problème X / N" (déjà géré séparément, par série depuis l'issue #409).
+let _puzzlePlayingSessionFinal = false;
 let _puzzleSelected      = null;    // case sélectionnée, coord interne "file-rank"
 let _puzzleLegalDests    = [];      // destinations légales (coords internes) pour la case sélectionnée
 
@@ -10684,6 +10777,21 @@ socket.on("config_data", (data) => {
   _lichessPuzzleStoredPhase = LICHESS_PUZZLE_PHASE_KEYS.includes(data.lichess_puzzle_phase)
     ? data.lichess_puzzle_phase : "middlegame";
   _lichessPuzzleThemeTouchedByUser = false;
+  // Enchaînement Thème puis Phase (milieu de partie) — issue #409, même
+  // mécanisme de mémorisation que la série ci-dessus.
+  _lichessPuzzleChainEnabled = !!data.lichess_puzzle_chain_enabled;
+  const chainToggle = document.getElementById("lichess-puzzle-chain-toggle");
+  if (chainToggle) chainToggle.checked = _lichessPuzzleChainEnabled;
+  const chainThemeCountEl = document.getElementById("cfg-lichess-puzzle-chain-theme-count");
+  if (chainThemeCountEl) {
+    chainThemeCountEl.value = (typeof data.lichess_puzzle_chain_theme_count === "number")
+      ? data.lichess_puzzle_chain_theme_count : LICHESS_PUZZLE_CHAIN_COUNT_DEFAUT;
+  }
+  const chainPhaseCountEl = document.getElementById("cfg-lichess-puzzle-chain-phase-count");
+  if (chainPhaseCountEl) {
+    chainPhaseCountEl.value = (typeof data.lichess_puzzle_chain_phase_count === "number")
+      ? data.lichess_puzzle_chain_phase_count : LICHESS_PUZZLE_CHAIN_COUNT_DEFAUT;
+  }
   _lichessPuzzleUpdateSeriesModeButtonsUI();
   _lichessPuzzleRenderThemeOptions();
   _lichessPuzzleRenderPhaseOptions();

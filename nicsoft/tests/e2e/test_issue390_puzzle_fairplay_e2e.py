@@ -56,6 +56,13 @@ def _lancer_probleme(page, series_theme="", series_type="mix", extra=None):
     }
     if extra:
         payload.update(extra)
+    # Issue #409 : session_position/session_final, désormais distincts de
+    # puzzle_index/puzzle_total (qui ne portent plus que sur la série en
+    # cours) — identiques pour une séance à une seule série comme ici
+    # (voir game_manager_modes/lichess.py), sauf si un test les fournit
+    # explicitement via `extra`.
+    payload.setdefault("session_position", payload["puzzle_index"])
+    payload.setdefault("session_final", bool(payload["puzzle_total"]) and payload["puzzle_index"] == payload["puzzle_total"])
     _declencher_evenement_socket_client(page, "app_state", payload)
     page.wait_for_selector("#screen-lichess-puzzle", state="visible", timeout=5000)
     return page

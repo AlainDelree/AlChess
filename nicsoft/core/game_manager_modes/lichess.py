@@ -1986,8 +1986,10 @@ def abandon_lichess_game(action: dict) -> None:
 #
 # Séance de N problèmes avec compteur et bilan (issue #387, point 2) :
 # _PuzzleSessionTracker ci-dessous — une séance est une LISTE de séries
-# (thème, nombre de problèmes), pour préparer l'enchaînement de plusieurs
-# séries d'une future issue ; une seule série existe aujourd'hui.
+# (thème, nombre de problèmes), prévue dès l'origine pour l'enchaînement de
+# plusieurs séries. Issue #409 : cet enchaînement existe désormais — voir
+# _build_chained_puzzle_session ci-dessous (composition fixe « thème puis
+# phase milieu de partie », PAS un composeur générique de N séries).
 #
 # Choix du thème/de la phase de partie (issue #388, point 2) : `theme` de
 # _PuzzleSeriesSpec porte maintenant l'ANGLE RÉELLEMENT résolu à partir des
@@ -1999,17 +2001,31 @@ def abandon_lichess_game(action: dict) -> None:
 # voir PuzzleGame._record_history) — jamais deux représentations
 # distinctes du même réglage.
 
+# Issue #409 : bornes de taille d'une série de l'enchaînement — minimum 1
+# (un enchaînement a besoin d'une transition définie, contrairement à
+# l'unique série d'une séance simple qui peut rester "sans limite", 0).
+# Maximum 50 par série (100 au total) : purement une borne de confort
+# d'interface, jamais atteinte par épuisement réel des problèmes
+# disponibles côté Lichess (des milliers par thème/phase) — voir le
+# rapport de clôture.
+PUZZLE_CHAIN_DEFAULT_COUNT = 10
+PUZZLE_CHAIN_MIN_COUNT = 1
+PUZZLE_CHAIN_MAX_COUNT = 50
+
+
 class _PuzzleSeriesSpec:
     """Une série de la séance — angle résolu (vide = mélange, voir
     ci-dessus), nombre de problèmes (0 = sans limite, valide seulement
-    pour l'unique série d'aujourd'hui), et type de série ("theme"/"phase"/
-    "mix" — issue #390, point 2) : forme explicite et sans ambiguïté du
-    réglage, reportée dans l'historique local (voir PuzzleGame._record_history,
-    puzzle_game.py) pour que le compteur du jour par type (voir
-    puzzle_history.daily_counts_by_type) n'ait jamais à redériver le type
-    depuis `theme` seul (vide pour "mix" ET pour "theme" avec un thème
-    absent/invalide — voir _resolve_puzzle_series_angle, deux cas que
-    `theme` seul ne permet pas de distinguer)."""
+    pour l'unique série d'une séance simple — toute série d'un
+    enchaînement, issue #409, est forcément bornée ≥ 1), et type de série
+    ("theme"/"phase"/"mix" — issue #390, point 2) : forme explicite et
+    sans ambiguïté du réglage, reportée dans l'historique local (voir
+    PuzzleGame._record_history, puzzle_game.py) pour que le compteur du
+    jour par type (voir puzzle_history.daily_counts_by_type) n'ait jamais
+    à redériver le type depuis `theme` seul (vide pour "mix" ET pour
+    "theme" avec un thème absent/invalide — voir
+    _resolve_puzzle_series_angle, deux cas que `theme` seul ne permet pas
+    de distinguer)."""
 
     def __init__(self, theme: str, count: int, series_type: str = "mix"):
         self.theme = theme
@@ -2023,14 +2039,26 @@ class _PuzzleSessionTracker:
     `PuzzleGame` elle-même (qui ne connaît qu'UN problème à la fois).
     `record()` n'est appelé que pour un problème dont un résultat existe
     (`game.outcome is not None`) — un abandon ne compte jamais, ni dans le
-    compteur affiché, ni dans ce bilan (voir le rapport de clôture)."""
+    compteur affiché, ni dans ce bilan (voir le rapport de clôture).
+
+    Issue #409 : la liste `series` peut désormais contenir PLUSIEURS séries
+    (enchaînement) — `series_index`/`completed_in_series` suivent la série
+    EN COURS (avancés par `advance_series()`, jamais en arrière), tandis que
+    `completed`/`solved`/`failed` restent des totaux CUMULÉS sur toute la
+    séance (un seul bilan commun, voir `summary_payload()`). Comportement
+    d'une séance à une seule série strictement inchangé (chaque propriété
+    "courante" retombe alors sur l'unique série, comme avant cette issue)."""
 
     def __init__(self, series):
         self.series = list(series)
-        # Total de la séance : 0 (sans limite) si la première série est
-        # sans limite — pas de somme avec une série suivante dans ce cas
-        # (sans objet aujourd'hui, une seule série).
-        self.total = self.series[0].count if self.series else 0
+        self.series_index = 0
+        self.completed_in_series = 0
+        # Total de la séance : 0 (sans limite) pour une séance à une seule
+        # série sans limite (comportement inchangé) ; somme des séries pour
+        # un enchaînement (toutes forcément bornées, voir
+        # _build_chained_puzzle_session).
+        self.total = (self.series[0].count if len(self.series) <= 1
+                      else sum(s.count for s in self.series)) if self.series else 0
         self.completed = 0
         self.solved = 0
         self.failed = 0
@@ -2045,21 +2073,42 @@ class _PuzzleSessionTracker:
         # record() ci-dessous), jamais recalculée autrement. Voir
         # _init_puzzle_session_rating pour la valeur initiale.
         self.player_rating = None
+        # Issue #409 : détail par série pour le bilan commun — un dict par
+        # entrée de `self.series`, dans le même ordre.
+        self._per_series = [{"completed": 0, "solved": 0, "failed": 0} for _ in self.series]
+
+    @property
+    def series_count(self) -> int:
+        return len(self.series)
 
     @property
     def current_series_type(self) -> str:
-        return self.series[0].series_type if self.series else "mix"
+        return self.series[self.series_index].series_type if self.series else "mix"
 
     @property
     def current_theme(self) -> str:
-        return self.series[0].theme if self.series else ""
+        return self.series[self.series_index].theme if self.series else ""
+
+    @property
+    def current_series_number(self) -> int:
+        """1-based — indicateur « Série X sur Y » (issue #409)."""
+        return self.series_index + 1
+
+    @property
+    def current_series_count(self) -> int:
+        return self.series[self.series_index].count if self.series else 0
 
     def record(self, game) -> None:
         self.completed += 1
+        self.completed_in_series += 1
+        stats = self._per_series[self.series_index]
+        stats["completed"] += 1
         if game.outcome == "solved":
             self.solved += 1
+            stats["solved"] += 1
         else:
             self.failed += 1
+            stats["failed"] += 1
             self.failed_puzzles.append({"puzzle_id": game.puzzle_id, "rating": game.rating})
         if game.duration_s is not None:
             self._durations.append(game.duration_s)
@@ -2074,11 +2123,58 @@ class _PuzzleSessionTracker:
         if game.rating_after is not None:
             self.player_rating = game.rating_after
 
+    def is_series_complete(self) -> bool:
+        """Issue #409 — vrai quand la série COURANTE a atteint son
+        compte (jamais vrai pour une série sans limite, count=0 —
+        possible seulement pour l'unique série d'une séance simple)."""
+        count = self.current_series_count
+        return count > 0 and self.completed_in_series >= count
+
+    def has_next_series(self) -> bool:
+        return self.series_index + 1 < len(self.series)
+
+    def advance_series(self) -> None:
+        """Passe à la série suivante de l'enchaînement — jamais appelée
+        sans vérifier `has_next_series()` au préalable (voir la boucle
+        appelante, `_run_lichess_puzzle`/`_run_lichess_puzzle_virtual`)."""
+        self.series_index += 1
+        self.completed_in_series = 0
+
     def is_complete(self) -> bool:
-        return self.total > 0 and self.completed >= self.total
+        """Séance ENTIÈRE terminée — seulement quand la DERNIÈRE série est
+        complète (comportement d'une séance à une seule série inchangé)."""
+        if not self.series or self.has_next_series():
+            return False
+        return self.is_series_complete()
+
+    def is_session_final_puzzle(self) -> bool:
+        """Vrai si le problème sur le point d'être servi est le DERNIER de
+        toute la séance (dernière série, dernière position) — calculé
+        AVANT de jouer ce problème (completed_in_series ne le compte pas
+        encore), pour le payload "lichess_puzzle_playing" (libellé "Voir le
+        bilan" du bouton de fin de problème, app.js)."""
+        if not self.series or self.has_next_series():
+            return False
+        count = self.current_series_count
+        return count > 0 and self.completed_in_series + 1 >= count
 
     def summary_payload(self) -> dict:
         avg_duration_s = (sum(self._durations) / len(self._durations)) if self._durations else None
+        # Issue #409 : détail par série (thème, puis phase) — une entrée
+        # par série même pour une séance simple (longueur 1), l'écran de
+        # bilan n'affiche la liste détaillée qu'à partir de 2 entrées (voir
+        # _renderLichessPuzzleSessionSummary, app.js) pour ne rien changer
+        # visuellement à une séance simple.
+        series_breakdown = [
+            {
+                "theme": spec.theme,
+                "series_type": spec.series_type,
+                "completed": stats["completed"],
+                "solved": stats["solved"],
+                "failed": stats["failed"],
+            }
+            for spec, stats in zip(self.series, self._per_series)
+        ]
         return {
             "completed": self.completed,
             "solved": self.solved,
@@ -2086,14 +2182,14 @@ class _PuzzleSessionTracker:
             "avg_duration_s": avg_duration_s,
             "rating_diff_total": self._rating_diff_total if self._rating_diff_known else None,
             "failed_puzzles": self.failed_puzzles,
-            # Angle réellement demandé pour cette séance (issue #388, point 3)
-            # — vide pour "mélange", sinon une clé de
-            # puzzle_themes.PUZZLE_THEME_KEYS/PUZZLE_PHASE_KEYS ; affiché par
-            # l'écran de bilan (app.js::_renderLichessPuzzleSessionSummary)
-            # exactement comme series_theme dans l'historique local (voir
-            # PuzzleGame._record_history, puzzle_game.py) — même valeur,
-            # jamais deux représentations distinctes du même réglage.
-            "series_angle": self.current_theme,
+            # Angle de la PREMIÈRE série (issue #388, point 3 ; inchangé pour
+            # une séance simple) — vide pour "mélange", sinon une clé de
+            # puzzle_themes.PUZZLE_THEME_KEYS/PUZZLE_PHASE_KEYS. Pour un
+            # enchaînement, l'écran de bilan préfère `series_breakdown`
+            # ci-dessous (voir app.js) ; ce champ reste présent pour la
+            # rétrocompatibilité d'un éventuel consommateur existant.
+            "series_angle": self.series[0].theme if self.series else "",
+            "series_breakdown": series_breakdown,
         }
 
 
@@ -2120,8 +2216,16 @@ def _build_puzzle_session() -> _PuzzleSessionTracker:
     résolu (issue #388, point 2, voir _resolve_puzzle_series_angle) et le
     type de série sous forme explicite (issue #390, point 2) — repli sur
     "mix" pour toute valeur de `lichess_puzzle_series_mode` autre que
-    "theme"/"phase" (comme _resolve_puzzle_series_angle ci-dessus)."""
+    "theme"/"phase" (comme _resolve_puzzle_series_angle ci-dessus).
+
+    Issue #409 : si l'enchaînement est activé (`lichess_puzzle_chain_enabled`),
+    délègue entièrement à `_build_chained_puzzle_session` — toute la
+    logique ci-dessus (mode mélange/thème/phase, taille de séance) est
+    alors sans effet, comme avant cette issue pour un réglage non
+    applicable au mode choisi."""
     cfg = load_config()
+    if cfg.get("lichess_puzzle_chain_enabled"):
+        return _build_chained_puzzle_session(cfg)
     size = cfg.get("lichess_puzzle_session_size", 25)
     try:
         size = int(size)
@@ -2132,6 +2236,43 @@ def _build_puzzle_session() -> _PuzzleSessionTracker:
     series_type = cfg.get("lichess_puzzle_series_mode") or "mix"
     series_type = series_type if series_type in ("theme", "phase", "mix") else "mix"
     return _PuzzleSessionTracker([_PuzzleSeriesSpec(theme=angle, count=size, series_type=series_type)])
+
+
+def _resolve_chain_series_count(cfg: dict, key: str) -> int:
+    """Issue #409 — lit un nombre de problèmes de série d'enchaînement,
+    borné à [PUZZLE_CHAIN_MIN_COUNT, PUZZLE_CHAIN_MAX_COUNT] ; toute valeur
+    absente/invalide retombe sur PUZZLE_CHAIN_DEFAULT_COUNT, jamais une
+    exception (même esprit que _build_puzzle_session ci-dessus)."""
+    value = cfg.get(key, PUZZLE_CHAIN_DEFAULT_COUNT)
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        value = PUZZLE_CHAIN_DEFAULT_COUNT
+    return max(PUZZLE_CHAIN_MIN_COUNT, min(value, PUZZLE_CHAIN_MAX_COUNT))
+
+
+def _build_chained_puzzle_session(cfg: dict) -> _PuzzleSessionTracker:
+    """Issue #409 — enchaînement « série par thème puis série par phase
+    (milieu de partie) », composition FIXE demandée par Alain (PAS un
+    composeur générique de N séries : _PuzzleSessionTracker le permet déjà
+    pour une future extension, mais rien côté interface n'en propose
+    plus de deux aujourd'hui, voir le rapport de clôture).
+
+    Thème de la 1ère série : réglage mémorisé `lichess_puzzle_theme` (même
+    sélecteur que le mode "Thème" existant, voir _resolve_puzzle_series_angle)
+    — chaîne vide (mélange) si absent/invalide, jamais une erreur bloquante.
+    Phase de la 2e série : TOUJOURS DEFAULT_PUZZLE_PHASE ("middlegame",
+    milieu de partie — seule phase demandée par l'issue, déjà une clé
+    valide de puzzle_themes.PUZZLE_PHASE_KEYS, aucune nouvelle
+    classification nécessaire)."""
+    theme = cfg.get("lichess_puzzle_theme") or ""
+    theme = theme if theme in PUZZLE_THEME_KEYS else ""
+    theme_count = _resolve_chain_series_count(cfg, "lichess_puzzle_chain_theme_count")
+    phase_count = _resolve_chain_series_count(cfg, "lichess_puzzle_chain_phase_count")
+    return _PuzzleSessionTracker([
+        _PuzzleSeriesSpec(theme=theme, count=theme_count, series_type="theme"),
+        _PuzzleSeriesSpec(theme=DEFAULT_PUZZLE_PHASE, count=phase_count, series_type="phase"),
+    ])
 
 
 def _init_puzzle_session_rating(session: "_PuzzleSessionTracker", token: str, username: str) -> None:
@@ -2391,8 +2532,13 @@ def _run_lichess_puzzle(token, player_name, account="", _error=None):
                 # construction, pas seulement cachée côté client ; connue
                 # seulement à la fin, via "lichess_puzzle_result"
                 # (PuzzleGame._result_payload, puzzle_game.py, inchangé).
-                "puzzle_index": session.completed + 1,
-                "puzzle_total": session.total or None,
+                # Issue #409 : désormais la position/le total DANS LA SÉRIE
+                # EN COURS (identique à la séance entière pour une séance à
+                # une seule série, donc inchangé dans ce cas) — voir
+                # "session_position"/"session_final" ci-dessous pour les
+                # équivalents à l'échelle de toute la séance.
+                "puzzle_index": session.completed_in_series + 1,
+                "puzzle_total": session.current_series_count or None,
                 # Issue #390, point 1 : cote du joueur (voir
                 # _init_puzzle_session_rating/_PuzzleSessionTracker.record) —
                 # None tant qu'inconnue, jamais une valeur inventée.
@@ -2409,6 +2555,20 @@ def _run_lichess_puzzle(token, player_name, account="", _error=None):
                 # serait un indice). "" pour "mix" (mélange, rien affiché).
                 "series_theme": session.current_theme,
                 "series_type": session.current_series_type,
+                # Issue #409 — enchaînement : "Série X sur Y" (1/1 pour une
+                # séance simple, app.js n'affiche alors rien de nouveau).
+                "series_number": session.current_series_number,
+                "series_count": session.series_count,
+                # Issue #409 — position dans TOUTE LA SÉANCE (pas la seule
+                # série en cours) : remise à zéro de la bande de résultats
+                # une seule fois par séance (app.js), jamais par série.
+                "session_position": session.completed + 1,
+                # Issue #409 — vrai seulement pour le DERNIER problème de la
+                # DERNIÈRE série : seul signal fiable pour le libellé
+                # "Voir le bilan" du bouton de fin de problème (remplace le
+                # calcul client à partir de puzzle_index/puzzle_total, qui
+                # ne porte plus que sur la série en cours).
+                "session_final": session.is_session_final_puzzle(),
             })
             game.animate_opponent_first_move()
             outcome = game.run()
@@ -2416,12 +2576,18 @@ def _run_lichess_puzzle(token, player_name, account="", _error=None):
                 session.record(game)
             if outcome == "back_menu":
                 return
-            if session.is_complete():
+            if session.is_series_complete() and session.has_next_series():
+                # Issue #409 : série suivante de l'enchaînement — sans
+                # jamais repasser par le menu ni afficher de bilan
+                # intermédiaire (un seul bilan commun, à la fin de la
+                # DERNIÈRE série, voir session.is_complete() ci-dessous).
+                session.advance_series()
+            elif session.is_complete():
                 _show_puzzle_session_summary_and_wait(session)
                 return
-            # "next_puzzle" : reboucle — nouveau problème, nouvelle mise en
-            # place physique, sans jamais repasser par le menu (issue #354,
-            # étape C).
+            # "next_puzzle" (même série, ou nouvelle série ci-dessus) :
+            # reboucle — nouveau problème, nouvelle mise en place physique,
+            # sans jamais repasser par le menu (issue #354, étape C).
     except _BackMenuDuringWait:
         pass
     except LichessAuthError as e:
@@ -2547,12 +2713,19 @@ def _run_lichess_puzzle_virtual(token, player_name, account="", _error=None):
                 # seulement à la fin, via "lichess_puzzle_result"
                 # (PuzzleGame._result_payload, puzzle_game.py, inchangé).
                 "virtual": True,
-                "puzzle_index": session.completed + 1,
-                "puzzle_total": session.total or None,
+                # Issue #409 : voir le commentaire équivalent de
+                # _run_lichess_puzzle (mode échiquier) — mêmes champs,
+                # même sémantique, dupliqués ici à l'identique.
+                "puzzle_index": session.completed_in_series + 1,
+                "puzzle_total": session.current_series_count or None,
                 "player_rating": session.player_rating,
                 "setup_fen": game.setup_fen,
                 "series_theme": session.current_theme,
                 "series_type": session.current_series_type,
+                "series_number": session.current_series_number,
+                "series_count": session.series_count,
+                "session_position": session.completed + 1,
+                "session_final": session.is_session_final_puzzle(),
             })
             game.animate_opponent_first_move()
             outcome = game.run()
@@ -2560,7 +2733,11 @@ def _run_lichess_puzzle_virtual(token, player_name, account="", _error=None):
                 session.record(game)
             if outcome == "back_menu":
                 return
-            if session.is_complete():
+            if session.is_series_complete() and session.has_next_series():
+                # Issue #409 : série suivante de l'enchaînement (voir le
+                # commentaire équivalent de _run_lichess_puzzle).
+                session.advance_series()
+            elif session.is_complete():
                 _show_puzzle_session_summary_and_wait(session)
                 return
             # "next_puzzle" : reboucle — nouveau problème, toujours en mode
