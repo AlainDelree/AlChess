@@ -1,5 +1,41 @@
 # Changelog — Issue #255
 
+# Changelog — Issue #410
+
+## Lichess : coupure réseau pendant « Recherche d'un adversaire… » (temps figé à 0:00, aucun avertissement) et vérification juste avant le lancement
+
+### Avant
+
+« Temps écoulé » (écran `#screen-lichess-seeking`, app.js) n'est jamais un minuteur local — seule une valeur poussée par le serveur (`lichess_seek_tick`, boucle principale de `_run_lichess_human`) l'avance. Cette boucle ne démarre qu'APRÈS `seek_session.start()` (`nicsoft/modes/lichess/seek.py`), qui ouvre séquentiellement deux flux HTTP (évènements puis recherche) : sur une connexion déjà coupée à cet instant précis, ces deux appels pouvaient bloquer longuement — jusqu'à `transport.py::STREAM_READ_TIMEOUT_S` (90s) chacun — sans qu'aucun tick ni message ne soit jamais envoyé à l'écran : exactement le « Temps écoulé : 0:00 » figé et silencieux constaté par Alain le 13/12/2026. Une fois dans la boucle, une coupure du flux lui-même n'était détectée par construction qu'après ce même délai de 90s (volontairement non raccourci pour ce flux précis, voir `docs/contexte/lichess.md`), terminant alors la recherche en silence relatif (un toast générique "Connexion à Lichess impossible" apparaissait, mais seulement après ce long délai, sans jamais avoir prévenu l'utilisateur pendant l'attente). Aucune vérification réseau n'était faite juste avant de lancer une recherche (la vérification de l'écran de configuration, #368/#375, pouvait être périmée au moment du clic) ; aucun avertissement n'existait pour une connexion lente.
+
+### Après
+
+- **Vérification rapide juste avant le lancement** (`_lichess_quick_network_check()`, `nicsoft/core/game_manager_modes/lichess.py`) : réutilise `test_token()` (mécanisme #368/#375, jamais un second) avec un délai court dédié (`client.py::QUICK_CHECK_TIMEOUT_S = 3`, distinct de `_TIMEOUT_S = 10` utilisé par le test de jeton classique). Appelée dans `_launch_lichess_human()` juste avant de passer à l'état `connecting` (donc avant toute ouverture d'échiquier, tout appel réseau de la recherche) :
+  - réseau indisponible → lancement refusé, retour immédiat à `config_lichess` avec un message clair et persistant (`toast.lichess_seek_prelaunch_network_error`, possibilité de réessayer en cliquant à nouveau sur « Lancer ») — aucune recherche ni partie créée.
+  - réponse mesurée au-delà de `_SEEK_SLOW_CONNECTION_THRESHOLD_MS` (1000 ms) → avertissement NON bloquant (`toast.lichess_connexion_lente`, « Connexion lente : risque de retards pendant la partie. »), la recherche démarre quand même ; délai mesuré toujours journalisé (INFO), jamais de test de débit ni de nouvelle dépendance.
+- **Sondage pendant la recherche** (`_seek_network_watchdog()`, fil dédié démarré AVANT `seek_session.start()` — couvre donc aussi la fenêtre de blocage initiale ci-dessus) : sonde la même vérification rapide toutes les `_SEEK_NETWORK_POLL_INTERVAL_S` (5s), bien avant les 90s nécessaires au flux lui-même pour détecter une coupure. Un seul évènement par vraie transition (`lichess_seek_network`, `{"available": bool}`), jamais à chaque sondage — pilote le nouveau bandeau `#lichess-seeking-network-banner` (texte traduit fr/en/de, même style que les autres bandeaux d'avertissement). Ne ferme ni n'annule jamais la recherche elle-même (seulement un signal d'écran) — le chrono (`lichess_seek_tick`) continue d'avancer normalement pendant que le bandeau est affiché : c'est une simple minuterie locale au fil de recherche, le bandeau rappelle justement de ne pas s'y fier comme preuve que la recherche avance réellement. Arrêté (fil daemon, jamais joint) dans le `finally` de `_run_lichess_human`, quelle que soit l'issue (trouvé, erreur, annulation).
+- **Si le flux finit par rompre pour de vrai** alors que le sondage avait déjà signalé la coupure : message dédié `toast.lichess_seek_coupure` (« Connexion perdue pendant la recherche d'adversaire — relancez-la une fois le réseau rétabli. ») au lieu du message réseau générique — invite clairement à relancer. Relancer passe par le bouton « Lancer » normal de l'écran de configuration ; le garde-fou existant « une seule partie à la fois » (#325, `_refuse_create_if_games_ongoing`) empêche toute création en double si Lichess avait malgré tout créé une partie pendant la coupure (apparaît alors comme une partie à reprendre, jamais annulée automatiquement — seul le balayage de #392 après une ANNULATION explicite annule une orpheline, comportement inchangé).
+- **Annulation pendant une coupure** : comportement inchangé (annulation normale, jamais classée comme une erreur) — le balayage de partie orpheline de #392 reste déclenché exactement comme avant.
+- **Comportement des parties déjà en cours inchangé** : aucune modification de la reconnexion du flux de PARTIE (`lichess_reconnecting`/`lichess_reconnected`, #377/#383/#392), ni de l'équité du jeu en ligne (aucun moteur/livre/indice, toujours absent du mode Lichess).
+- i18n : nouvelles clés `toast.lichess_seek_prelaunch_network_error`, `toast.lichess_connexion_lente`, `toast.lichess_seek_coupure`, `lichess.recherche.connexion_perdue`, `lichess.recherche.connexion_retablie` — ajoutées en fr/en/de.
+- `docs/contexte/lichess.md` : nouveau paragraphe dans « Réseau et robustesse » (mécanisme résumé ci-dessus).
+
+### Fichiers modifiés
+
+- `nicsoft/modes/lichess/client.py` : `test_token()` accepte désormais un `timeout_s` optionnel (défaut inchangé) ; nouvelle constante `QUICK_CHECK_TIMEOUT_S`.
+- `nicsoft/core/game_manager_modes/lichess.py` : `_lichess_quick_network_check()`, `_seek_network_watchdog()`, constantes `_SEEK_SLOW_CONNECTION_THRESHOLD_MS`/`_SEEK_NETWORK_POLL_INTERVAL_S`, vérification ajoutée dans `_launch_lichess_human()`, fil de sondage démarré/arrêté dans `_run_lichess_human()`, sélection du message dédié dans la branche `"error"` de la boucle de recherche.
+- `nicsoft/core/game_manager_modes/state.py` : deux nouvelles entrées de repli français dans `_TOAST_MESSAGES`.
+- `nicsoft/web/templates/index.html` : bandeau `#lichess-seeking-network-banner` dans `#screen-lichess-seeking`.
+- `nicsoft/web/static/app.js` : `socket.on("lichess_seek_network", ...)`, remise à caché du bandeau à chaque entrée dans l'état `lichess_seeking`.
+- `nicsoft/web/static/i18n/{fr,en,de}.json` : nouvelles clés ci-dessus.
+- `docs/contexte/lichess.md` : paragraphe #410.
+- `nicsoft/tests/test_issue344_lichess_rated.py` : ajout d'un monkeypatch de `test_token()` dans le test existant qui appelle `launch_lichess()` avec `opponent_type: "human"` (sinon tentative d'appel réseau réel depuis la nouvelle vérification).
+
+### Tests
+
+- Nouveau `nicsoft/tests/test_issue410_lichess_seek_network.py` (18 tests, entièrement hors ligne — `test_token()` toujours monkeypatché, voir `conftest.py::_guard_no_real_lichess_network`) : `_lichess_quick_network_check()` (joignable/non joignable, délai court dédié utilisé) ; `_launch_lichess_human()` (refus clair sans réseau sans aucune recherche ni partie créée, lancement normal, avertissement non bloquant si lent) ; `_seek_network_watchdog()` (un seul évènement par vraie transition, jamais en rafale, jamais interrompu par une exception imprévue) ; intégration `_run_lichess_human()` (coupure détectée pendant la recherche → message dédié + chrono qui continue d'avancer, annulation pendant une coupure jamais classée comme une erreur, pas de doublon après coupure via le garde-fou existant) ; câblage HTML/JS/i18n du bandeau.
+- Non-régression vérifiée : `nicsoft/tests -k lichess -m "not hardware"` (1158 tests) et suite complète `nicsoft/tests -m "not hardware"` passées deux fois de suite sans échec (voir rapport de clôture pour le compte exact).
+
 # Changelog — Issue #409
 
 ## Problèmes Lichess : enchaîner une série par thème puis une série par phase (milieu de partie), un seul bilan, sans limite de temps
