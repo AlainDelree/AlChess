@@ -133,7 +133,7 @@ def _fermer_modal_si_ouverte(page):
 
 def _reset_base(page):
     _fermer_modal_si_ouverte(page)
-    _declencher_evenement_socket_client(page, "lichess_network_status", {"available": True, "state": "good", "elapsed_ms": 30.0})
+    _declencher_evenement_socket_client(page, "lichess_network_status", {"available": True, "state": "excellente", "elapsed_ms": 30.0})
     go_menu(page)
 
 
@@ -142,7 +142,7 @@ def at_config_lichess(at_menu):
     page = at_menu
     page.evaluate("sendAction({type: 'mode', value: 'lichess'})")
     page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
-    _declencher_evenement_socket_client(page, "lichess_network_status", {"available": True, "state": "good", "elapsed_ms": 30.0})
+    _declencher_evenement_socket_client(page, "lichess_network_status", {"available": True, "state": "excellente", "elapsed_ms": 30.0})
     yield page
     _reset_base(page)
 
@@ -172,17 +172,20 @@ def test_indicateur_visible_pendant_la_recherche_d_adversaire(at_config_lichess)
 # ── 2. Chaque état : couleur + mot (jamais la couleur seule) + contraste ──
 
 _ETATS = [
-    ("good", "pill-lichess-good"),
-    ("slow", "pill-lichess-slow"),
-    ("unstable", "pill-lichess-unstable"),
-    ("offline", "pill-lichess-offline"),
+    ("excellente", "pill-lichess-excellente"),
+    ("bonne", "pill-lichess-bonne"),
+    ("correcte", "pill-lichess-correcte"),
+    ("lente", "pill-lichess-lente"),
+    ("tres_lente", "pill-lichess-tres_lente"),
+    ("execrable", "pill-lichess-execrable"),
+    ("pas_de_connexion", "pill-lichess-pas_de_connexion"),
 ]
 
 
 @pytest.mark.parametrize("etat,classe", _ETATS)
 def test_etat_affiche_bonne_classe_texte_non_vide_et_contraste_suffisant(at_config_lichess, etat, classe):
     page = at_config_lichess
-    _declencher_evenement_socket_client(page, "lichess_network_status", {"available": etat != "offline", "state": etat, "elapsed_ms": 30.0})
+    _declencher_evenement_socket_client(page, "lichess_network_status", {"available": etat != "pas_de_connexion", "state": etat, "elapsed_ms": 30.0})
     pill = page.locator("#lichess-net-pill")
     assert classe in (pill.get_attribute("class") or "")
     texte = page.locator("#lichess-net-pill-text").inner_text().strip()
@@ -201,21 +204,21 @@ def test_etat_verification_par_defaut_avant_toute_mesure(at_config_lichess):
         assert page.locator("#lichess-net-pill-text").inner_text().strip()
         _assert_contraste_suffisant(page, "#lichess-net-pill")
     finally:
-        _declencher_evenement_socket_client(page, "lichess_network_status", {"available": True, "state": "good", "elapsed_ms": 30.0})
+        _declencher_evenement_socket_client(page, "lichess_network_status", {"available": True, "state": "excellente", "elapsed_ms": 30.0})
 
 
 # ── 3. Navigateur hors ligne : remplace l'état serveur tout de suite ─────
 
-def test_navigateur_hors_ligne_force_l_etat_hors_ligne(at_config_lichess):
+def test_navigateur_hors_ligne_force_l_etat_pas_de_connexion(at_config_lichess):
     page = at_config_lichess
-    _declencher_evenement_socket_client(page, "lichess_network_status", {"available": True, "state": "good", "elapsed_ms": 30.0})
+    _declencher_evenement_socket_client(page, "lichess_network_status", {"available": True, "state": "excellente", "elapsed_ms": 30.0})
     try:
         page.evaluate(
             "() => { Object.defineProperty(window.navigator, 'onLine', { value: false, configurable: true }); "
             "_lichessNetIndicatorRender(); }"
         )
         pill = page.locator("#lichess-net-pill")
-        assert "pill-lichess-offline" in (pill.get_attribute("class") or "")
+        assert "pill-lichess-pas_de_connexion" in (pill.get_attribute("class") or "")
     finally:
         page.evaluate(
             "() => { Object.defineProperty(window.navigator, 'onLine', { value: true, configurable: true }); "
@@ -227,7 +230,7 @@ def test_navigateur_hors_ligne_force_l_etat_hors_ligne(at_config_lichess):
 #    clic extérieur, bouton Fermer) ───────────────────────────────────────
 
 _SNAPSHOT_SIMULE = {
-    "state": "slow",
+    "state": "lente",
     "last_check_ts": 1700000000.0,
     "last_elapsed_ms": 1234.0,
     "median_elapsed_ms": 900.0,

@@ -5,11 +5,18 @@ Issue #412 : indicateur permanent "baromètre" de connexion Lichess (couleur
 + mot), fenêtre de détails au clic, bouton "Copier". Réutilise le mécanisme
 de vérification réseau existant (#368/#375 : check_lichess_network_status ;
 #410 : _lichess_quick_network_check / _seek_network_watchdog) — ce fichier
-couvre : le calcul pur de l'état de l'indicateur (compute_network_indicator_state,
-séries simulées), l'alimentation de la fenêtre glissante partagée par les
+couvre : l'alimentation de la fenêtre glissante partagée par les
 vérifications existantes, le résumé de détails (get_lichess_network_indicator_snapshot,
 aucune donnée personnelle), le câblage du nouveau handler socketio, et le
 câblage HTML/JS/i18n.
+
+Issue #413 : les anciens états "good"/"slow"/"unstable"/"offline" de #412
+ont été REMPLACÉS par une échelle de qualité à 7 niveaux (voir
+test_issue413_lichess_net_quality_scale.py pour compute_network_indicator_state
+et sa calibration) — ce fichier n'utilise donc plus que "excellente" (bon
+équivalent) et "pas_de_connexion" (reprend exactement la règle "hors ligne"
+d'origine, seuil inchangé) pour continuer à vérifier le reste du mécanisme
+#412 sans dupliquer les tests de l'échelle.
 
 Entièrement sans réseau (test_token() toujours monkeypatché, comme le reste
 de la suite Lichess) et sans matériel.
@@ -44,8 +51,10 @@ def _reset_indicator_history():
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# 1. compute_network_indicator_state — pur, séries simulées, jamais de
-#    réseau ni de matériel.
+# 1. compute_network_indicator_state — garde minimale de non-régression
+#    (checking + pas_de_connexion, règle "hors ligne" #412 inchangée).
+#    L'échelle de qualité complète (#413) est testée dans
+#    test_issue413_lichess_net_quality_scale.py.
 # ═══════════════════════════════════════════════════════════════════════
 
 def _m(ok, elapsed_ms=50.0):
@@ -56,51 +65,20 @@ def test_etat_checking_si_aucune_mesure():
     assert lichess_launcher.compute_network_indicator_state([]) == "checking"
 
 
-def test_etat_good_si_reponses_rapides():
-    history = [_m(True, 40.0) for _ in range(5)]
-    assert lichess_launcher.compute_network_indicator_state(history) == "good"
-
-
-def test_etat_slow_si_derniere_mesure_au_dessus_du_seuil_410():
-    """Réutilise le même seuil que #410 (_SEEK_SLOW_CONNECTION_THRESHOLD_MS),
-    jamais une nouvelle constante dupliquée."""
-    seuil = lichess_launcher._SEEK_SLOW_CONNECTION_THRESHOLD_MS
-    history = [_m(True, 40.0)] * 3 + [_m(True, seuil + 1.0)]
-    assert lichess_launcher.compute_network_indicator_state(history) == "slow"
-
-
-def test_etat_unstable_si_derniere_mesure_en_echec_isole():
-    history = [_m(True, 30.0)] * 5 + [_m(False, None)]
-    assert lichess_launcher.compute_network_indicator_state(history) == "unstable"
-
-
-def test_etat_unstable_si_proportion_notable_d_echecs_recents():
-    history = [_m(True, 30.0)] * 3 + [_m(False, None), _m(True, 30.0), _m(False, None)]
-    assert lichess_launcher.compute_network_indicator_state(history) == "unstable"
-
-
-def test_etat_offline_si_echecs_consecutifs():
+def test_etat_pas_de_connexion_si_echecs_consecutifs():
     seuil = lichess_launcher._INDICATOR_OFFLINE_CONSECUTIVE_FAILURES
     history = [_m(True, 30.0)] * 3 + [_m(False, None)] * seuil
-    assert lichess_launcher.compute_network_indicator_state(history) == "offline"
+    assert lichess_launcher.compute_network_indicator_state(history) == "pas_de_connexion"
 
 
-def test_etat_offline_prevaut_sur_unstable():
-    """Des échecs consécutifs récents valent "hors ligne", jamais seulement
-    "instable" — état le plus sévère en premier."""
-    seuil = lichess_launcher._INDICATOR_OFFLINE_CONSECUTIVE_FAILURES
-    history = [_m(False, None)] * seuil
-    assert lichess_launcher.compute_network_indicator_state(history) == "offline"
-
-
-def test_echecs_consecutifs_mais_pas_a_la_toute_fin_reste_bon():
+def test_echecs_consecutifs_mais_pas_a_la_toute_fin_reste_excellente():
     """Les échecs consécutifs doivent être les PLUS RÉCENTS — une série
     ancienne, sortie de la fenêtre récente par des mesures bonnes depuis,
-    n'est jamais "hors ligne" ni "instable"."""
+    n'est jamais "pas_de_connexion"."""
     seuil = lichess_launcher._INDICATOR_OFFLINE_CONSECUTIVE_FAILURES
     window = lichess_launcher._INDICATOR_RECENT_WINDOW
     history = [_m(False, None)] * seuil + [_m(True, 20.0)] * window
-    assert lichess_launcher.compute_network_indicator_state(history) == "good"
+    assert lichess_launcher.compute_network_indicator_state(history) == "excellente"
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -126,16 +104,17 @@ def test_indicator_record_journalise_seulement_un_vrai_changement_d_etat(caplog)
 
 def test_indicator_record_journalise_un_vrai_changement(caplog):
     with caplog.at_level(logging.INFO, logger="niclink.lichess"):
-        lichess_launcher._indicator_record(True, 30.0)  # good
+        lichess_launcher._indicator_record(True, 30.0)  # excellente
         for _ in range(lichess_launcher._INDICATOR_OFFLINE_CONSECUTIVE_FAILURES):
-            lichess_launcher._indicator_record(False, None)  # unstable, puis offline
+            lichess_launcher._indicator_record(False, None)  # tres_lente, puis pas_de_connexion
     messages = [r.message for r in caplog.records if "indicateur de connexion" in r.message]
-    # good -> unstable (dès le 1er échec) -> offline (au Nème échec consécutif) :
-    # trois VRAIS changements d'état, jamais un de plus (pas de répétition).
+    # excellente -> tres_lente (dès le 1er échec) -> pas_de_connexion (au Nème
+    # échec consécutif) : trois VRAIS changements d'état, jamais un de plus
+    # (pas de répétition).
     assert messages == [
-        "Lichess : indicateur de connexion -> good",
-        "Lichess : indicateur de connexion -> unstable",
-        "Lichess : indicateur de connexion -> offline",
+        "Lichess : indicateur de connexion -> excellente",
+        "Lichess : indicateur de connexion -> tres_lente",
+        "Lichess : indicateur de connexion -> pas_de_connexion",
     ], messages
 
 
@@ -269,7 +248,7 @@ def test_handler_reflete_bien_l_historique_deja_accumule(monkeypatch):
     server.on_lichess_network_indicator_details({})
 
     _event, data = captured[0]
-    assert data["state"] == "good"
+    assert data["state"] == "excellente"
     assert len(data["history"]) == 2
 
 
@@ -301,12 +280,12 @@ def test_appjs_indicateur_visible_seulement_sur_config_lichess_et_seeking():
 
 
 def test_appjs_indicateur_toujours_un_mot_jamais_la_couleur_seule():
+    """Échelle de qualité #413 — voir test_issue413_lichess_net_quality_scale.py
+    pour la liste complète des 7 niveaux + "checking"."""
     js = APP_JS.read_text(encoding="utf-8")
     for state, key in (
-        ("good", "lichess.net.etat.bon"),
-        ("slow", "lichess.net.etat.lent"),
-        ("unstable", "lichess.net.etat.instable"),
-        ("offline", "lichess.net.etat.hors_ligne"),
+        ("excellente", "lichess.net.etat.excellente"),
+        ("pas_de_connexion", "lichess.net.etat.pas_de_connexion"),
         ("checking", "common.verification"),
     ):
         assert f'{state}: "{key}"' in js, f"état {state} sans libellé mot associé"
@@ -343,9 +322,14 @@ def test_html_overlay_ferme_au_clic_exterieur():
     assert "lichessNetIndicatorClose" in bloc[:400]
 
 
-def test_css_cinq_etats_definis_avec_couleur_et_pastille():
+def test_css_etats_definis_avec_couleur_et_pastille():
+    """Échelle de qualité #413 (7 niveaux + "checking") — voir
+    test_issue413_lichess_net_quality_scale.py pour le contraste calculé."""
     css = CSS_PATH.read_text(encoding="utf-8")
-    for state in ("good", "slow", "unstable", "offline", "checking"):
+    for state in (
+        "excellente", "bonne", "correcte", "lente", "tres_lente", "execrable",
+        "pas_de_connexion", "checking",
+    ):
         assert f".pill-lichess-{state}" in css
 
 
@@ -354,10 +338,13 @@ def test_css_cinq_etats_definis_avec_couleur_et_pastille():
 # ═══════════════════════════════════════════════════════════════════════
 
 NOUVELLES_CLES = [
-    "lichess.net.etat.bon", "lichess.net.etat.lent", "lichess.net.etat.instable",
-    "lichess.net.etat.hors_ligne", "lichess.net.modal_titre",
-    "lichess.net.explication.bon", "lichess.net.explication.lent",
-    "lichess.net.explication.instable", "lichess.net.explication.hors_ligne",
+    "lichess.net.etat.excellente", "lichess.net.etat.bonne", "lichess.net.etat.correcte",
+    "lichess.net.etat.lente", "lichess.net.etat.tres_lente", "lichess.net.etat.execrable",
+    "lichess.net.etat.pas_de_connexion", "lichess.net.modal_titre",
+    "lichess.net.explication.excellente", "lichess.net.explication.bonne",
+    "lichess.net.explication.correcte", "lichess.net.explication.lente",
+    "lichess.net.explication.tres_lente", "lichess.net.explication.execrable",
+    "lichess.net.explication.pas_de_connexion",
     "lichess.net.explication.verification",
     "lichess.net.label_derniere_verif", "lichess.net.label_temps_reponse",
     "lichess.net.label_mediane_max", "lichess.net.label_echecs",

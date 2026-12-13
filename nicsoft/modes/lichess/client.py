@@ -120,11 +120,8 @@ def _is_board_compatible(speed: str, source: str, is_ai: bool) -> bool:
 
 
 def _user_agent() -> str:
-    try:
-        from importlib.metadata import version
-        return f"AlChess/{version('alchess')}"
-    except Exception:
-        return "AlChess/0.0.0"
+    from nicsoft.utils.app_version import get_app_version
+    return f"AlChess/{get_app_version()}"
 
 
 def test_token(token: str, timeout_s: int = _TIMEOUT_S) -> dict:

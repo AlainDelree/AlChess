@@ -152,25 +152,40 @@
     .pill-disconnected.pill-reconnecting { background: #f5e3b8; color: #5a4a1a; }
     .pill-disconnected.pill-reconnecting .status-pill-dot { background: #c99a2a; }
 
-    /* Indicateur permanent de connexion Lichess (issue #412) — même motif
-       que le pill échiquier ci-dessus (couleur + mot, jamais la couleur
-       seule) ; cinq états, chacun ≥4,5:1 (calculé, voir
+    /* Indicateur permanent de connexion Lichess (issue #412 ; échelle de
+       qualité à 7 niveaux + "Vérification…" : issue #413) — même motif que
+       le pill échiquier ci-dessus (couleur + mot, jamais la couleur
+       seule) ; dégradé vert (meilleur) -> rouge (pire), chaque état
+       ≥4,5:1 (calculé, voir test_issue413_lichess_net_quality_scale.py et
        test_issue412_lichess_net_indicator_e2e.py), jamais seulement la
        teinte pour distinguer un état d'un autre. Bouton natif (voir
        index.html) : le focus visible par défaut du navigateur suffit déjà
        au clavier, aucune règle de focus personnalisée nécessaire ici. */
     #lichess-net-pill { border: none; cursor: pointer; font-family: inherit; }
     #lichess-net-pill.hidden { display: none; }
-    .pill-lichess-good      { background: #9FE1CB; color: #0a4a3a; }
-    .pill-lichess-good .status-pill-dot      { background: #0F6E56; }
-    .pill-lichess-slow      { background: #f5e3b8; color: #5a4a1a; }
-    .pill-lichess-slow .status-pill-dot      { background: #c99a2a; }
-    .pill-lichess-unstable  { background: #f0b088; color: #5a2a0a; }
-    .pill-lichess-unstable .status-pill-dot  { background: #c2601a; }
-    .pill-lichess-offline   { background: #f5b8c2; color: #6a0a1a; }
-    .pill-lichess-offline .status-pill-dot   { background: #c22a3a; }
+    .pill-lichess-excellente       { background: #8fe0b0; color: #0a4a2e; }
+    .pill-lichess-excellente .status-pill-dot       { background: #0a4a2e; }
+    .pill-lichess-bonne            { background: #aee19f; color: #1d4a12; }
+    .pill-lichess-bonne .status-pill-dot            { background: #1d4a12; }
+    .pill-lichess-correcte         { background: #e3dd96; color: #4a4410; }
+    .pill-lichess-correcte .status-pill-dot         { background: #4a4410; }
+    .pill-lichess-lente            { background: #f0c98a; color: #5a3a0a; }
+    .pill-lichess-lente .status-pill-dot            { background: #5a3a0a; }
+    .pill-lichess-tres_lente       { background: #efa888; color: #5a2308; }
+    .pill-lichess-tres_lente .status-pill-dot       { background: #5a2308; }
+    .pill-lichess-execrable        { background: #ef9aa8; color: #5a0a1c; }
+    .pill-lichess-execrable .status-pill-dot        { background: #5a0a1c; }
+    .pill-lichess-pas_de_connexion { background: #e2748c; color: #3a000c; }
+    .pill-lichess-pas_de_connexion .status-pill-dot { background: #3a000c; }
     .pill-lichess-checking  { background: #e3e8ee; color: #4a5a6a; }
     .pill-lichess-checking .status-pill-dot  { background: #8a97a6; }
+
+    /* Mention d'adéquation à la cadence (issue #413) — bandeau non
+       bloquant près du bouton de lancement, variante du bandeau d'info
+       existant (.lichess-info-banner) : amber (déconseillé) ou rouge (à
+       éviter), jamais affiché pour "convient". */
+    .lichess-info-banner.lichess-banner-warning { background: #f0c98a; color: #5a3a0a; border-color: #d8a85a; }
+    #lichess-cadence-fit-note.hidden { display: none; }
 
     /* Fenêtre de détails de l'indicateur (issue #412) — mêmes classes
        .pe-overlay/.open que les autres petites fenêtres (éditeur de

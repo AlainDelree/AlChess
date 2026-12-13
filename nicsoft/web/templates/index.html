@@ -668,7 +668,7 @@
            l'IA : mêmes préréglages réutilisés pour les deux (issue #327). -->
       <div class="card cfg-hh-card">
         <h2 data-i18n="config.h2.cadence">Cadence</h2>
-        <select id="cfg-lichess-cadence" class="cfg-input" data-needs-network>
+        <select id="cfg-lichess-cadence" class="cfg-input" data-needs-network onchange="_lichessUpdateCadenceMention()">
           <option value="10+0">10 + 0</option>
           <option value="15+10" selected>15 + 10</option>
           <option value="30+0">30 + 0</option>
@@ -699,6 +699,12 @@
     </div>
 
   </div>
+
+  <!-- Mention d'adéquation à la cadence choisie (issue #413) — purement
+       indicative, non bloquante : s'ajoute SANS remplacer la vérification
+       bloquante de #410 (_lichess_quick_network_check), jamais utilisée
+       pour désactiver le bouton de lancement. -->
+  <div id="lichess-cadence-fit-note" class="lichess-info-banner hidden"></div>
 
   <!-- Boutons fixes en bas -->
   <div class="cfg-hh-footer">
@@ -2506,6 +2512,16 @@
       <dt data-i18n="lichess.net.label_echecs">Échecs récents</dt><dd id="lichess-net-modal-failures"></dd>
       <dt data-i18n="lichess.net.label_navigateur">Navigateur</dt><dd id="lichess-net-modal-browser"></dd>
       <dt data-i18n="lichess.net.label_version">Version AlChess</dt><dd id="lichess-net-modal-version"></dd>
+    </dl>
+    <!-- Adéquation à la cadence (issue #413) — purement indicative, voir
+         lichess.net.cadence.indicatif ; ne bloque jamais le lancement. -->
+    <h3 class="lichess-net-cadence-title" data-i18n="lichess.net.cadence.titre">Adéquation à la cadence</h3>
+    <p class="lichess-net-cadence-note" data-i18n="lichess.net.cadence.indicatif">Indications seulement : une connexion instable peut faire perdre du temps ou la partie même en cadence lente.</p>
+    <dl class="lichess-net-modal-details" id="lichess-net-modal-cadence-fit">
+      <dt data-i18n="lichess.net.cadence.longue">Longue (classique)</dt><dd id="lichess-net-modal-cadence-longue"></dd>
+      <dt data-i18n="lichess.net.cadence.rapide">Rapide</dt><dd id="lichess-net-modal-cadence-rapide"></dd>
+      <dt data-i18n="lichess.net.cadence.blitz">Blitz</dt><dd id="lichess-net-modal-cadence-blitz"></dd>
+      <dt data-i18n="lichess.net.cadence.bullet">Bullet</dt><dd id="lichess-net-modal-cadence-bullet"></dd>
     </dl>
     <div class="lichess-net-modal-actions">
       <button class="btn" id="lichess-net-modal-copy" onclick="lichessNetIndicatorCopy()" data-i18n="common.copier">Copier</button>

@@ -156,13 +156,20 @@ def _run_check(monkeypatch, status, token="lip_test_token_12345"):
 def _assert_single_network_status(events, expected_available):
     """Issue #412 : le payload porte désormais aussi `state`/`elapsed_ms`
     (indicateur permanent, même mécanisme, jamais un second appel réseau)
-    — seule `available` reste la garantie exacte de cette issue (#368)."""
+    — seule `available` reste la garantie exacte de cette issue (#368).
+    Issue #413 : `state` suit désormais l'échelle de qualité à 7 niveaux
+    (voir test_issue413_lichess_net_quality_scale.py) ; `cadence_fit`
+    ajouté au même payload, jamais vérifié ici en détail (hors périmètre
+    de #368)."""
     assert len(events) == 1
     etype, data = events[0]
     assert etype == "lichess_network_status"
     assert data["available"] is expected_available
-    assert data["state"] in ("good", "slow", "unstable", "offline")
+    assert data["state"] in (
+        "excellente", "bonne", "correcte", "lente", "tres_lente", "execrable", "pas_de_connexion",
+    )
     assert isinstance(data["elapsed_ms"], float)
+    assert "cadence_fit" in data
 
 
 def test_check_network_status_ok_disponible(monkeypatch):

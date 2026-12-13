@@ -952,7 +952,8 @@ window.addEventListener("offline", () => {
   _lichessNetworkCheckNow();
 });
 
-// ── Indicateur permanent "baromètre" de connexion Lichess (issue #412) ──
+// ── Indicateur permanent "baromètre" de connexion Lichess (issue #412 ;
+// échelle de qualité à 7 niveaux + adéquation à la cadence : issue #413) ──
 // Réutilise EXACTEMENT les vérifications déjà existantes (#368/#375 sur
 // l'écran de configuration, #410 pendant la recherche d'adversaire) —
 // aucun appel réseau n'est déclenché par ce bloc, seulement l'affichage
@@ -961,21 +962,63 @@ window.addEventListener("offline", () => {
 // (_LICHESS_NET_LABEL_KEY ci-dessous).
 let _lichessNetIndicatorState = null;       // null tant qu'aucune mesure reçue : "checking"
 let _lichessNetModalSnapshot = null;        // dernier payload reçu, pour le bouton Copier
+let _lichessCadenceFit = null;              // dernière table famille -> verdict reçue (issue #413)
 
-const _LICHESS_NET_STATES = ["good", "slow", "unstable", "offline", "checking"];
+// Échelle de qualité (issue #413, du meilleur au pire) — remplace les
+// quatre anciens états bon/lent/instable/hors_ligne de #412. Valeurs
+// identiques à _QUALITY_LEVELS_ORDER + "pas_de_connexion" (côté Python,
+// game_manager_modes/lichess.py) : jamais une seconde classification ici,
+// seulement l'affichage de l'état déjà calculé côté serveur.
+const _LICHESS_NET_STATES = [
+  "excellente", "bonne", "correcte", "lente", "tres_lente", "execrable",
+  "pas_de_connexion", "checking",
+];
 const _LICHESS_NET_LABEL_KEY = {
-  good: "lichess.net.etat.bon",
-  slow: "lichess.net.etat.lent",
-  unstable: "lichess.net.etat.instable",
-  offline: "lichess.net.etat.hors_ligne",
+  excellente: "lichess.net.etat.excellente",
+  bonne: "lichess.net.etat.bonne",
+  correcte: "lichess.net.etat.correcte",
+  lente: "lichess.net.etat.lente",
+  tres_lente: "lichess.net.etat.tres_lente",
+  execrable: "lichess.net.etat.execrable",
+  pas_de_connexion: "lichess.net.etat.pas_de_connexion",
   checking: "common.verification",
 };
 const _LICHESS_NET_EXPLAIN_KEY = {
-  good: "lichess.net.explication.bon",
-  slow: "lichess.net.explication.lent",
-  unstable: "lichess.net.explication.instable",
-  offline: "lichess.net.explication.hors_ligne",
+  excellente: "lichess.net.explication.excellente",
+  bonne: "lichess.net.explication.bonne",
+  correcte: "lichess.net.explication.correcte",
+  lente: "lichess.net.explication.lente",
+  tres_lente: "lichess.net.explication.tres_lente",
+  execrable: "lichess.net.explication.execrable",
+  pas_de_connexion: "lichess.net.explication.pas_de_connexion",
   checking: "lichess.net.explication.verification",
+};
+
+// Adéquation à la cadence (issue #413) — mots affichés pour chaque
+// verdict de la table Python (_CADENCE_FIT_TABLE), jamais une couleur
+// seule. Ordre d'affichage des familles dans la fenêtre de détails/le
+// résumé copié.
+const _LICHESS_CADENCE_VERDICT_KEY = {
+  convient: "lichess.net.cadence.convient",
+  deconseille: "lichess.net.cadence.deconseille",
+  a_eviter: "lichess.net.cadence.a_eviter",
+};
+const _LICHESS_CADENCE_FAMILIES = ["longue", "rapide", "blitz", "bullet"];
+
+// Famille de cadence (issue #413) par préréglage de l'écran de
+// configuration (#cfg-lichess-cadence) — valeurs précalculées depuis la
+// MÊME classification que le reste du code (game.py::speed_key_for_clock
+// + CLOCK_PRESETS, game_manager_modes/lichess.py::cadence_family_for_preset),
+// jamais une seconde règle de seuils ici. Un nouveau préréglage ajouté à
+// #cfg-lichess-cadence doit aussi recevoir une entrée ici — garde :
+// test_issue413_lichess_cadence_fit.py (compare à cadence_family_for_preset
+// pour chaque clé de CLOCK_PRESETS).
+const _LICHESS_CADENCE_KEY_FAMILY = {
+  "10+0": "rapide",
+  "15+10": "rapide",
+  "30+0": "longue",
+  "60+0": "longue",
+  "90+30": "longue",
 };
 
 // Navigateur hors ligne (issue #412) : remplace l'état serveur tout de
@@ -983,8 +1026,32 @@ const _LICHESS_NET_EXPLAIN_KEY = {
 // coût, même logique que _lichessNetworkAvailable=false ci-dessus pour le
 // bandeau #368.
 function _lichessNetIndicatorEffectiveState() {
-  if (typeof navigator.onLine === "boolean" && !navigator.onLine) return "offline";
+  if (typeof navigator.onLine === "boolean" && !navigator.onLine) return "pas_de_connexion";
   return _lichessNetIndicatorState || "checking";
+}
+
+// Mention non bloquante près du bouton de lancement (issue #413) — purement
+// indicative, ne désactive jamais #btn-start-lichess (la vérification
+// bloquante reste celle de #410, inchangée).
+function _lichessCadenceFamilyForPreset(value) {
+  return _LICHESS_CADENCE_KEY_FAMILY[value] || "longue";
+}
+
+function _lichessUpdateCadenceMention() {
+  const note = document.getElementById("lichess-cadence-fit-note");
+  const select = document.getElementById("cfg-lichess-cadence");
+  if (!note || !select) return;
+  const family = _lichessCadenceFamilyForPreset(select.value);
+  const verdict = _lichessCadenceFit ? _lichessCadenceFit[family] : null;
+  note.classList.remove("lichess-banner-warning", "lichess-banner-danger");
+  if (!verdict || verdict === "convient") {
+    note.classList.add("hidden");
+    note.textContent = "";
+    return;
+  }
+  note.classList.add(verdict === "a_eviter" ? "lichess-banner-danger" : "lichess-banner-warning");
+  note.textContent = t(verdict === "a_eviter" ? "lichess.net.cadence.mention_a_eviter" : "lichess.net.cadence.mention_deconseille");
+  note.classList.remove("hidden");
 }
 
 function _lichessNetIndicatorRender() {
@@ -1053,6 +1120,13 @@ function _lichessNetRenderModal(data) {
   if (browserEl) browserEl.textContent = t(navigator.onLine ? "lichess.net.navigateur_en_ligne" : "lichess.net.navigateur_hors_ligne");
   const versionEl = document.getElementById("lichess-net-modal-version");
   if (versionEl) versionEl.textContent = data.app_version || "—";
+  const fit = data.cadence_fit || {};
+  _LICHESS_CADENCE_FAMILIES.forEach((fam) => {
+    const el = document.getElementById("lichess-net-modal-cadence-" + fam);
+    if (!el) return;
+    const key = _LICHESS_CADENCE_VERDICT_KEY[fit[fam]];
+    el.textContent = key ? t(key) : "—";
+  });
   const fallback = document.getElementById("lichess-net-modal-fallback");
   if (fallback) { fallback.style.display = "none"; fallback.value = ""; }
 }
@@ -1074,8 +1148,17 @@ function _lichessNetSummaryText(data) {
     t("lichess.net.resume_navigateur", { valeur: t(navigator.onLine ? "lichess.net.navigateur_en_ligne" : "lichess.net.navigateur_hors_ligne") }),
     t("lichess.net.resume_version", { valeur: data.app_version || "—" }),
     "",
-    t("lichess.net.resume_liste_titre"),
+    t("lichess.net.resume_cadence_titre"),
   ];
+  const fit = data.cadence_fit || {};
+  _LICHESS_CADENCE_FAMILIES.forEach((fam) => {
+    const key = _LICHESS_CADENCE_VERDICT_KEY[fit[fam]];
+    lines.push(t("lichess.net.resume_cadence_ligne", {
+      famille: t("lichess.net.cadence." + fam),
+      verdict: key ? t(key) : "—",
+    }));
+  });
+  lines.push("", t("lichess.net.resume_liste_titre"));
   (data.history || []).forEach(m => {
     lines.push(t("lichess.net.resume_ligne", {
       heure: _lichessNetFmtTime(m.ts),
@@ -2231,6 +2314,7 @@ socket.on("app_state", (data) => {
     // reste ouvert ; état déjà connu appliqué immédiatement en attendant la
     // réponse de la vérification.
     _applyLichessNetworkState();
+    _lichessUpdateCadenceMention();
     if (!_onLichessConfigScreen) {
       _onLichessConfigScreen = true;
       _lichessNetworkCheckNow();
@@ -2886,6 +2970,13 @@ socket.on("lichess_network_status", (data) => {
     _lichessNetIndicatorState = data.state;
   }
   _lichessNetIndicatorRender();
+  // Issue #413 : même évènement porte aussi la table d'adéquation par
+  // cadence (famille -> verdict) pour le niveau courant — jamais un appel
+  // dédié, et jamais utilisée pour bloquer le lancement (voir #410).
+  if (data && data.cadence_fit) {
+    _lichessCadenceFit = data.cadence_fit;
+  }
+  _lichessUpdateCadenceMention();
 });
 
 socket.on("lichess_network_indicator_snapshot", (data) => {
@@ -3933,6 +4024,11 @@ function _refreshDynamicLabels() {
   document.querySelectorAll(".menu-card-chk").forEach(chk => {
     if (chk.disabled) chk.title = t("menu.mode_virtuel_verrouille");
   });
+
+  // Mention d'adéquation à la cadence (issue #413) — même motif que les
+  // libellés ci-dessus : retraduite à chaque changement de langue, jamais
+  // un data-i18n statique (texte dépendant du verdict courant).
+  _lichessUpdateCadenceMention();
 }
 
 // Garantit que _refreshDynamicLabels et le sélecteur s'exécutent après le chargement initial

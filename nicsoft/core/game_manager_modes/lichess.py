@@ -147,7 +147,8 @@ def check_lichess_resumable() -> None:
 
 _lichess_network_check_lock = threading.Lock()
 
-# ── Indicateur permanent de connexion (issue #412) ──────────────────────
+# ── Indicateur permanent de connexion (issue #412 ; échelle de qualité et
+# adéquation à la cadence : issue #413) ─────────────────────────────────
 # Réutilise exactement le mécanisme de vérification existant (#368/#375
 # pour check_lichess_network_status, #410 pour _lichess_quick_network_check
 # / _seek_network_watchdog ci-dessous) — jamais un second mécanisme ni un
@@ -156,44 +157,162 @@ _lichess_network_check_lock = threading.Lock()
 # (jamais écrite sur disque, jamais de jeton/pseudo/IP dedans). Purement
 # informatif : ne pilote aucune décision de jeu.
 _INDICATOR_HISTORY_MAXLEN = 30
-# Fenêtre utilisée pour juger "instable" et pour le compteur d'échecs du
+# Fenêtre utilisée pour juger la stabilité et pour le compteur d'échecs du
 # panneau de détails — distincte de la taille totale conservée ci-dessus
 # (qui ne sert qu'à l'affichage/au résumé copié).
 _INDICATOR_RECENT_WINDOW = 10
 # Au moins ce nombre d'échecs/délais dépassés parmi les
-# _INDICATOR_RECENT_WINDOW dernières vérifications -> "instable".
+# _INDICATOR_RECENT_WINDOW dernières vérifications -> connexion jugée
+# instable (jamais "excellente"/"bonne"/"correcte" malgré une dernière
+# mesure rapide, voir compute_network_indicator_state).
 _INDICATOR_UNSTABLE_MIN_FAILURES = 2
-# Échecs CONSÉCUTIFS (les plus récents) -> "hors ligne" ; distinct de
-# l'instabilité ci-dessus (échecs épars) qui reste "instable".
+# Écart maximum/médiane (mesures réussies de la fenêtre récente) : au-delà
+# de ce ratio, des délais occasionnels très supérieurs à la normale
+# suffisent à juger la connexion instable même sans échec franc.
+_INDICATOR_UNSTABLE_SPREAD_RATIO = 3.0
+# Échecs CONSÉCUTIFS (les plus récents) -> "pas_de_connexion" ; distinct de
+# l'instabilité ci-dessus (échecs épars) qui reste sur l'échelle de qualité.
+# Reprend telle quelle la règle "hors ligne" de #412 (seuil inchangé).
 _INDICATOR_OFFLINE_CONSECUTIVE_FAILURES = 3
+
+# Issue #413 : échelle de qualité à 6 niveaux (du meilleur au pire), fondée
+# sur des seuils de temps de réponse NOMMÉS — mesurés sur une requête HTTPS
+# complète vers Lichess (test_token), donc plus longue qu'un simple ping.
+# Faute de pouvoir faire un vrai appel réseau à Lichess pendant le
+# développement (règle du projet), ces seuils sont calibrés à partir : du
+# seuil déjà validé par #410 (_SEEK_SLOW_CONNECTION_THRESHOLD_MS, 1000 ms —
+# borne "Correcte"/"Lente", réutilisée ci-dessous SANS jamais être
+# dupliquée, pour rester cohérente avec #410), de la mesure réelle d'Alain
+# le 13/12/2026 (20145 ms, qui doit tomber dans "Très lente"/"Exécrable",
+# jamais "Lente"), et des valeurs utilisées par les tests de ce fichier
+# pour représenter une connexion saine (voir test_issue413_lichess_net_quality_scale.py,
+# de l'ordre de 60-250 ms). Détail/valeurs : docs/contexte/lichess.md.
+_INDICATOR_THRESHOLD_EXCELLENTE_MS = 150.0
+_INDICATOR_THRESHOLD_BONNE_MS = 400.0
+# Borne "Correcte" = _SEEK_SLOW_CONNECTION_THRESHOLD_MS (#410, ci-dessous).
+_INDICATOR_THRESHOLD_LENTE_MS = 3000.0
+_INDICATOR_THRESHOLD_TRES_LENTE_MS = 8000.0
+# Au-delà de _INDICATOR_THRESHOLD_TRES_LENTE_MS -> "execrable".
+
+_QUALITY_LEVELS_ORDER = ("excellente", "bonne", "correcte", "lente", "tres_lente", "execrable")
 
 _indicator_lock = threading.Lock()
 _indicator_history: "collections.deque[dict]" = collections.deque(maxlen=_INDICATOR_HISTORY_MAXLEN)
 _indicator_last_logged_state = None  # pour ne journaliser qu'un vrai changement d'état
 
 
+def _speed_level_for_elapsed_ms(elapsed_ms) -> str:
+    """Niveau de vitesse pur déduit du dernier temps de réponse, avant toute
+    correction de stabilité (voir compute_network_indicator_state ci-dessous).
+    `elapsed_ms=None` (dernière vérification en échec, pas encore
+    "pas_de_connexion") vaut "tres_lente" : une absence de réponse n'est
+    jamais meilleure qu'une réponse lente, mais reste distincte du pire
+    niveau (réservé à une lenteur RÉELLEMENT mesurée ou des échecs
+    répétés)."""
+    if elapsed_ms is None:
+        return "tres_lente"
+    if elapsed_ms <= _INDICATOR_THRESHOLD_EXCELLENTE_MS:
+        return "excellente"
+    if elapsed_ms <= _INDICATOR_THRESHOLD_BONNE_MS:
+        return "bonne"
+    if elapsed_ms <= _SEEK_SLOW_CONNECTION_THRESHOLD_MS:
+        return "correcte"
+    if elapsed_ms <= _INDICATOR_THRESHOLD_LENTE_MS:
+        return "lente"
+    if elapsed_ms <= _INDICATOR_THRESHOLD_TRES_LENTE_MS:
+        return "tres_lente"
+    return "execrable"
+
+
+def _is_unstable(recent: list) -> bool:
+    """Instabilité (issue #413) : proportion notable d'échecs sur la
+    fenêtre récente OU écart médiane/maximum trop large parmi les mesures
+    réussies de cette même fenêtre (délais occasionnels aberrants, même
+    sans échec franc ni dernière mesure lente)."""
+    failures_recent = sum(1 for m in recent if not m["ok"])
+    if failures_recent >= _INDICATOR_UNSTABLE_MIN_FAILURES:
+        return True
+    elapsed_values = [m["elapsed_ms"] for m in recent if m["ok"] and m.get("elapsed_ms") is not None]
+    if len(elapsed_values) < 2:
+        return False
+    median = statistics.median(elapsed_values)
+    return median > 0 and (max(elapsed_values) / median) >= _INDICATOR_UNSTABLE_SPREAD_RATIO
+
+
 def compute_network_indicator_state(history: list) -> str:
     """Pure, sans effet de bord, testable sans réseau (série de mesures
     simulées) — `history` : liste de {"ok": bool, "elapsed_ms": float|None}
-    de la plus ancienne à la plus récente. États possibles : "checking"
-    (aucune mesure encore), "offline" (échecs consécutifs récents),
-    "unstable" (proportion notable d'échecs/délais dépassés sur la fenêtre
-    récente, OU la toute dernière vérification a échoué), "slow" (dernière
-    vérification réussie mais au-dessus du seuil "connexion lente" déjà
-    utilisé par #410), "good" sinon."""
+    de la plus ancienne à la plus récente.
+
+    États possibles (issue #413, du meilleur au pire) : "checking" (aucune
+    mesure encore), "excellente", "bonne", "correcte", "lente", "tres_lente",
+    "execrable", "pas_de_connexion" (échecs consécutifs récents, règle
+    inchangée depuis #412). Le niveau de vitesse (_speed_level_for_elapsed_ms,
+    seuils nommés ci-dessus) est ensuite plafonné à "lente" au pire si la
+    connexion est jugée instable (_is_unstable) — une connexion rapide mais
+    instable n'est donc jamais classée "excellente"/"bonne"/"correcte"."""
     if not history:
         return "checking"
     tail = history[-_INDICATOR_OFFLINE_CONSECUTIVE_FAILURES:]
     if len(tail) == _INDICATOR_OFFLINE_CONSECUTIVE_FAILURES and all(not m["ok"] for m in tail):
-        return "offline"
-    recent = history[-_INDICATOR_RECENT_WINDOW:]
-    failures_recent = sum(1 for m in recent if not m["ok"])
+        return "pas_de_connexion"
     last = history[-1]
-    if not last["ok"] or failures_recent >= _INDICATOR_UNSTABLE_MIN_FAILURES:
-        return "unstable"
-    if last.get("elapsed_ms") is not None and last["elapsed_ms"] > _SEEK_SLOW_CONNECTION_THRESHOLD_MS:
-        return "slow"
-    return "good"
+    level = _speed_level_for_elapsed_ms(last.get("elapsed_ms") if last["ok"] else None)
+    recent = history[-_INDICATOR_RECENT_WINDOW:]
+    if _is_unstable(recent):
+        floor_idx = _QUALITY_LEVELS_ORDER.index("lente")
+        level_idx = max(_QUALITY_LEVELS_ORDER.index(level), floor_idx)
+        level = _QUALITY_LEVELS_ORDER[level_idx]
+    return level
+
+
+# ── Adéquation à la cadence (issue #413) ────────────────────────────────
+# Table UNIQUE, facile à ajuster : niveau de qualité x famille de cadence
+# -> verdict ("convient" / "deconseille" / "a_eviter"). Purement INDICATIVE
+# (voir lichess.net.cadence.indicatif, app.js) : ne bloque jamais le
+# lancement d'une partie, ne change rien à l'équité du jeu en ligne.
+# "pas_de_connexion"/"checking" : "a_eviter" partout par précaution (pas de
+# mesure exploitable). Détail/justification : docs/contexte/lichess.md.
+CADENCE_FAMILIES = ("longue", "rapide", "blitz", "bullet")
+_CADENCE_FIT_TABLE = {
+    "excellente":       {"longue": "convient",    "rapide": "convient",    "blitz": "convient",    "bullet": "convient"},
+    "bonne":            {"longue": "convient",    "rapide": "convient",    "blitz": "convient",    "bullet": "deconseille"},
+    "correcte":         {"longue": "convient",    "rapide": "convient",    "blitz": "deconseille", "bullet": "a_eviter"},
+    "lente":            {"longue": "convient",    "rapide": "deconseille", "blitz": "a_eviter",    "bullet": "a_eviter"},
+    "tres_lente":       {"longue": "deconseille", "rapide": "a_eviter",    "blitz": "a_eviter",    "bullet": "a_eviter"},
+    "execrable":        {"longue": "a_eviter",    "rapide": "a_eviter",    "blitz": "a_eviter",    "bullet": "a_eviter"},
+    "pas_de_connexion": {"longue": "a_eviter",    "rapide": "a_eviter",    "blitz": "a_eviter",    "bullet": "a_eviter"},
+    "checking":         {"longue": "a_eviter",    "rapide": "a_eviter",    "blitz": "a_eviter",    "bullet": "a_eviter"},
+}
+# chess.Speed (lichess) -> famille affichée ; ultraBullet regroupée avec
+# bullet (même exigence réseau, jamais distinguée côté interface).
+_CADENCE_FAMILY_BY_SPEED = {
+    "ultraBullet": "bullet",
+    "bullet": "bullet",
+    "blitz": "blitz",
+    "rapid": "rapide",
+    "classical": "longue",
+}
+
+
+def cadence_fit_for_state(state: str) -> dict:
+    """Copie du verdict par famille de cadence pour `state` (voir
+    _CADENCE_FIT_TABLE) — jamais la référence interne (appelant libre de
+    modifier sa copie sans affecter la table partagée)."""
+    return dict(_CADENCE_FIT_TABLE.get(state, _CADENCE_FIT_TABLE["checking"]))
+
+
+def cadence_family_for_preset(cadence_key: str) -> str:
+    """Famille de cadence affichée (issue #413) pour un préréglage de
+    l'écran de configuration (CLOCK_PRESETS) — dérivée de la même
+    classification Lichess que le reste du code (speed_key_for_clock,
+    game.py), jamais une seconde règle. Préréglage inconnu -> replié sur
+    DEFAULT_CLOCK_PRESET (même filet de sécurité que les appelants
+    existants de CLOCK_PRESETS)."""
+    from nicsoft.modes.lichess.game import speed_key_for_clock
+    clock_limit_s, clock_increment_s = CLOCK_PRESETS.get(cadence_key, CLOCK_PRESETS[DEFAULT_CLOCK_PRESET])
+    speed = speed_key_for_clock(clock_limit_s, clock_increment_s)
+    return _CADENCE_FAMILY_BY_SPEED.get(speed, "longue")
 
 
 def _indicator_record(ok: bool, elapsed_ms) -> str:
@@ -225,7 +344,8 @@ def _indicator_peek_state() -> str:
 
 def get_lichess_network_indicator_snapshot() -> dict:
     """Détails pour la fenêtre ouverte par un clic sur l'indicateur (issue
-    #412) — purement en mémoire, aucun appel réseau ici (on réutilise les
+    #412 ; échelle de qualité et table d'adéquation par cadence : issue
+    #413) — purement en mémoire, aucun appel réseau ici (on réutilise les
     mesures déjà faites par les vérifications existantes). Aucune donnée
     personnelle (pas de jeton, pseudo Lichess ni adresse IP)."""
     with _indicator_lock:
@@ -245,15 +365,15 @@ def get_lichess_network_indicator_snapshot() -> dict:
         "recent_window": _INDICATOR_RECENT_WINDOW,
         "history": history_snapshot,
         "app_version": _alchess_version(),
+        "cadence_fit": cadence_fit_for_state(state),
     }
 
 
 def _alchess_version() -> str:
-    try:
-        from importlib.metadata import version
-        return version("alchess")
-    except Exception:
-        return "0.0.0"
+    """Issue #413 : source unique, jamais "0.0.0" (voir
+    nicsoft/utils/app_version.py pour la cause du défaut d'origine)."""
+    from nicsoft.utils.app_version import get_app_version
+    return get_app_version()
 
 
 def check_lichess_network_status() -> None:
@@ -292,7 +412,10 @@ def check_lichess_network_status() -> None:
         elapsed_ms = (time.monotonic() - start) * 1000.0
         ok = result.get("status") != "network_error"
         state = _indicator_record(ok, elapsed_ms)
-        send_event("lichess_network_status", {"available": ok, "state": state, "elapsed_ms": elapsed_ms})
+        send_event("lichess_network_status", {
+            "available": ok, "state": state, "elapsed_ms": elapsed_ms,
+            "cadence_fit": cadence_fit_for_state(state),
+        })
     finally:
         _lichess_network_check_lock.release()
 
@@ -1159,8 +1282,9 @@ def _seek_network_watchdog(token: str, stop_event: threading.Event, state: dict)
     flux (voir _run_lichess_human).
 
     Issue #412 : chaque sondage alimente aussi l'indicateur permanent et
-    émet `lichess_network_status` (état fin — good/slow/unstable/offline)
-    à CHAQUE sondage, contrairement à `lichess_seek_network` ci-dessous
+    émet `lichess_network_status` (échelle de qualité #413 — voir
+    compute_network_indicator_state) à CHAQUE sondage, contrairement à
+    `lichess_seek_network` ci-dessous
     qui reste gatée au changement réel — deux évènements distincts, sans
     toucher au comportement #410 existant (aucun appel réseau ajouté,
     c'est la même mesure que celle de _lichess_quick_network_check)."""
@@ -1176,8 +1300,10 @@ def _seek_network_watchdog(token: str, stop_event: threading.Event, state: dict)
                 exc_info=True,
             )
             continue
+        _seek_state = _indicator_peek_state()
         send_event("lichess_network_status", {
-            "available": reachable, "state": _indicator_peek_state(), "elapsed_ms": elapsed_ms,
+            "available": reachable, "state": _seek_state, "elapsed_ms": elapsed_ms,
+            "cadence_fit": cadence_fit_for_state(_seek_state),
         })
         lost = not reachable
         if lost != state["lost"]:
