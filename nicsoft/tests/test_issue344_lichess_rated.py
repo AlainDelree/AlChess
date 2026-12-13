@@ -122,6 +122,11 @@ def test_launch_lichess_lit_le_champ_rated_de_la_config(monkeypatch):
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": "lip_x"})
     monkeypatch.setattr(lichess_launcher.web_server, "_app_state", "config_lichess", raising=False)
     monkeypatch.setattr(lichess_launcher, "set_app_state", lambda *a, **kw: None)
+    # Issue #410, point 2 : vérification rapide de la connexion juste avant
+    # le lancement — jamais un vrai appel réseau en test (voir
+    # conftest.py::_guard_no_real_lichess_network).
+    import nicsoft.modes.lichess.client as lichess_client
+    monkeypatch.setattr(lichess_client, "test_token", lambda token, timeout_s=None: {"status": "ok"})
 
     lichess_launcher.launch_lichess({
         "opponent_type": "human", "cadence": "15+10", "color": "white",

@@ -708,6 +708,13 @@
 <div id="screen-lichess-seeking" class="screen-connecting">
   <div class="card" style="text-align:center; max-width:26.25rem; margin:0 auto;">
     <h2 class="card-title-lg" data-i18n="lichess.recherche.titre">🔎 Recherche d'un adversaire…</h2>
+    <!-- Connexion perdue pendant la recherche (issue #410, point 3) : même
+         style que les autres bandeaux d'avertissement, caché par défaut,
+         piloté par socket.on("lichess_seek_network", ...) (app.js) —
+         jamais par _boardError ni _applyLichessNetworkState(). -->
+    <div id="lichess-seeking-network-banner" class="board-warning-banner hidden" data-i18n="lichess.recherche.connexion_perdue">
+      Connexion perdue — la recherche n'avance peut-être plus.
+    </div>
     <p id="lichess-seeking-elapsed" style="color:#1a2a3a; font-size:1.3rem; font-weight:700; margin:0.625rem 0;">Temps écoulé : 0:00</p>
     <p class="outil-desc" data-i18n="lichess.recherche.explication">La recherche reste active tant que cet écran est ouvert.</p>
     <button class="btn btn-warning" data-action="back_menu" data-i18n="lichess.recherche.annuler" style="margin-top:0.75rem; width:auto;">✖ Annuler la recherche</button>

@@ -984,6 +984,76 @@ _HUMAN_SEEK_ALLOWED_SPEEDS = frozenset({"rapid", "classical"})
 # sans que l'utilisateur le sache.
 _SEEK_CLOSED_GRACE_S = 5.0
 
+# Issue #410 : vérification rapide de la connexion à Lichess réutilisée
+# deux fois pour la recherche humaine — juste avant de lancer (point 2) et
+# périodiquement pendant la recherche (point 3, voir _seek_network_watchdog
+# plus bas) — toujours via test_token() (mécanisme #368/#375 ci-dessus,
+# jamais un second) avec le délai court client.py::QUICK_CHECK_TIMEOUT_S.
+# Seuil "connexion lente" (point 2) : avertissement non bloquant seulement
+# — ordre d'une seconde, jamais un vrai test de débit.
+_SEEK_SLOW_CONNECTION_THRESHOLD_MS = 1000.0
+# Sondage pendant la recherche (point 3) : le flux lui-même ne peut
+# signaler une coupure qu'après jusqu'à STREAM_READ_TIMEOUT_S=90s
+# (transport.py, volontairement inchangé — voir docs/contexte/lichess.md,
+# aucune preuve de maintien de connexion régulier sur ce flux) ; ce sondage
+# indépendant, bien plus court, permet d'avertir l'écran bien avant.
+_SEEK_NETWORK_POLL_INTERVAL_S = 5.0
+
+
+def _lichess_quick_network_check(token: str) -> tuple:
+    """Vérification rapide de la connexion à Lichess (issue #410) —
+    réutilise test_token() (mécanisme #368/#375) avec le délai court
+    client.py::QUICK_CHECK_TIMEOUT_S, jamais un second mécanisme. Retourne
+    (joignable, délai_ms) ; "joignable" suit exactement la même sémantique
+    que check_lichess_network_status() ci-dessus : seul le statut
+    "network_error" vaut False — un jeton refusé ou une erreur applicative
+    Lichess prouvent au contraire que le réseau fonctionne."""
+    from nicsoft.modes.lichess.client import test_token, QUICK_CHECK_TIMEOUT_S
+    start = time.monotonic()
+    result = test_token(token, timeout_s=QUICK_CHECK_TIMEOUT_S)
+    elapsed_ms = (time.monotonic() - start) * 1000.0
+    return result.get("status") != "network_error", elapsed_ms
+
+
+def _seek_network_watchdog(token: str, stop_event: threading.Event, state: dict) -> None:
+    """Fil dédié (issue #410, point 3), démarré pendant toute la recherche
+    humaine (y compris pendant seek_session.start(), dont les deux appels
+    réseau séquentiels peuvent eux-mêmes bloquer longuement sur une
+    connexion coupée — c'est précisément ce qui laissait l'écran figé sur
+    « Temps écoulé : 0:00 » sans aucun message avant cette issue, voir le
+    rapport de clôture). Sonde la connexion toutes les
+    _SEEK_NETWORK_POLL_INTERVAL_S ; met à jour `state["lost"]` et envoie un
+    évènement à l'écran SEULEMENT au changement réel (jamais à chaque
+    sondage, même convention que check_lichess_network_status côté
+    appelant/app.js) — jamais de requêtes en rafale. Ne touche jamais à la
+    session de recherche elle-même (aucune fermeture/annulation ici) :
+    seulement un signal d'écran, pour ne jamais risquer de créer une
+    partie en double avec le traitement normal d'une vraie coupure de
+    flux (voir _run_lichess_human)."""
+    while not stop_event.wait(timeout=_SEEK_NETWORK_POLL_INTERVAL_S):
+        try:
+            reachable, _elapsed_ms = _lichess_quick_network_check(token)
+        except Exception:
+            # Jamais interrompre ce fil pour une exception imprévue (ce
+            # n'est qu'un signal d'écran, pas une partie de la recherche
+            # elle-même) — nouvel essai au prochain sondage.
+            logger_lichess.warning(
+                "Lichess : sondage réseau périodique (recherche) échoué de façon inattendue.",
+                exc_info=True,
+            )
+            continue
+        lost = not reachable
+        if lost != state["lost"]:
+            state["lost"] = lost
+            if lost:
+                logger_lichess.info(
+                    "Lichess : connexion perdue pendant la recherche d'adversaire "
+                    "(détectée par sondage périodique)."
+                )
+            else:
+                logger_lichess.info("Lichess : connexion rétablie pendant la recherche d'adversaire.")
+            send_event("lichess_seek_network", {"available": not lost})
+
 # Issue #383, point 3 (étude #382) : course structurelle entre deux fils de
 # SeekSession — `_mark_found()` (fil de lecture du flux d'évènements) ne
 # dépend jamais de `_cancelled`, par construction (seek.py) : si ce fil a
@@ -1296,6 +1366,32 @@ def _launch_lichess_human(config: dict, token: str) -> None:
         f"couleur={chosen_color} joueur={player_name} classée={rated}"
     )
 
+    # Issue #410, point 2 : vérification rapide de la connexion JUSTE avant
+    # de lancer — la vérification déjà faite par l'écran de configuration
+    # (#368/#375) peut être périmée au moment précis du clic. Aucune
+    # recherche ni partie n'est créée si elle échoue (retour direct).
+    reachable, elapsed_ms = _lichess_quick_network_check(token)
+    logger_lichess.info(
+        "Lichess : vérification réseau avant lancement de recherche — %.0fms (joignable=%s).",
+        elapsed_ms, reachable,
+    )
+    if not reachable:
+        logger_lichess.warning(
+            "Lichess : lancement de recherche refusé — réseau indisponible juste avant le lancement."
+        )
+        web_server._app_state = "config_lichess"
+        set_app_state("config_lichess", _menu_toast_data(
+            "toast.lichess_seek_prelaunch_network_error", persistent=True,
+        ))
+        return
+    if elapsed_ms > _SEEK_SLOW_CONNECTION_THRESHOLD_MS:
+        # Avertissement non bloquant (point 2) — la recherche est quand
+        # même lancée ci-dessous, jamais un test de débit.
+        logger_lichess.info(
+            "Lichess : connexion lente détectée avant la recherche (%.0fms).", elapsed_ms,
+        )
+        send_event("lichess_toast", {"message_key": "toast.lichess_connexion_lente", "type": "warning"})
+
     web_server._app_state = "connecting"
     set_app_state("connecting")
     _error = {"occurred": False, "toast_key": None, "return_to": "config_lichess"}
@@ -1342,6 +1438,7 @@ def _run_lichess_human(token, clock_limit_s, clock_increment_s, chosen_color, ca
     nl_inst = None
     seek_session = None
     game_log = None
+    network_watchdog_stop = None
     try:
         nl_inst = _open_board_with_retry("NicLink_lichess")
         _wait_initial_position_lichess(nl_inst, display_color)
@@ -1411,6 +1508,20 @@ def _run_lichess_human(token, clock_limit_s, clock_increment_s, chosen_color, ca
         set_app_state("lichess_seeking", {
             "cadence": cadence_key, "color": requested_color or "random", "rated": rated,
         })
+        # Issue #410, point 3 : sondage réseau démarré ICI, AVANT
+        # seek_session.start() ci-dessous — ses deux appels réseau
+        # séquentiels (ouverture des flux) peuvent eux-mêmes bloquer
+        # longuement sur une connexion déjà coupée, exactement la fenêtre
+        # qui laissait l'écran figé sur "Temps écoulé : 0:00" sans aucun
+        # message avant cette issue (voir _seek_network_watchdog et le
+        # rapport de clôture). Arrêté dans le `finally` ci-dessous, quelle
+        # que soit l'issue de la recherche.
+        network_watchdog_stop = threading.Event()
+        network_state = {"lost": False}
+        network_watchdog = threading.Thread(
+            target=_seek_network_watchdog, args=(token, network_watchdog_stop, network_state), daemon=True,
+        )
+        network_watchdog.start()
         seek_session.start(clock_limit_s / 60.0, clock_increment_s, requested_color, rated)
 
         last_tick_sent = 0.0
@@ -1442,6 +1553,13 @@ def _run_lichess_human(token, clock_limit_s, clock_increment_s, chosen_color, ca
                 )
                 if _error is not None:
                     toast_key, toast_vars = _classify_seek_error_event(ev)
+                    if toast_key == "toast.lichess_network_error" and network_state["lost"]:
+                        # Issue #410, point 3 : le sondage périodique avait
+                        # déjà détecté la coupure (bandeau affiché pendant
+                        # la recherche) — message dédié qui invite
+                        # clairement à relancer, plutôt que le message
+                        # réseau générique.
+                        toast_key = "toast.lichess_seek_coupure"
                     _error["occurred"] = True
                     _error["toast_key"] = toast_key
                     _error["toast_vars"] = toast_vars
@@ -1605,6 +1723,11 @@ def _run_lichess_human(token, clock_limit_s, clock_increment_s, chosen_color, ca
             _error["toast_key"] = "toast.lichess_error"
         send_event("popup", {"message": f"Erreur : {e}"})
     finally:
+        if network_watchdog_stop is not None:
+            # Issue #410, point 3 — jamais joint (fil daemon, même
+            # philosophie que _orphan_sweep_worker : ne bloque jamais la
+            # fin de la recherche, même sondage en cours).
+            network_watchdog_stop.set()
         if seek_session is not None:
             # close(), pas cancel() : la cause réelle (trouvé, erreur,
             # annulation utilisateur déjà traitée par son propre cancel()

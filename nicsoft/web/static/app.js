@@ -1753,6 +1753,11 @@ socket.on("app_state", (data) => {
   if (data.state === "lichess_seeking") {
     const elapsedEl = document.getElementById("lichess-seeking-elapsed");
     if (elapsedEl) elapsedEl.textContent = t("lichess.recherche.temps_ecoule", { time: "0:00" });
+    // Issue #410, point 3 : jamais le bandeau d'une recherche précédente
+    // affiché au début d'une nouvelle — remis à caché à CHAQUE vraie
+    // transition vers cet état (même convention que les autres écrans).
+    const networkBanner = document.getElementById("lichess-seeking-network-banner");
+    if (networkBanner) networkBanner.classList.add("hidden");
   }
   document.getElementById("screen-retranscription").style.display          = data.state === "retranscription"      ? "flex" : "none";
   document.getElementById("screen-retrans-game").style.display             = data.state === "retrans_playing"      ? "grid" : "none";
@@ -3077,6 +3082,20 @@ socket.on("lichess_seek_tick", (data) => {
   const elapsedEl = document.getElementById("lichess-seeking-elapsed");
   if (!elapsedEl) return;
   elapsedEl.textContent = t("lichess.recherche.temps_ecoule", { time: _lichessFormatClock((data.elapsed_s || 0) * 1000) });
+});
+
+// Issue #410, point 3 : la recherche elle-même ne peut détecter une
+// coupure qu'après jusqu'à 90s de silence (transport.py::STREAM_READ_TIMEOUT_S,
+// volontairement inchangé — voir docs/contexte/lichess.md) — ce sondage
+// périodique côté serveur (_seek_network_watchdog, game_manager_modes/
+// lichess.py) est bien plus rapide. Le chrono ci-dessus (lichess_seek_tick)
+// continue d'avancer normalement pendant que ce bandeau est affiché : il
+// s'agit d'une simple minuterie locale au fil de recherche, pas d'une
+// preuve que Lichess a répondu — le bandeau rappelle justement de ne pas
+// s'y fier pour "la recherche avance réellement".
+socket.on("lichess_seek_network", (data) => {
+  const banner = document.getElementById("lichess-seeking-network-banner");
+  if (banner) banner.classList.toggle("hidden", !!(data && data.available));
 });
 
 socket.on("lichess_init", (data) => {

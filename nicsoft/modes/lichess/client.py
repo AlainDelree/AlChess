@@ -47,6 +47,13 @@ _TIMEOUT_S = 10
 # menu Lichess (une seule fois, jamais en boucle) et ne doit jamais retarder
 # longtemps l'affichage de l'écran si Lichess répond lentement.
 _PLAYING_TIMEOUT_S = 6
+# Délai court dédié à la vérification rapide juste avant/pendant une
+# recherche d'adversaire humain (issue #410) — réutilise test_token()
+# (mécanisme #368/#375, jamais un second) avec un délai plus court que
+# _TIMEOUT_S ci-dessus : cette vérification doit rester rapide (clic sur
+# « Lancer », ou sondage périodique pendant la recherche), jamais aussi
+# tolérante qu'un test de jeton classique.
+QUICK_CHECK_TIMEOUT_S = 3
 _MAX_RESPONSE_BYTES = 65536
 
 # Issue #325, point 1 : seul le type de cadence ("speed", distinct de la
@@ -120,8 +127,13 @@ def _user_agent() -> str:
         return "AlChess/0.0.0"
 
 
-def test_token(token: str) -> dict:
-    """Interroge /api/token/test avec `token`. Retourne un dict :
+def test_token(token: str, timeout_s: int = _TIMEOUT_S) -> dict:
+    """Interroge /api/token/test avec `token`. `timeout_s` (issue #410) permet
+    aux appelants qui ont besoin d'une réponse rapide (vérification juste
+    avant/pendant une recherche d'adversaire humain) de passer
+    `QUICK_CHECK_TIMEOUT_S` ci-dessus plutôt que le délai par défaut — même
+    route, même classification de statut, jamais un second mécanisme.
+    Retourne un dict :
       {"status": "ok", "account": str, "scopes": [str, ...], "has_board_play": bool,
        "has_puzzle_read": bool, "has_puzzle_write": bool}
       {"status": "invalid"}        — jeton refusé (Lichess a répondu, entrée absente/nulle)
@@ -157,7 +169,7 @@ def test_token(token: str) -> dict:
     )
     try:
         # Adresse constante en https, vérifiée par ensure_https ci-dessus
-        with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as resp:  # noqa: S310  # nosec B310
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310  # nosec B310
             raw = resp.read(_MAX_RESPONSE_BYTES)
     except urllib.error.HTTPError as exc:
         if exc.code == 429:

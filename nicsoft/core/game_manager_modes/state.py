@@ -112,6 +112,14 @@ _TOAST_MESSAGES = {
         "Lichess : l'arrêt de la session a pris trop de temps — retour au menu forcé. "
         "Si le problème persiste, redémarrez l'application."
     ),
+    "toast.lichess_seek_prelaunch_network_error": (
+        "Impossible de lancer la recherche : aucune connexion à Lichess. Vérifiez votre "
+        "réseau, puis réessayez."
+    ),
+    "toast.lichess_seek_coupure": (
+        "Connexion perdue pendant la recherche d'adversaire — relancez-la une fois le "
+        "réseau rétabli."
+    ),
 }
 
 
