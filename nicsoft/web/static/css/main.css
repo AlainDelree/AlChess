@@ -152,6 +152,35 @@
     .pill-disconnected.pill-reconnecting { background: #f5e3b8; color: #5a4a1a; }
     .pill-disconnected.pill-reconnecting .status-pill-dot { background: #c99a2a; }
 
+    /* Indicateur permanent de connexion Lichess (issue #412) — même motif
+       que le pill échiquier ci-dessus (couleur + mot, jamais la couleur
+       seule) ; cinq états, chacun ≥4,5:1 (calculé, voir
+       test_issue412_lichess_net_indicator_e2e.py), jamais seulement la
+       teinte pour distinguer un état d'un autre. Bouton natif (voir
+       index.html) : le focus visible par défaut du navigateur suffit déjà
+       au clavier, aucune règle de focus personnalisée nécessaire ici. */
+    #lichess-net-pill { border: none; cursor: pointer; font-family: inherit; }
+    #lichess-net-pill.hidden { display: none; }
+    .pill-lichess-good      { background: #9FE1CB; color: #0a4a3a; }
+    .pill-lichess-good .status-pill-dot      { background: #0F6E56; }
+    .pill-lichess-slow      { background: #f5e3b8; color: #5a4a1a; }
+    .pill-lichess-slow .status-pill-dot      { background: #c99a2a; }
+    .pill-lichess-unstable  { background: #f0b088; color: #5a2a0a; }
+    .pill-lichess-unstable .status-pill-dot  { background: #c2601a; }
+    .pill-lichess-offline   { background: #f5b8c2; color: #6a0a1a; }
+    .pill-lichess-offline .status-pill-dot   { background: #c22a3a; }
+    .pill-lichess-checking  { background: #e3e8ee; color: #4a5a6a; }
+    .pill-lichess-checking .status-pill-dot  { background: #8a97a6; }
+
+    /* Fenêtre de détails de l'indicateur (issue #412) — mêmes classes
+       .pe-overlay/.open que les autres petites fenêtres (éditeur de
+       position, export PGN labo). */
+    .lichess-net-modal-details { display: grid; grid-template-columns: auto 1fr; gap: 0.375rem 0.75rem; font-size: 0.85rem; color: #1a2a3a; text-align: left; margin: 0.75rem 0; }
+    .lichess-net-modal-details dt { font-weight: 600; color: #3a5a7a; }
+    .lichess-net-modal-details dd { margin: 0; }
+    .lichess-net-modal-actions { display: flex; gap: 0.75rem; justify-content: center; margin-top: 0.75rem; }
+    #lichess-net-modal-fallback { margin-top: 0.75rem; }
+
     /* Bande d'information échiquier absent — menu, choix d'ouverture Exercices,
        écrans de préparation des modes utilisant l'échiquier (issue #299,
        aspect informatif depuis #301) */

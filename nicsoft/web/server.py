@@ -1275,6 +1275,17 @@ def on_lichess_test_connection(data):
     threading.Thread(target=run, daemon=True).start()
 
 
+@socketio.on("lichess_network_indicator_details")
+def on_lichess_network_indicator_details(_data):
+    """Détails de l'indicateur permanent de connexion Lichess (issue #412)
+    — purement en mémoire (fenêtre glissante déjà alimentée par les
+    vérifications existantes, #368/#375/#410) : aucun appel réseau ici,
+    donc aucun verrou ni fil dédié nécessaire. Jamais de jeton, de pseudo
+    Lichess ni d'adresse IP dans la réponse."""
+    from nicsoft.core.game_manager import get_lichess_network_indicator_snapshot
+    emit("lichess_network_indicator_snapshot", get_lichess_network_indicator_snapshot())
+
+
 _lichess_test_game_running = threading.Lock()
 
 

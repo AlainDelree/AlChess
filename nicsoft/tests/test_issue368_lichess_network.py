@@ -25,8 +25,20 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 import nicsoft.core.game_manager_modes.lichess as lichess_launcher
 import nicsoft.modes.lichess.client as lichess_client
+
+
+@pytest.fixture(autouse=True)
+def _reset_indicator_history():
+    """Issue #412 : fenêtre glissante partagée par toutes les vérifications
+    réseau Lichess (indicateur permanent) — jamais de pollution d'un test
+    à l'autre dans ce fichier."""
+    lichess_launcher._indicator_history.clear()
+    yield
+    lichess_launcher._indicator_history.clear()
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NICSOFT_DIR = REPO_ROOT / "nicsoft"
@@ -136,35 +148,48 @@ def _run_check(monkeypatch, status, token="lip_test_token_12345"):
     monkeypatch.setattr(lichess_launcher, "send_event", lambda etype, data=None: events.append((etype, data)))
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": token})
     monkeypatch.setattr(lichess_client, "test_token", lambda t: {"status": status})
+    lichess_launcher._indicator_history.clear()
     lichess_launcher.check_lichess_network_status()
     return events
 
 
+def _assert_single_network_status(events, expected_available):
+    """Issue #412 : le payload porte désormais aussi `state`/`elapsed_ms`
+    (indicateur permanent, même mécanisme, jamais un second appel réseau)
+    — seule `available` reste la garantie exacte de cette issue (#368)."""
+    assert len(events) == 1
+    etype, data = events[0]
+    assert etype == "lichess_network_status"
+    assert data["available"] is expected_available
+    assert data["state"] in ("good", "slow", "unstable", "offline")
+    assert isinstance(data["elapsed_ms"], float)
+
+
 def test_check_network_status_ok_disponible(monkeypatch):
     events = _run_check(monkeypatch, "ok")
-    assert events == [("lichess_network_status", {"available": True})]
+    _assert_single_network_status(events, True)
 
 
 def test_check_network_status_jeton_refuse_reste_disponible(monkeypatch):
     """Un jeton refusé prouve que Lichess est joignable — jamais signalé
     comme un problème réseau (c'est précisément le bug #368)."""
     events = _run_check(monkeypatch, "invalid")
-    assert events == [("lichess_network_status", {"available": True})]
+    _assert_single_network_status(events, True)
 
 
 def test_check_network_status_rate_limited_reste_disponible(monkeypatch):
     events = _run_check(monkeypatch, "rate_limited")
-    assert events == [("lichess_network_status", {"available": True})]
+    _assert_single_network_status(events, True)
 
 
 def test_check_network_status_erreur_lichess_reste_disponible(monkeypatch):
     events = _run_check(monkeypatch, "lichess_error")
-    assert events == [("lichess_network_status", {"available": True})]
+    _assert_single_network_status(events, True)
 
 
 def test_check_network_status_reseau_indisponible(monkeypatch):
     events = _run_check(monkeypatch, "network_error")
-    assert events == [("lichess_network_status", {"available": False})]
+    _assert_single_network_status(events, False)
 
 
 def test_check_network_status_sans_jeton_pas_d_alarme(monkeypatch):
@@ -207,7 +232,7 @@ def test_check_network_status_une_seule_verification_a_la_fois(monkeypatch):
 
     release.set()
     t.join(timeout=2)
-    assert events == [("lichess_network_status", {"available": True})]
+    _assert_single_network_status(events, True)
 
 
 # ═══════════════════════════════════════════════════════════════════════

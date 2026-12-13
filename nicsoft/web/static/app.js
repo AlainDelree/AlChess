@@ -952,6 +952,165 @@ window.addEventListener("offline", () => {
   _lichessNetworkCheckNow();
 });
 
+// ── Indicateur permanent "baromètre" de connexion Lichess (issue #412) ──
+// Réutilise EXACTEMENT les vérifications déjà existantes (#368/#375 sur
+// l'écran de configuration, #410 pendant la recherche d'adversaire) —
+// aucun appel réseau n'est déclenché par ce bloc, seulement l'affichage
+// de ce que ces vérifications ont déjà mesuré (socket.on("lichess_network_status"),
+// voir plus bas). Jamais la couleur seule : toujours un mot associé
+// (_LICHESS_NET_LABEL_KEY ci-dessous).
+let _lichessNetIndicatorState = null;       // null tant qu'aucune mesure reçue : "checking"
+let _lichessNetModalSnapshot = null;        // dernier payload reçu, pour le bouton Copier
+
+const _LICHESS_NET_STATES = ["good", "slow", "unstable", "offline", "checking"];
+const _LICHESS_NET_LABEL_KEY = {
+  good: "lichess.net.etat.bon",
+  slow: "lichess.net.etat.lent",
+  unstable: "lichess.net.etat.instable",
+  offline: "lichess.net.etat.hors_ligne",
+  checking: "common.verification",
+};
+const _LICHESS_NET_EXPLAIN_KEY = {
+  good: "lichess.net.explication.bon",
+  slow: "lichess.net.explication.lent",
+  unstable: "lichess.net.explication.instable",
+  offline: "lichess.net.explication.hors_ligne",
+  checking: "lichess.net.explication.verification",
+};
+
+// Navigateur hors ligne (issue #412) : remplace l'état serveur tout de
+// suite, sans attendre une vérification — signal local immédiat et sans
+// coût, même logique que _lichessNetworkAvailable=false ci-dessus pour le
+// bandeau #368.
+function _lichessNetIndicatorEffectiveState() {
+  if (typeof navigator.onLine === "boolean" && !navigator.onLine) return "offline";
+  return _lichessNetIndicatorState || "checking";
+}
+
+function _lichessNetIndicatorRender() {
+  const pill = document.getElementById("lichess-net-pill");
+  const text = document.getElementById("lichess-net-pill-text");
+  if (!pill || !text) return;
+  const state = _lichessNetIndicatorEffectiveState();
+  _LICHESS_NET_STATES.forEach(s => pill.classList.remove("pill-lichess-" + s));
+  pill.classList.add("pill-lichess-" + state);
+  text.textContent = t(_LICHESS_NET_LABEL_KEY[state]);
+  pill.title = t(_LICHESS_NET_EXPLAIN_KEY[state]);
+}
+
+// Visible seulement sur les écrans Lichess concernés (config, recherche
+// d'adversaire) — jamais pendant une partie en cours : aucune vérification
+// périodique dédiée n'existe pendant le jeu (#410 ne couvre que
+// avant/pendant la recherche), un indicateur affiché sans jamais se
+// rafraîchir donnerait une fausse impression de fraîcheur, pire qu'une
+// absence d'indicateur.
+function _lichessNetIndicatorSetVisible(visible) {
+  const pill = document.getElementById("lichess-net-pill");
+  if (pill) pill.classList.toggle("hidden", !visible);
+  if (visible) _lichessNetIndicatorRender();
+}
+
+window.addEventListener("online", _lichessNetIndicatorRender);
+window.addEventListener("offline", _lichessNetIndicatorRender);
+
+function lichessNetIndicatorOpen() {
+  socket.emit("lichess_network_indicator_details", {});
+}
+
+function lichessNetIndicatorClose() {
+  const overlay = document.getElementById("lichess-net-modal-overlay");
+  if (overlay) overlay.classList.remove("open");
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const overlay = document.getElementById("lichess-net-modal-overlay");
+  if (overlay && overlay.classList.contains("open")) lichessNetIndicatorClose();
+});
+
+function _lichessNetFmtTime(tsSeconds) {
+  if (typeof tsSeconds !== "number") return "—";
+  return new Date(tsSeconds * 1000).toLocaleTimeString();
+}
+
+function _lichessNetFmtMs(ms) {
+  return (typeof ms === "number") ? Math.round(ms) + " ms" : "—";
+}
+
+function _lichessNetRenderModal(data) {
+  const state = (data && data.state) || "checking";
+  const explainEl = document.getElementById("lichess-net-modal-explain");
+  if (explainEl) explainEl.textContent = t(_LICHESS_NET_EXPLAIN_KEY[state] || _LICHESS_NET_EXPLAIN_KEY.checking);
+  const lastEl = document.getElementById("lichess-net-modal-last");
+  if (lastEl) lastEl.textContent = _lichessNetFmtTime(data.last_check_ts);
+  const elapsedEl = document.getElementById("lichess-net-modal-elapsed");
+  if (elapsedEl) elapsedEl.textContent = _lichessNetFmtMs(data.last_elapsed_ms);
+  const medianEl = document.getElementById("lichess-net-modal-median");
+  if (medianEl) medianEl.textContent = _lichessNetFmtMs(data.median_elapsed_ms) + " / " + _lichessNetFmtMs(data.max_elapsed_ms);
+  const failuresEl = document.getElementById("lichess-net-modal-failures");
+  if (failuresEl) failuresEl.textContent = (data.failures_recent || 0) + " / " + (data.recent_window || 0);
+  const browserEl = document.getElementById("lichess-net-modal-browser");
+  if (browserEl) browserEl.textContent = t(navigator.onLine ? "lichess.net.navigateur_en_ligne" : "lichess.net.navigateur_hors_ligne");
+  const versionEl = document.getElementById("lichess-net-modal-version");
+  if (versionEl) versionEl.textContent = data.app_version || "—";
+  const fallback = document.getElementById("lichess-net-modal-fallback");
+  if (fallback) { fallback.style.display = "none"; fallback.value = ""; }
+}
+
+// Résumé texte brut pour le bouton "Copier" (issue #412) — aucune donnée
+// personnelle (pas de jeton, pseudo Lichess ni adresse IP) : seulement
+// l'état, les mesures de temps de réponse et le navigateur/la version.
+function _lichessNetSummaryText(data) {
+  const state = (data && data.state) || "checking";
+  const lines = [
+    t("lichess.net.resume_titre"),
+    t("lichess.net.resume_genere_le", { date: new Date().toLocaleString() }),
+    t("lichess.net.resume_etat", { etat: t(_LICHESS_NET_LABEL_KEY[state]) }),
+    t("lichess.net.resume_derniere_verif", { valeur: _lichessNetFmtTime(data.last_check_ts) }),
+    t("lichess.net.resume_temps_reponse", { valeur: _lichessNetFmtMs(data.last_elapsed_ms) }),
+    t("lichess.net.resume_mediane", { valeur: _lichessNetFmtMs(data.median_elapsed_ms) }),
+    t("lichess.net.resume_maximum", { valeur: _lichessNetFmtMs(data.max_elapsed_ms) }),
+    t("lichess.net.resume_echecs", { count: data.failures_recent || 0, window: data.recent_window || 0 }),
+    t("lichess.net.resume_navigateur", { valeur: t(navigator.onLine ? "lichess.net.navigateur_en_ligne" : "lichess.net.navigateur_hors_ligne") }),
+    t("lichess.net.resume_version", { valeur: data.app_version || "—" }),
+    "",
+    t("lichess.net.resume_liste_titre"),
+  ];
+  (data.history || []).forEach(m => {
+    lines.push(t("lichess.net.resume_ligne", {
+      heure: _lichessNetFmtTime(m.ts),
+      resultat: t(m.ok ? "lichess.net.resume_ok" : "lichess.net.resume_echec"),
+      ms: _lichessNetFmtMs(m.elapsed_ms),
+    }));
+  });
+  return lines.join("\n");
+}
+
+// Repli en cas de refus du presse-papiers — même motif que "Copier le PGN"
+// (issue #408, voir retransEndCopyPgn) : zone de texte visible, contenu
+// déjà sélectionné pour un copier manuel (Ctrl+C).
+function lichessNetIndicatorCopy() {
+  if (!_lichessNetModalSnapshot) return;
+  const summary = _lichessNetSummaryText(_lichessNetModalSnapshot);
+  const onFail = () => {
+    afficherToast(t("lichess.net.copie_echec"), "warning");
+    const fallback = document.getElementById("lichess-net-modal-fallback");
+    if (fallback) {
+      fallback.value = summary;
+      fallback.style.display = "block";
+      fallback.focus();
+      fallback.select();
+    }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(summary).then(() => {
+      afficherToast(t("lichess.net.copie_ok"), "success");
+    }).catch(onFail);
+  } else {
+    onFail();
+  }
+}
+
 
 // ── ÉCHIQUIER — construction et rendu ─────────────────────
 
@@ -1759,6 +1918,11 @@ socket.on("app_state", (data) => {
     const networkBanner = document.getElementById("lichess-seeking-network-banner");
     if (networkBanner) networkBanner.classList.add("hidden");
   }
+  // Indicateur permanent de connexion Lichess (issue #412) — visible sur
+  // ces deux écrans seulement (voir le commentaire de
+  // _lichessNetIndicatorSetVisible : jamais pendant une partie en cours,
+  // aucune vérification périodique n'existant à ce stade).
+  _lichessNetIndicatorSetVisible(data.state === "config_lichess" || data.state === "lichess_seeking");
   document.getElementById("screen-retranscription").style.display          = data.state === "retranscription"      ? "flex" : "none";
   document.getElementById("screen-retrans-game").style.display             = data.state === "retrans_playing"      ? "grid" : "none";
   // Écran de fin de retranscription (issue #406) : masqué par défaut à
@@ -2715,6 +2879,22 @@ socket.on("lichess_network_status", (data) => {
   _lichessNetworkCheckPending = false;
   _lichessNetworkAvailable = !!(data && data.available);
   _applyLichessNetworkState();
+  // Issue #412 : même évènement, champs supplémentaires pour l'indicateur
+  // "baromètre" — jamais une vérification réseau séparée (voir le bloc
+  // ci-dessus pour le détail du mécanisme réutilisé).
+  if (data && typeof data.state === "string") {
+    _lichessNetIndicatorState = data.state;
+  }
+  _lichessNetIndicatorRender();
+});
+
+socket.on("lichess_network_indicator_snapshot", (data) => {
+  _lichessNetModalSnapshot = data || null;
+  _lichessNetRenderModal(data || {});
+  const overlay = document.getElementById("lichess-net-modal-overlay");
+  if (overlay) overlay.classList.add("open");
+  const closeBtn = document.getElementById("lichess-net-modal-close");
+  if (closeBtn) closeBtn.focus();
 });
 
 // Tableau de bord des problèmes par thème (issue #388, point 2) — poussé

@@ -29,9 +29,11 @@ l'issue #364 (_run_lichess_puzzle_virtual, sans échiquier) en plus du mode
 fair-play dans les deux cas.
 """
 
+import collections
 import logging
 import queue
 import random
+import statistics
 import threading
 import time
 
@@ -145,6 +147,114 @@ def check_lichess_resumable() -> None:
 
 _lichess_network_check_lock = threading.Lock()
 
+# ── Indicateur permanent de connexion (issue #412) ──────────────────────
+# Réutilise exactement le mécanisme de vérification existant (#368/#375
+# pour check_lichess_network_status, #410 pour _lichess_quick_network_check
+# / _seek_network_watchdog ci-dessous) — jamais un second mécanisme ni un
+# nouvel appel réseau dédié : chaque vérification déjà faite par ces
+# fonctions alimente aussi cette fenêtre glissante, en mémoire seulement
+# (jamais écrite sur disque, jamais de jeton/pseudo/IP dedans). Purement
+# informatif : ne pilote aucune décision de jeu.
+_INDICATOR_HISTORY_MAXLEN = 30
+# Fenêtre utilisée pour juger "instable" et pour le compteur d'échecs du
+# panneau de détails — distincte de la taille totale conservée ci-dessus
+# (qui ne sert qu'à l'affichage/au résumé copié).
+_INDICATOR_RECENT_WINDOW = 10
+# Au moins ce nombre d'échecs/délais dépassés parmi les
+# _INDICATOR_RECENT_WINDOW dernières vérifications -> "instable".
+_INDICATOR_UNSTABLE_MIN_FAILURES = 2
+# Échecs CONSÉCUTIFS (les plus récents) -> "hors ligne" ; distinct de
+# l'instabilité ci-dessus (échecs épars) qui reste "instable".
+_INDICATOR_OFFLINE_CONSECUTIVE_FAILURES = 3
+
+_indicator_lock = threading.Lock()
+_indicator_history: "collections.deque[dict]" = collections.deque(maxlen=_INDICATOR_HISTORY_MAXLEN)
+_indicator_last_logged_state = None  # pour ne journaliser qu'un vrai changement d'état
+
+
+def compute_network_indicator_state(history: list) -> str:
+    """Pure, sans effet de bord, testable sans réseau (série de mesures
+    simulées) — `history` : liste de {"ok": bool, "elapsed_ms": float|None}
+    de la plus ancienne à la plus récente. États possibles : "checking"
+    (aucune mesure encore), "offline" (échecs consécutifs récents),
+    "unstable" (proportion notable d'échecs/délais dépassés sur la fenêtre
+    récente, OU la toute dernière vérification a échoué), "slow" (dernière
+    vérification réussie mais au-dessus du seuil "connexion lente" déjà
+    utilisé par #410), "good" sinon."""
+    if not history:
+        return "checking"
+    tail = history[-_INDICATOR_OFFLINE_CONSECUTIVE_FAILURES:]
+    if len(tail) == _INDICATOR_OFFLINE_CONSECUTIVE_FAILURES and all(not m["ok"] for m in tail):
+        return "offline"
+    recent = history[-_INDICATOR_RECENT_WINDOW:]
+    failures_recent = sum(1 for m in recent if not m["ok"])
+    last = history[-1]
+    if not last["ok"] or failures_recent >= _INDICATOR_UNSTABLE_MIN_FAILURES:
+        return "unstable"
+    if last.get("elapsed_ms") is not None and last["elapsed_ms"] > _SEEK_SLOW_CONNECTION_THRESHOLD_MS:
+        return "slow"
+    return "good"
+
+
+def _indicator_record(ok: bool, elapsed_ms) -> str:
+    """Ajoute une mesure à la fenêtre glissante partagée et retourne l'état
+    de l'indicateur qui en découle — appelée par chaque vérification réseau
+    Lichess déjà existante (jamais un nouvel appel). Journalise (INFO)
+    uniquement un vrai changement d'état, sans aucune donnée personnelle."""
+    global _indicator_last_logged_state
+    with _indicator_lock:
+        _indicator_history.append({"ts": time.time(), "ok": bool(ok), "elapsed_ms": elapsed_ms})
+        history_snapshot = list(_indicator_history)
+    state = compute_network_indicator_state(history_snapshot)
+    if state != _indicator_last_logged_state:
+        logger_lichess.info("Lichess : indicateur de connexion -> %s", state)
+        _indicator_last_logged_state = state
+    return state
+
+
+def _indicator_peek_state() -> str:
+    """État courant de l'indicateur sans ajouter de mesure — utilisé par
+    les appelants qui viennent déjà d'enregistrer la leur via
+    _indicator_record (ex. _lichess_quick_network_check) et veulent
+    simplement connaître l'état qui en résulte, sans dupliquer le calcul
+    à la main."""
+    with _indicator_lock:
+        history_snapshot = list(_indicator_history)
+    return compute_network_indicator_state(history_snapshot)
+
+
+def get_lichess_network_indicator_snapshot() -> dict:
+    """Détails pour la fenêtre ouverte par un clic sur l'indicateur (issue
+    #412) — purement en mémoire, aucun appel réseau ici (on réutilise les
+    mesures déjà faites par les vérifications existantes). Aucune donnée
+    personnelle (pas de jeton, pseudo Lichess ni adresse IP)."""
+    with _indicator_lock:
+        history_snapshot = list(_indicator_history)
+    state = compute_network_indicator_state(history_snapshot)
+    recent = history_snapshot[-_INDICATOR_RECENT_WINDOW:]
+    elapsed_values = [m["elapsed_ms"] for m in recent if m.get("elapsed_ms") is not None]
+    failures_recent = sum(1 for m in recent if not m["ok"])
+    last = history_snapshot[-1] if history_snapshot else None
+    return {
+        "state": state,
+        "last_check_ts": last["ts"] if last else None,
+        "last_elapsed_ms": last.get("elapsed_ms") if last else None,
+        "median_elapsed_ms": statistics.median(elapsed_values) if elapsed_values else None,
+        "max_elapsed_ms": max(elapsed_values) if elapsed_values else None,
+        "failures_recent": failures_recent,
+        "recent_window": _INDICATOR_RECENT_WINDOW,
+        "history": history_snapshot,
+        "app_version": _alchess_version(),
+    }
+
+
+def _alchess_version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("alchess")
+    except Exception:
+        return "0.0.0"
+
 
 def check_lichess_network_status() -> None:
     """Vérifie si Lichess est joignable (issue #368, partie 1) — appelée à
@@ -159,19 +269,30 @@ def check_lichess_network_status() -> None:
     bloquant : un appel reçu pendant qu'une vérification est déjà en cours
     est simplement ignoré (jamais de requêtes empilées) — le prochain
     évènement (minuterie ou connexion navigateur, côté JS) en déclenchera
-    une nouvelle."""
+    une nouvelle.
+
+    Issue #412 : cette même vérification alimente aussi l'indicateur
+    "baromètre" permanent (`state`/`elapsed_ms` ajoutés au payload, voir
+    _indicator_record ci-dessus) — jamais un second appel réseau. Le cas
+    "sans jeton" ci-dessous ne fait toujours aucun appel ni aucun
+    enregistrement (rien à mesurer)."""
     if not _lichess_network_check_lock.acquire(blocking=False):
         return
     try:
         token = (load_config().get("lichess_token") or "").strip()
         if not token:
             # Rien à tester (écran normalement inaccessible sans jeton,
-            # issue #365) — pas d'alarme réseau sans objet.
+            # issue #365) — pas d'alarme réseau sans objet, et rien à
+            # enregistrer pour l'indicateur.
             send_event("lichess_network_status", {"available": True})
             return
         from nicsoft.modes.lichess.client import test_token
+        start = time.monotonic()
         result = test_token(token)
-        send_event("lichess_network_status", {"available": result.get("status") != "network_error"})
+        elapsed_ms = (time.monotonic() - start) * 1000.0
+        ok = result.get("status") != "network_error"
+        state = _indicator_record(ok, elapsed_ms)
+        send_event("lichess_network_status", {"available": ok, "state": state, "elapsed_ms": elapsed_ms})
     finally:
         _lichess_network_check_lock.release()
 
@@ -1007,12 +1128,18 @@ def _lichess_quick_network_check(token: str) -> tuple:
     (joignable, délai_ms) ; "joignable" suit exactement la même sémantique
     que check_lichess_network_status() ci-dessus : seul le statut
     "network_error" vaut False — un jeton refusé ou une erreur applicative
-    Lichess prouvent au contraire que le réseau fonctionne."""
+    Lichess prouvent au contraire que le réseau fonctionne.
+
+    Issue #412 : chaque appel alimente aussi la fenêtre glissante de
+    l'indicateur permanent (_indicator_record) — jamais un second appel
+    réseau, cette mesure est la même que celle déjà faite ici."""
     from nicsoft.modes.lichess.client import test_token, QUICK_CHECK_TIMEOUT_S
     start = time.monotonic()
     result = test_token(token, timeout_s=QUICK_CHECK_TIMEOUT_S)
     elapsed_ms = (time.monotonic() - start) * 1000.0
-    return result.get("status") != "network_error", elapsed_ms
+    reachable = result.get("status") != "network_error"
+    _indicator_record(reachable, elapsed_ms)
+    return reachable, elapsed_ms
 
 
 def _seek_network_watchdog(token: str, stop_event: threading.Event, state: dict) -> None:
@@ -1029,10 +1156,17 @@ def _seek_network_watchdog(token: str, stop_event: threading.Event, state: dict)
     session de recherche elle-même (aucune fermeture/annulation ici) :
     seulement un signal d'écran, pour ne jamais risquer de créer une
     partie en double avec le traitement normal d'une vraie coupure de
-    flux (voir _run_lichess_human)."""
+    flux (voir _run_lichess_human).
+
+    Issue #412 : chaque sondage alimente aussi l'indicateur permanent et
+    émet `lichess_network_status` (état fin — good/slow/unstable/offline)
+    à CHAQUE sondage, contrairement à `lichess_seek_network` ci-dessous
+    qui reste gatée au changement réel — deux évènements distincts, sans
+    toucher au comportement #410 existant (aucun appel réseau ajouté,
+    c'est la même mesure que celle de _lichess_quick_network_check)."""
     while not stop_event.wait(timeout=_SEEK_NETWORK_POLL_INTERVAL_S):
         try:
-            reachable, _elapsed_ms = _lichess_quick_network_check(token)
+            reachable, elapsed_ms = _lichess_quick_network_check(token)
         except Exception:
             # Jamais interrompre ce fil pour une exception imprévue (ce
             # n'est qu'un signal d'écran, pas une partie de la recherche
@@ -1042,6 +1176,9 @@ def _seek_network_watchdog(token: str, stop_event: threading.Event, state: dict)
                 exc_info=True,
             )
             continue
+        send_event("lichess_network_status", {
+            "available": reachable, "state": _indicator_peek_state(), "elapsed_ms": elapsed_ms,
+        })
         lost = not reachable
         if lost != state["lost"]:
             state["lost"] = lost

@@ -200,7 +200,11 @@ def test_watchdog_signale_la_perte_puis_le_retour_une_seule_fois_chacun(monkeypa
     t.start()
     try:
         deadline = time.monotonic() + 2.0
-        while len(events) < 2 and time.monotonic() < deadline:
+        # Issue #412 : "lichess_network_status" est désormais aussi émis à
+        # CHAQUE sondage (indicateur permanent, voir _seek_network_watchdog)
+        # — ne compter ici que "lichess_seek_network" (toujours gatée au
+        # changement réel, comportement #410 inchangé), jamais le total.
+        while len([d for t_, d in events if t_ == "lichess_seek_network"]) < 2 and time.monotonic() < deadline:
             time.sleep(0.01)
     finally:
         stop_event.set()

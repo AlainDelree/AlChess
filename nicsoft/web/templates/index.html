@@ -34,6 +34,15 @@
     <span class="status-pill-dot"></span>
     <span id="board-status-text"></span>
   </div>
+  <!-- Indicateur permanent de connexion Lichess (issue #412) — masqué par
+       défaut, affiché seulement sur les écrans Lichess concernés
+       (_lichessNetIndicatorSetVisible(), app.js). Bouton natif pour que
+       Entrée/Espace l'ouvrent sans gestionnaire clavier dédié. Jamais la
+       couleur seule : toujours accompagnée d'un mot (_lichessNetIndicatorRender()). -->
+  <button id="lichess-net-pill" type="button" class="status-pill pill-lichess-checking hidden" aria-haspopup="dialog" onclick="lichessNetIndicatorOpen()">
+    <span class="status-pill-dot"></span>
+    <span id="lichess-net-pill-text"></span>
+  </button>
   <select id="lang-selector" onchange="i18n.load(this.value).then(_refreshDynamicLabels)"
     style="margin-left:auto; font-size:0.75rem; color:#3a5a7a; background:transparent; border:none; cursor:pointer; opacity:0.6; transition:opacity 0.2s;"
     onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0.6'">
@@ -2484,6 +2493,27 @@
 </div>
 
 
+
+<!-- ── Détails de l'indicateur de connexion Lichess (issue #412) ── -->
+<div id="lichess-net-modal-overlay" class="pe-overlay" onclick="if (event.target === this) lichessNetIndicatorClose();">
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="lichess-net-modal-title" style="max-width:28rem;">
+    <h2 id="lichess-net-modal-title" data-i18n="lichess.net.modal_titre">État de la connexion Lichess</h2>
+    <p id="lichess-net-modal-explain" style="font-size:0.85rem; color:#1a2a3a;"></p>
+    <dl class="lichess-net-modal-details">
+      <dt data-i18n="lichess.net.label_derniere_verif">Dernière vérification</dt><dd id="lichess-net-modal-last"></dd>
+      <dt data-i18n="lichess.net.label_temps_reponse">Temps de réponse</dt><dd id="lichess-net-modal-elapsed"></dd>
+      <dt data-i18n="lichess.net.label_mediane_max">Médiane / maximum récents</dt><dd id="lichess-net-modal-median"></dd>
+      <dt data-i18n="lichess.net.label_echecs">Échecs récents</dt><dd id="lichess-net-modal-failures"></dd>
+      <dt data-i18n="lichess.net.label_navigateur">Navigateur</dt><dd id="lichess-net-modal-browser"></dd>
+      <dt data-i18n="lichess.net.label_version">Version AlChess</dt><dd id="lichess-net-modal-version"></dd>
+    </dl>
+    <div class="lichess-net-modal-actions">
+      <button class="btn" id="lichess-net-modal-copy" onclick="lichessNetIndicatorCopy()" data-i18n="common.copier">Copier</button>
+      <button class="btn btn-continuer" id="lichess-net-modal-close" onclick="lichessNetIndicatorClose()" data-i18n="common.fermer">Fermer</button>
+    </div>
+    <textarea id="lichess-net-modal-fallback" readonly style="display:none; width:100%; height:8rem; box-sizing:border-box;"></textarea>
+  </div>
+</div>
 
 <!-- ── Modal de confirmation ── -->
 <div id="modal-overlay" style="position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:100; align-items:center; justify-content:center;">
