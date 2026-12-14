@@ -11,11 +11,13 @@ matériel (faux plateau exposant get_fen(), comme nl_inst.get_fen() réel).
 """
 import logging
 import queue
+import time as real_time
 
 import chess
 import pytest
 
 import nicsoft.core.game_manager_modes.lichess as lichess_launcher
+import nicsoft.modes.lichess.game as game_mod
 from nicsoft.core.game_manager_modes.state import set_nl_inst_ref, set_virtual_mode
 from nicsoft.modes.lichess.game import LichessGame, first_move_deadline_s
 from nicsoft.modes.lichess.game_client import GameClient
@@ -64,7 +66,8 @@ class _ScriptedBoard:
         self.leds_off_count += 1
 
     def signal_lights(self, sig):
-        pass
+        self.signal_calls = getattr(self, "signal_calls", [])
+        self.signal_calls.append(sig)
 
     def beep(self):
         self.beeped += 1
@@ -244,15 +247,19 @@ def _make_bare_game(monkeypatch, nl_inst=None, transport=None):
     return game, events, states, actions
 
 
-@pytest.mark.parametrize("status,expected_key", [
-    ("aborted", "lichess.annulee_avant_debut"),
-    ("noStart", "lichess.annulee_avant_debut"),
-    ("unknownFinish", "lichess.annulee_cause_inconnue"),
+@pytest.mark.parametrize("status,expected_key,expected_title_key", [
+    ("aborted", "lichess.annulee_avant_debut", "lichess.annulee_titre"),
+    ("noStart", "lichess.annulee_avant_debut", "lichess.annulee_titre"),
+    # Issue #415, point 2 : "unknownFinish" n'est jamais une annulation —
+    # texte ET titre neutres, distincts de "aborted"/"noStart" ci-dessus.
+    ("unknownFinish", "lichess.fin_cause_inconnue", "lichess.fin_inconnue_titre"),
 ])
-def test_statut_inattendu_non_demande_produit_message_explicite(monkeypatch, status, expected_key):
-    """Un flux qui annonce un statut d'annulation inattendu (pas demandé
-    par l'utilisateur) produit l'événement lichess_aborted avec le bon
-    message, et ne déclenche jamais l'écran d'analyse normal en silence
+def test_statut_inattendu_non_demande_produit_message_explicite(monkeypatch, status, expected_key, expected_title_key):
+    """Un flux qui annonce un statut de fin inattendu (pas demandé par
+    l'utilisateur) produit l'événement lichess_aborted avec le bon
+    titre/message ("annulée" réservé aux vraies annulations), signale la
+    fin par bip + LED (issue #415, point 3 — jamais fait avant cette
+    issue), et ne déclenche jamais l'écran d'analyse normal en silence
     (skip=True, set_app_state("game_over", ...) jamais appelé)."""
     game, events, states, _ = _make_bare_game(monkeypatch)
     game._apply_game_full({
@@ -262,17 +269,30 @@ def test_statut_inattendu_non_demande_produit_message_explicite(monkeypatch, sta
     game._status = status
     game._winner = ""
     game._aborted = status == "aborted"
+    # Remise à zéro des compteurs — _apply_game_full() ci-dessus a déjà
+    # bipé/signalé une fois pour le DÉBUT de partie (sig_num 7) ; seul le
+    # signal de FIN de partie inattendue nous intéresse ici.
+    game.nl_inst.beeped = 0
+    game.nl_inst.signal_calls = []
     game._finalize()
 
     aborted_events = [d for t, d in events if t == "lichess_aborted"]
     assert aborted_events, "lichess_aborted jamais émis — fin de partie silencieuse"
     assert aborted_events[0]["message_key"] == expected_key
+    assert aborted_events[0]["title_key"] == expected_title_key
     assert aborted_events[0]["replay_settings"]["color"] == "random"
     assert aborted_events[0]["replay_settings"]["cadence"] == "15+10"
     game_over_events = [d for t, d in events if t == "game_over"]
     assert game_over_events and game_over_events[-1]["skip"] is True
     game_over_states = [d for s, d in states if s == "game_over"]
     assert game_over_states == []  # jamais affiché comme un game_over normal
+    # Issue #415, point 3 : signal bip + LED désormais émis pour toute fin
+    # inattendue (jamais avant cette issue) — bip double émis par un fil
+    # dédié (_hardware_beep), laissé le temps de s'exécuter (même motif
+    # que test_issue334_lichess_opponent_claim.py::_wait_double_beep).
+    real_time.sleep(game_mod._DOUBLE_BEEP_GAP_S + 0.15)
+    assert game.nl_inst.beeped == 2
+    assert game.nl_inst.signal_calls == [game_mod._UNEXPECTED_END_SIG_NUM]
 
 
 def test_annulation_demandee_par_l_utilisateur_garde_son_comportement(monkeypatch):
@@ -295,6 +315,9 @@ def test_annulation_demandee_par_l_utilisateur_garde_son_comportement(monkeypatc
     game_over_events = [d for t, d in events if t == "game_over"]
     assert game_over_events and game_over_events[-1]["skip"] is False
     assert [d for s, d in states if s == "game_over"]
+    # Issue #415, point 3 : le signal dédié "fin inattendue" ne concerne
+    # jamais un abandon demandé par l'utilisateur lui-même (non-régression).
+    assert game_mod._UNEXPECTED_END_SIG_NUM not in getattr(game.nl_inst, "signal_calls", [])
 
 
 def test_retour_menu_pendant_la_partie_garde_son_comportement(monkeypatch):
@@ -315,6 +338,9 @@ def test_retour_menu_pendant_la_partie_garde_son_comportement(monkeypatch):
     game._aborted = True
     game._finalize()
     assert [d for t, d in events if t == "lichess_aborted"] == []
+    # Issue #415, point 3 : un retour menu explicite n'est pas non plus
+    # une fin inattendue — aucun signal dédié (non-régression).
+    assert game_mod._UNEXPECTED_END_SIG_NUM not in getattr(game.nl_inst, "signal_calls", [])
 
 
 # ── 6d. Compte à rebours du premier coup (noirs) ──────────────────────────────

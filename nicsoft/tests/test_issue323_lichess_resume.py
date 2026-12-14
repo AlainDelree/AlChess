@@ -628,6 +628,19 @@ def test_scenario_complet_reprise_mise_en_place_puis_coup_utilisateur(monkeypatc
     assert sent_moves == ["e7e5"]
 
     stream_queue.put(None)  # ferme le flux pour que run() se termine
+    # Issue #415 : un flux fermé sans statut de fin confirmé déclenche
+    # désormais une vérification directe (peek_game_full) avant toute
+    # conclusion — ce test porte sur la reprise (#323), pas sur la fin de
+    # partie (voir test_issue415_lichess_unclear_end.py pour cette
+    # logique) : un statut terminal est fourni pour cette vérification,
+    # sinon elle resterait bloquée sur stream_queue.get() (file partagée
+    # par ce double simplifié, sans second appel prévu). "aborted" plutôt
+    # qu'un statut gagné/perdu : évite opponent_caused_end (bloquerait sur
+    # _wait_for_game_over_ack, jamais acquitté par ce double minimal).
+    stream_queue.put(_line({
+        "type": "gameFull", "white": {"aiLevel": 1}, "black": {"id": "alain"},
+        "state": {"status": "aborted", "moves": "e2e4 e7e5"},
+    }))
     game_thread.join(timeout=3.0)
     assert not game_thread.is_alive()
 

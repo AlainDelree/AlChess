@@ -790,7 +790,7 @@ NEW_I18N_KEYS = [
     "lichess.attente_premier_coup.titre", "lichess.attente_premier_coup.texte_html",
     "lichess.premier_coup_decompte", "lichess.premier_coup_sans_decompte",
     "lichess.nulle_attente_reponse", "lichess.annulee_titre",
-    "lichess.annulee_avant_debut", "lichess.annulee_cause_inconnue",
+    "lichess.annulee_avant_debut", "lichess.fin_cause_inconnue", "lichess.fin_inconnue_titre",
     "lichess.rejouer_memes_reglages",
 ]
 

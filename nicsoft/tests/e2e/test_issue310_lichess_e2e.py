@@ -315,7 +315,7 @@ def test_game_lichess_aborted_retour_menu_ferme_la_fenetre(at_game_lichess):
     """Le bouton "Retour au menu" de la fenêtre d'annulation la referme."""
     _declencher_evenement_socket_client(
         at_game_lichess, "lichess_aborted",
-        {"message_key": "lichess.annulee_cause_inconnue", "replay_settings": None},
+        {"message_key": "lichess.fin_cause_inconnue", "replay_settings": None},
     )
     at_game_lichess.wait_for_selector("#lichess-aborted-overlay", state="visible", timeout=5000)
     at_game_lichess.evaluate("lichessAbortedBackMenu()")

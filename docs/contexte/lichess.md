@@ -28,8 +28,12 @@ Adéquation à la cadence (#413) : table unique `_CADENCE_FIT_TABLE` (niveau × 
 
 Source de version (#413) : `nicsoft/utils/app_version.py::get_app_version()` est la source UNIQUE utilisée par le résumé/la fenêtre de détails ET l'en-tête `User-Agent` des 3 clients Lichess (`client.py`/`puzzle_client.py`/`transport.py`) — `importlib.metadata.version("alchess")` si installé, sinon `"<version pyproject.toml>+dev<hash court git>"` (jamais `"0.0.0"`, qui apparaissait systématiquement en copie de développement non installée par pip).
 
+Fin de partie sur statut inconnu/ambigu (#415) : un flux fermé sans statut de fin confirmé (ex. "unknownFinish" synthétisé localement) ne conclut JAMAIS seul — `LichessGame._resolve_unclear_stream_closure()` vérifie d'abord par lecture directe (`peek_game_full`) avant d'afficher quoi que ce soit ; "annulée" reste réservé à "aborted"/"noStart" confirmés, "unknownFinish" confirmé obtient un texte neutre (`lichess.fin_cause_inconnue`).
+
 ## Échiquier et LED (signal adversaire)
 Le signal « adversaire parti » (bip+LED) ne doit se réarmer qu'à une **vraie** transition non-parti→parti — Lichess renvoie l'événement `opponentGone` toutes les ~5s même sans changement, le réarmer à chaque fois redéclenche le signal en boucle (#340). Jamais de signal après une réclamation faite par l'utilisateur lui-même. Pose LED toujours différée tant qu'un coup adverse est en cours d'affichage physique. Demandes de reprise de coup (`takeback`) de l'adversaire : toujours refusées automatiquement, une seule fois par demande. Limitation confirmée côté Lichess (lila#18664/#18665) : l'événement `opponentGone` n'est jamais réémis à une reconnexion. Détail : CHANGELOG.md (#331,#334,#340).
+
+Fin de partie INATTENDUE (#415) : désormais toujours signalée (bip double + LED transitoire dédiée `signal_lights(6)`, `LichessGame._signal_unexpected_end()`) — avant cette issue, seule la fin provoquée par l'adversaire (`opponent_caused_end`) déclenchait un signal.
 
 ## Parties classées et cote
 `LichessGame.rated` est **toujours** lu depuis le champ `rated` du `gameFull` confirmé par Lichess — jamais deviné localement, même après reconnexion. Partie classée → rangée sous `Lichess/Classée/<cadence>/` ; amicale → `Lichess/Amicale/`. Nouvelle cote de fin de partie : lecture **publique** de `GET /api/user/<id>` (aucun jeton/scope requis), un essai puis une seule relance si la valeur n'a pas encore changé — jamais une valeur inventée si l'appel échoue. Détail : CHANGELOG.md (#344,#349).

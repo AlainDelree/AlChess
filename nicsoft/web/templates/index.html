@@ -2489,7 +2489,7 @@
 <!-- ── Lichess : fin de partie inattendue (annulation, etc.) — jamais silencieuse (issue #311, point 3) ── -->
 <div id="lichess-aborted-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:200; align-items:center; justify-content:center;">
   <div style="background:#c2d4e8; border:1px solid #e94560; border-radius:0.625rem; padding:1.75rem 2rem; min-width:18.75rem; max-width:30rem; text-align:center;">
-    <div style="font-size:1.1rem; color:#1a2a3a; margin-bottom:0.5rem; font-weight:bold;" data-i18n="lichess.annulee_titre">Partie annulée</div>
+    <div id="lichess-aborted-title" style="font-size:1.1rem; color:#1a2a3a; margin-bottom:0.5rem; font-weight:bold;" data-i18n="lichess.annulee_titre">Partie annulée</div>
     <div id="lichess-aborted-message" style="font-size:0.9rem; color:#3a5a7a; margin-bottom:1.25rem;"></div>
     <div style="display:flex; flex-direction:column; gap:0.625rem; align-items:center;">
       <button id="lichess-aborted-replay-btn" class="btn" style="min-width:15rem;" onclick="lichessAbortedReplay()" data-i18n="lichess.rejouer_memes_reglages">Rejouer avec les mêmes réglages</button>

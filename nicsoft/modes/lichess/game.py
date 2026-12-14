@@ -87,14 +87,34 @@ _UNEXPECTED_END_STATUSES = frozenset({"aborted", "noStart", "unknownFinish"})
 # cause que Lichess ne donne pas. Les deux sont exclus de
 # _maybe_fetch_new_rating() (voir _finalize/_is_unexpected_end) : confirmé
 # jamais rated, d'où la mention « aucune cote n'est modifiée » dans le
-# texte. "unknownFinish" reste à part (_FINISHED_WITH_WINNER, cote
-# potentiellement affectée) : garde le message générique, sans cette
-# affirmation.
-_ABORT_CAUSE_KEYS = {
+# texte.
+# Issue #415 : "unknownFinish" N'EST JAMAIS UNE ANNULATION — avant cette
+# issue, il partageait par défaut le texte ET le titre « Partie annulée »
+# des deux statuts ci-dessus (incident réel du 14/12/2026 : une partie
+# TOUJOURS EN COURS sur Lichess, confirmée par la suite par Alain, a été
+# affichée comme annulée après une simple fermeture silencieuse du flux —
+# voir _resolve_unclear_stream_closure). Seuls "aborted"/"noStart"
+# confirmés gardent le texte/titre d'annulation ; "unknownFinish" (jamais
+# conclu sans vérification directe) obtient son propre texte/titre
+# neutres.
+_UNEXPECTED_END_MESSAGE_KEYS = {
     "aborted": "lichess.annulee_avant_debut",
     "noStart": "lichess.annulee_avant_debut",
 }
-_ABORT_CAUSE_DEFAULT_KEY = "lichess.annulee_cause_inconnue"
+_UNEXPECTED_END_DEFAULT_MESSAGE_KEY = "lichess.fin_cause_inconnue"
+_UNEXPECTED_END_TITLE_KEYS = {
+    "aborted": "lichess.annulee_titre",
+    "noStart": "lichess.annulee_titre",
+}
+_UNEXPECTED_END_DEFAULT_TITLE_KEY = "lichess.fin_inconnue_titre"
+# Pattern LED TRANSITOIRE (signal_lights, driver.py — ~1.5s, auto-éteint,
+# distinct des patterns persistants de set_all_leds réservés à
+# opponent_caused_end) pour TOUTE fin de partie Lichess inattendue, qu'elle
+# soit confirmée annulation ou cause inconnue — jamais signalée avant
+# cette issue (#415, point 3 : seule la fin provoquée par l'adversaire
+# déclenchait un signal, voir _finalize). Jamais utilisé ailleurs dans ce
+# module (1-5 : partiels déjà réservés ; 7 : début de partie).
+_UNEXPECTED_END_SIG_NUM = 6
 
 # Issue #331, point 3 : signal LED persistant (abandon/nulle proposée/fin de
 # partie provoquée par l'adversaire) — mêmes 8 chaînes binaires (une par
@@ -508,6 +528,11 @@ class LichessGame(threading.Thread):
         self._awaiting_resync_reset = False
         self._resync_target_fen = None
         self._resync_retry_active = False
+        # Issue #415 : distinct de _resync_retry_active ci-dessus (coup
+        # ambigu, flux toujours ouvert par ailleurs) — ce fil-ci réessaie
+        # après une fermeture COMPLÈTE du flux (_resolve_unclear_stream_closure),
+        # et doit en plus le rouvrir en cas de succès (voir _start_unclear_end_retry_loop).
+        self._unclear_end_retry_active = False
         self._pending_promotion = None
         self._last_position_error_ts = 0.0
         self._last_illegal_fen = None
@@ -1411,10 +1436,17 @@ class LichessGame(threading.Thread):
     def _handle_stream_closed(self) -> None:
         if self.game_over:
             return
+        if self._status in ("created", "started"):
+            # Issue #415 : le flux peut se fermer (silencieusement, ou sur
+            # une erreur réseau/API déjà posée dans self._stream_error)
+            # sans qu'aucun statut de fin réel n'ait été reçu — ne jamais
+            # conclure à une fin de partie (encore moins l'afficher comme
+            # une annulation) sur ce seul silence. Voir
+            # _resolve_unclear_stream_closure.
+            self._resolve_unclear_stream_closure()
+            return
         if self._stream_error is not None:
             send_event("lichess_toast", {"message_key": "lichess.erreur_reseau", "type": "warning", "persistent": True})
-        if self._status in ("created", "started"):
-            self._status = "unknownFinish"
         self.game_over = True
         self._sync_turn_ready()
 
@@ -2577,6 +2609,120 @@ class LichessGame(threading.Thread):
         finally:
             self._resync_retry_active = False
 
+    # ── Fermeture de flux sans statut de fin confirmé (issue #415) ───────
+
+    def _restart_stream_reader(self) -> None:
+        """Relance le fil de lecture du flux de partie — le précédent
+        s'est terminé (flux fermé) sans que la partie ne soit réellement
+        finie, confirmé par une vérification directe
+        (_resolve_unclear_stream_closure ci-dessous). Même fil daemon que
+        celui lancé par run() ; _stream_event_queue déjà en place, jamais
+        recréée (aucun évènement perdu pendant la vérification)."""
+        if self.game_over or self._stream_stop.is_set():
+            return
+        logger.info("Lichess : flux de partie rouvert après vérification directe (%s).", self.game_id)
+        self._game_log.connectivity("flux de partie rouvert après vérification directe.")
+        threading.Thread(target=self._stream_reader_loop, daemon=True, name="lichess_stream_reader").start()
+
+    def _resolve_unclear_stream_closure(self) -> None:
+        """Issue #415 — partie réelle d'Alain du 14/12/2026 : le flux de
+        partie s'était fermé silencieusement (aucune exception, aucun
+        statut de fin reçu) alors que la partie continuait sur Lichess ;
+        le code d'alors posait artificiellement self._status=
+        "unknownFinish" et l'affichait comme une annulation. Jamais de
+        conclusion sur ce seul silence : une lecture directe en lecture
+        seule (peek_game_full, fair-play inchangé — même mécanisme que la
+        resynchronisation #392, _resync_from_lichess, qui applique l'état
+        reçu par le chemin normal des coups reçus _apply_game_state)
+        tranche avant toute conclusion.
+
+        Trois issues possibles, jamais d'affirmation hâtive :
+          - partie confirmée toujours en cours -> suivi repris (flux
+            rouvert, position/pendules/LED resynchronisées), AUCUN message
+            d'annulation ;
+          - partie confirmée réellement terminée -> statut/résultat RÉELS
+            appliqués (self._status/self._winner via _check_finished),
+            jamais "unknownFinish" deviné par défaut ;
+          - vérification elle-même impossible (réseau) -> message
+            d'incertitude explicite, jamais une annulation affirmée à
+            tort ; réessai en arrière-plan (_start_unclear_end_retry_loop)."""
+        reason = "flux fermé sans statut de fin confirmé"
+        logger.warning(
+            "Lichess : %s (dernier message reçu : statut=%s, résultat=%s, gagnant=%s, "
+            "coups=%d) — vérification directe avant toute conclusion.",
+            reason, self._status, pgn_result(self._status, self._winner),
+            self._winner or "(aucun)", len(self.board.move_stack),
+        )
+        if self._resync_from_lichess(reason):
+            if self.game_over:
+                logger.info(
+                    "Lichess : vérification directe — partie réellement terminée "
+                    "(statut=%s, résultat=%s, gagnant=%s, coups=%d).",
+                    self._status, pgn_result(self._status, self._winner),
+                    self._winner or "(aucun)", len(self.board.move_stack),
+                )
+                self._game_log.state_change(
+                    f"vérification directe — partie réellement terminée (statut={self._status})."
+                )
+                return
+            logger.info("Lichess : vérification directe — partie toujours en cours, reprise du suivi.")
+            self._game_log.state_change(
+                "vérification directe — partie toujours en cours, reprise du suivi (flux rouvert)."
+            )
+            send_event("lichess_toast", {"message_key": "lichess.reprise_apres_coupure", "type": "info"})
+            self._restart_stream_reader()
+            return
+        logger.warning(
+            "Lichess : vérification directe impossible (réseau) — partie NON déclarée "
+            "terminée (jamais d'annulation affirmée à tort), réessai en arrière-plan."
+        )
+        self._game_log.connectivity(
+            "vérification directe impossible (réseau) — partie non déclarée terminée, réessai en arrière-plan."
+        )
+        send_event("lichess_toast", {
+            "message_key": "lichess.fin_verification_impossible", "type": "warning", "persistent": True,
+        })
+        self._start_unclear_end_retry_loop(reason)
+
+    def _start_unclear_end_retry_loop(self, reason: str) -> None:
+        """Réessaie la vérification directe en arrière-plan (mêmes délais
+        croissants que _start_resync_retry_loop ci-dessus,
+        RECONNECT_DELAYS_S) après l'échec réseau d'une première
+        vérification suite à une fermeture COMPLÈTE du flux. Distinct de
+        _start_resync_retry_loop/_resync_retry_active (coup ambigu, flux
+        toujours ouvert par ailleurs) : ici le fil de lecture est bel et
+        bien arrêté — un succès doit donc aussi le rouvrir si la partie
+        est toujours en cours."""
+        if self._unclear_end_retry_active or self.game_over:
+            return
+        self._unclear_end_retry_active = True
+
+        def _worker():
+            try:
+                attempt = 0
+                while not self.game_over:
+                    delay = RECONNECT_DELAYS_S[min(attempt, len(RECONNECT_DELAYS_S) - 1)]
+                    time.sleep(delay)
+                    attempt += 1
+                    if self._resync_from_lichess(reason):
+                        if not self.game_over:
+                            logger.info(
+                                "Lichess : vérification différée réussie — partie toujours en "
+                                "cours, reprise du suivi."
+                            )
+                            self._game_log.state_change(
+                                "vérification différée réussie — partie toujours en cours, reprise du suivi."
+                            )
+                            send_event("lichess_toast", {
+                                "message_key": "lichess.reprise_apres_coupure", "type": "info",
+                            })
+                            self._restart_stream_reader()
+                        return
+            finally:
+                self._unclear_end_retry_active = False
+
+        threading.Thread(target=_worker, daemon=True, name="lichess_unclear_end_retry").start()
+
     # ── Fin de partie ────────────────────────────────────────────────────
 
     def _title_for_status(self):
@@ -2704,6 +2850,18 @@ class LichessGame(threading.Thread):
             # tort son compte à rebours de 15s pendant cette attente
             # légitime d'acquittement (voir _wait_for_game_over_ack/run()).
             set_game_over_ack_pending(True)
+        elif unexpected:
+            # Issue #415, point 3 : jamais signalée avant cette issue —
+            # seule la fin provoquée par l'adversaire (ci-dessus)
+            # déclenchait un signal ; Alain n'avait perçu ni son ni LED
+            # lors de l'incident réel du 14/12/2026. Toujours émis (bip +
+            # LED transitoire, pattern distinct), que la fin soit une
+            # vraie annulation ou une fin confirmée pour une raison
+            # inconnue — jamais de turn_off_all_leds() juste après (voir
+            # _signal_unexpected_end : viderait la file LED et annulerait
+            # le signal avant même son affichage, turn_off_all_leds()
+            # étant prioritaire sur toute commande déjà postée).
+            self._signal_unexpected_end()
         else:
             try:
                 self.nl_inst.turn_off_all_leds()
@@ -2818,6 +2976,26 @@ class LichessGame(threading.Thread):
             and self._status in _UNEXPECTED_END_STATUSES
         )
 
+    def _signal_unexpected_end(self) -> None:
+        """Issue #415, point 3 : bip double (comme les autres alertes
+        "importantes" de fin de partie, #331) + pattern LED TRANSITOIRE
+        (signal_lights, ~1.5s, auto-éteint — jamais le pattern persistant
+        de _light_opponent_half : aucune attente d'acquittement bloquante
+        côté Python pour une fin inattendue, voir run()/
+        _wait_for_game_over_ack) — pattern dédié (_UNEXPECTED_END_SIG_NUM),
+        jamais utilisé ailleurs dans ce module, pour rester visuellement
+        distinct du signal de début de partie (7, échiquier plein) et du
+        pattern persistant adversaire. Toujours émis, indépendamment de la
+        case « Bip quand l'adversaire joue » (comme _signal_game_start)."""
+        self._hardware_beep(f"fin de partie inattendue (statut={self._status})", double=True)
+        try:
+            self.nl_inst.signal_lights(_UNEXPECTED_END_SIG_NUM)
+        except Exception as exc:
+            logger.debug("Signal LED (fin de partie inattendue) échoué : %s", exc)
+        self._game_log.state_change(
+            f"signal de fin de partie inattendue émis (bip + LED) — statut={self._status}."
+        )
+
     def _notify_unexpected_end(self) -> None:
         # Raison explicite dans le journal (issue #319, point 3) : ni
         # back_menu ni abandon/annulation demandés par l'utilisateur ne sont
@@ -2830,7 +3008,12 @@ class LichessGame(threading.Thread):
             self._status,
         )
         send_event("lichess_aborted", {
-            "message_key": _ABORT_CAUSE_KEYS.get(self._status, _ABORT_CAUSE_DEFAULT_KEY),
+            # Issue #415, point 2 : titre ET message dépendent du statut —
+            # "annulée" réservé aux VRAIES annulations confirmées
+            # (aborted/noStart) ; "unknownFinish" (jamais une annulation)
+            # obtient son propre texte neutre (_UNEXPECTED_END_DEFAULT_*).
+            "title_key": _UNEXPECTED_END_TITLE_KEYS.get(self._status, _UNEXPECTED_END_DEFAULT_TITLE_KEY),
+            "message_key": _UNEXPECTED_END_MESSAGE_KEYS.get(self._status, _UNEXPECTED_END_DEFAULT_MESSAGE_KEY),
             "replay_settings": {
                 "level": self.level,
                 "cadence": self.cadence_key,

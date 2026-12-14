@@ -3792,8 +3792,13 @@ function _lichessUpdateFirstMoveBanner() {
 // ── Fin de partie inattendue — jamais silencieuse (issue #311, point 3) ──
 
 socket.on("lichess_aborted", (data) => {
+  // Issue #415, point 2 : titre ET message dépendent désormais du statut
+  // réel (jamais "Partie annulée" figé — une fin confirmée pour une
+  // raison inconnue, ex. unknownFinish, n'est pas une annulation).
+  const titleEl = document.getElementById("lichess-aborted-title");
+  if (titleEl) titleEl.textContent = t(data.title_key || "lichess.annulee_titre");
   const msgEl = document.getElementById("lichess-aborted-message");
-  if (msgEl) msgEl.textContent = t(data.message_key || "lichess.annulee_cause_inconnue");
+  if (msgEl) msgEl.textContent = t(data.message_key || "lichess.fin_cause_inconnue");
   _lichessReplaySettings = data.replay_settings || null;
   const overlay = document.getElementById("lichess-aborted-overlay");
   if (overlay) overlay.style.display = "flex";

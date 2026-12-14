@@ -449,23 +449,34 @@ def test_flux_coupe_puis_reconnecte_affiche_bandeau_permanent_puis_le_masque(mon
     assert game._status != "unknownFinish"
 
 
-def test_flux_qui_echoue_definitivement_signale_erreur_reseau_persistante_et_termine(monkeypatch):
-    """Si le flux finit par s'arrêter en erreur (toutes les tentatives de
-    stream_game elles-mêmes épuisées avant que le statut ne soit confirmé
-    terminé — cas théorique, RECONNECT_DELAYS_S n'a en pratique pas de
-    limite de tentatives), LichessGame affiche le toast persistant réseau
-    (inchangé) et termine proprement la partie (statut "unknownFinish"),
-    sans jamais planter."""
+def test_flux_qui_echoue_definitivement_ne_conclut_plus_a_tort_issue415(monkeypatch):
+    """Issue #415 : avant cette issue, un flux fermé sans statut de fin
+    confirmé (ici simulé par une erreur réseau persistante, AVANT même le
+    premier gameState) posait artificiellement self._status=
+    "unknownFinish" et terminait la partie sans vérification — c'est
+    exactement l'incident réel du 14/12/2026 (partie toujours en cours sur
+    Lichess affichée comme annulée). Depuis cette issue, une vérification
+    directe en lecture seule (peek_game_full) est TOUJOURS tentée avant
+    toute conclusion ; si elle échoue elle aussi (réseau toujours
+    indisponible), un message d'incertitude est affiché et la partie N'EST
+    PAS déclarée terminée — jamais une annulation affirmée à tort (voir
+    test_issue415_lichess_unclear_end.py pour la couverture complète des 3
+    issues possibles de cette vérification)."""
     from nicsoft.modes.lichess.errors import LichessNetworkError as _LNE
     events, _actions = _make_recorder(monkeypatch)
-    game, _client = _make_game(FakeTransport())
+    transport = FakeTransport(stream_batches=[[TransportNetworkError("toujours hors ligne")]])
+    game, _client = _make_game(transport)
     game._stream_error = _LNE("flux définitivement perdu")
     game._status = "started"
+    # Le réessai en arrière-plan (délais croissants) est couvert séparément
+    # par test_issue415_lichess_unclear_end.py — neutralisé ici pour ne
+    # vérifier que la première vérification, sans fil résiduel après le test.
+    monkeypatch.setattr(game, "_start_unclear_end_retry_loop", lambda reason: None)
 
     game._handle_stream_closed()
 
     toasts = _events_of(events, "lichess_toast")
     assert toasts and toasts[-1]["persistent"] is True
-    assert toasts[-1]["message_key"] == "lichess.erreur_reseau"
-    assert game.game_over is True
-    assert game._status == "unknownFinish"
+    assert toasts[-1]["message_key"] == "lichess.fin_verification_impossible"
+    assert game.game_over is False
+    assert game._status == "started"
