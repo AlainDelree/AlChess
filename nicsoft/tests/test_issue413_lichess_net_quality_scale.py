@@ -122,7 +122,11 @@ def test_git_short_hash_coherent_avec_git_rev_parse():
         ["git", "rev-parse", "--short", "HEAD"], cwd=str(REPO_ROOT),
         capture_output=True, text=True, timeout=5,
     ).stdout.strip()
-    assert app_version._git_short_hash() == reel
+    # Sur une copie sans historique git (ex. crochet de push), git rev-parse
+    # renvoie une chaîne vide alors que _git_short_hash() renvoie None — les
+    # deux signifient "aucun hash disponible", traités comme équivalents
+    # (issue #414) sans changer le comportement de la fonction elle-même.
+    assert (app_version._git_short_hash() or "") == reel
 
 
 @pytest.mark.parametrize("module", [lichess_client, lichess_transport, lichess_puzzle_client])
