@@ -147,7 +147,7 @@ def _run_check(monkeypatch, status, token="lip_test_token_12345"):
     events = []
     monkeypatch.setattr(lichess_launcher, "send_event", lambda etype, data=None: events.append((etype, data)))
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": token})
-    monkeypatch.setattr(lichess_client, "test_token", lambda t: {"status": status})
+    monkeypatch.setattr(lichess_client, "test_token", lambda t, timeout_s=None: {"status": status})
     lichess_launcher._indicator_history.clear()
     lichess_launcher.check_lichess_network_status()
     return events
@@ -214,7 +214,16 @@ def test_check_network_status_sans_jeton_pas_d_alarme(monkeypatch):
 
 def test_check_network_status_une_seule_verification_a_la_fois(monkeypatch):
     """Verrou non bloquant : un appel reçu pendant qu'une vérification est
-    déjà en cours est ignoré — jamais de requêtes empilées."""
+    déjà en cours est ignoré (jamais de requêtes empilées, jamais un
+    second appel réseau) — mais, depuis l'issue #416 point 2, cet appel
+    ignoré renvoie quand même l'état déjà connu (jamais un nouveau, voir
+    _send_cached_network_status) pour que le navigateur ne reste jamais
+    bloqué en attente d'une réponse qui ne viendrait pas : avant cette
+    issue, un seul appel ignoré de la sorte bloquait silencieusement
+    TOUTES les vérifications suivantes de la minuterie côté navigateur
+    (_lichessNetworkCheckPending jamais relâché) — cause probable du
+    défaut réel constaté par Alain le 14/12/2026 (une seule mesure dans
+    tout le résumé copié)."""
     events = []
     monkeypatch.setattr(lichess_launcher, "send_event", lambda etype, data=None: events.append((etype, data)))
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": "lip_test_token_12345"})
@@ -222,7 +231,7 @@ def test_check_network_status_une_seule_verification_a_la_fois(monkeypatch):
     release = threading.Event()
     entered = threading.Event()
 
-    def slow_test_token(token):
+    def slow_test_token(token, timeout_s=None):
         entered.set()
         release.wait(timeout=2)
         return {"status": "ok"}
@@ -233,13 +242,21 @@ def test_check_network_status_une_seule_verification_a_la_fois(monkeypatch):
     t.start()
     assert entered.wait(timeout=2), "la première vérification n'a jamais démarré"
 
-    # Pendant que la première tourne, un second appel doit être ignoré sans bloquer.
+    # Pendant que la première tourne, un second appel est ignoré (verrou
+    # déjà pris) mais renvoie quand même l'état déjà connu — aucune mesure
+    # réelle encore enregistrée à cet instant (historique vide), donc
+    # "checking"/disponible par défaut, jamais une mesure inventée.
     lichess_launcher.check_lichess_network_status()
-    assert events == []  # le second appel n'a rien émis (verrou déjà pris)
+    assert len(events) == 1
+    etype, data = events[0]
+    assert etype == "lichess_network_status"
+    assert data["state"] == "checking"
+    assert data["available"] is True
 
     release.set()
     t.join(timeout=2)
-    _assert_single_network_status(events, True)
+    assert len(events) == 2
+    _assert_single_network_status([events[1]], True)
 
 
 # ═══════════════════════════════════════════════════════════════════════

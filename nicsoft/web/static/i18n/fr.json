@@ -1090,6 +1090,8 @@
   "lichess.net.explication.execrable": "Lichess répond extrêmement lentement ou de façon très instable — la connexion est à peine utilisable pour jouer.",
   "lichess.net.explication.pas_de_connexion": "Lichess ne répond plus depuis plusieurs vérifications consécutives.",
   "lichess.net.explication.verification": "Vérification de la connexion en cours…",
+  "lichess.net.stabilite_limite_ecart": "Niveau limité à « lente » : connexion instable (pic récent de {max} ms, médiane {mediane} ms). Cette limite disparaîtra dès que les {fenetre} dernières mesures redeviendront stables.",
+  "lichess.net.stabilite_limite_echecs": "Niveau limité à « lente » : connexion instable ({echecs} échec(s) sur {fenetre} mesures récentes). Cette limite disparaîtra dès que les {fenetre} dernières mesures redeviendront stables.",
   "lichess.net.label_derniere_verif": "Dernière vérification",
   "lichess.net.label_temps_reponse": "Temps de réponse",
   "lichess.net.label_mediane_max": "Médiane / maximum récents",

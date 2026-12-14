@@ -930,11 +930,42 @@ let _lichessNetworkCheckPending = false;
 let _lichessNetworkCheckTimer = null;
 let _onLichessConfigScreen = false;  // vrai tant que l'écran config_lichess est affiché
 const LICHESS_NETWORK_CHECK_INTERVAL_MS = 20000;
+// Issue #416, point 3 : intervalle RAPPROCHÉ tant que la dernière mesure
+// connue est "lente" ou pire — pour que l'état de stabilité (fenêtre de
+// _INDICATOR_RECENT_WINDOW mesures côté serveur) se reconstitue plus vite
+// après un incident, sans jamais envoyer de requêtes en rafale (10s reste
+// largement au-dessus de toute mesure réelle observée). Retour automatique
+// à l'intervalle normal dès que l'état redevient "correcte" ou mieux.
+const LICHESS_NETWORK_CHECK_INTERVAL_FAST_MS = 10000;
+const _LICHESS_NET_SLOW_STATES_FOR_INTERVAL = new Set(["lente", "tres_lente", "execrable", "pas_de_connexion"]);
+let _lichessNetworkCheckIntervalMs = LICHESS_NETWORK_CHECK_INTERVAL_MS;
 
 function _lichessNetworkCheckNow() {
   if (_lichessNetworkCheckPending) return;
   _lichessNetworkCheckPending = true;
   sendAction({ type: "lichess_network_check" });
+}
+
+// Point d'entrée UNIQUE pour (re)démarrer la minuterie (voir
+// test_issue412_lichess_net_indicator_e2e.py::test_appjs_minuterie_config_lichess_reutilisee_jamais_une_seconde
+// — un seul appel à la primitive native de minuterie doit exister dans
+// tout le fichier) : aussi bien l'entrée sur l'écran que l'ajustement
+// d'intervalle (issue #416, point 3) passent par cette même fonction.
+function _lichessNetworkSetInterval(ms) {
+  _lichessNetworkCheckIntervalMs = ms;
+  if (_lichessNetworkCheckTimer) clearInterval(_lichessNetworkCheckTimer);
+  _lichessNetworkCheckTimer = setInterval(_lichessNetworkCheckNow, ms);
+}
+
+// Issue #416, point 3 : appelée à chaque "lichess_network_status" reçu —
+// ne change rien si l'intervalle voulu est déjà celui en cours (pas de
+// redémarrage inutile de la minuterie).
+function _lichessNetworkMaybeAdjustInterval() {
+  if (!_onLichessConfigScreen) return;
+  const desired = _LICHESS_NET_SLOW_STATES_FOR_INTERVAL.has(_lichessNetIndicatorState)
+    ? LICHESS_NETWORK_CHECK_INTERVAL_FAST_MS : LICHESS_NETWORK_CHECK_INTERVAL_MS;
+  if (desired === _lichessNetworkCheckIntervalMs) return;
+  _lichessNetworkSetInterval(desired);
 }
 
 // Évènements de connexion du navigateur (issue #368, partie 1, point c) —
@@ -963,6 +994,12 @@ window.addEventListener("offline", () => {
 let _lichessNetIndicatorState = null;       // null tant qu'aucune mesure reçue : "checking"
 let _lichessNetModalSnapshot = null;        // dernier payload reçu, pour le bouton Copier
 let _lichessCadenceFit = null;              // dernière table famille -> verdict reçue (issue #413)
+// Issue #416, point 0 : vrai tant que la fenêtre de détails est ouverte —
+// permet de la rafraîchir EN DIRECT à chaque nouvelle mesure reçue
+// (lichess_network_status) sans jamais la rouvrir/refermer ni lui voler le
+// focus une seconde fois (voir socket.on("lichess_network_status"...) et
+// socket.on("lichess_network_indicator_snapshot"...) plus bas).
+let _lichessNetModalOpen = false;
 
 // Échelle de qualité (issue #413, du meilleur au pire) — remplace les
 // quatre anciens états bon/lent/instable/hors_ligne de #412. Valeurs
@@ -1081,10 +1118,12 @@ window.addEventListener("online", _lichessNetIndicatorRender);
 window.addEventListener("offline", _lichessNetIndicatorRender);
 
 function lichessNetIndicatorOpen() {
+  _lichessNetModalOpen = true;
   socket.emit("lichess_network_indicator_details", {});
 }
 
 function lichessNetIndicatorClose() {
+  _lichessNetModalOpen = false;
   const overlay = document.getElementById("lichess-net-modal-overlay");
   if (overlay) overlay.classList.remove("open");
 }
@@ -1104,10 +1143,60 @@ function _lichessNetFmtMs(ms) {
   return (typeof ms === "number") ? Math.round(ms) + " ms" : "—";
 }
 
+function _lichessNetFmtMsValue(ms) {
+  return (typeof ms === "number") ? Math.round(ms) : "—";
+}
+
+// Issue #416, point 6 : explique le plafond "lente" posé par instabilité
+// (voir game_manager_modes/lichess.py::_stability_cap_info — règle ET
+// seuils INCHANGÉS depuis #413, seulement expliqués ici) — chiffres réels
+// de la fenêtre récente, jamais un texte générique. Absent/inactif ->
+// chaîne vide (ligne masquée).
+function _lichessNetStabilityCapText(cap) {
+  if (!cap || !cap.active) return "";
+  const vars = {
+    max: _lichessNetFmtMsValue(cap.max_elapsed_ms),
+    mediane: _lichessNetFmtMsValue(cap.median_elapsed_ms),
+    echecs: cap.failures_recent || 0,
+    fenetre: cap.recent_window || 0,
+  };
+  const key = cap.reason === "echecs" ? "lichess.net.stabilite_limite_echecs" : "lichess.net.stabilite_limite_ecart";
+  return t(key, vars);
+}
+
+function _lichessNetRenderStabilityCap(data) {
+  const el = document.getElementById("lichess-net-modal-stability");
+  if (!el) return;
+  const texte = _lichessNetStabilityCapText(data && data.stability_cap);
+  el.textContent = texte;
+  el.classList.toggle("hidden", !texte);
+}
+
+// Issue #416, point 0 : liste "Dernières vérifications" visible DANS la
+// fenêtre (pas seulement dans le résumé copié) — reconstruite entièrement
+// à chaque rafraîchissement (historique court, jamais d'animation à
+// préserver) ; même ordre/texte que _lichessNetSummaryText ci-dessous,
+// jamais une seconde mise en forme.
+function _lichessNetRenderHistoryList(data) {
+  const list = document.getElementById("lichess-net-modal-history");
+  if (!list) return;
+  list.innerHTML = "";
+  (data.history || []).forEach(m => {
+    const li = document.createElement("li");
+    li.textContent = t("lichess.net.resume_ligne", {
+      heure: _lichessNetFmtTime(m.ts),
+      resultat: t(m.ok ? "lichess.net.resume_ok" : "lichess.net.resume_echec"),
+      ms: _lichessNetFmtMs(m.elapsed_ms),
+    });
+    list.appendChild(li);
+  });
+}
+
 function _lichessNetRenderModal(data) {
   const state = (data && data.state) || "checking";
   const explainEl = document.getElementById("lichess-net-modal-explain");
   if (explainEl) explainEl.textContent = t(_LICHESS_NET_EXPLAIN_KEY[state] || _LICHESS_NET_EXPLAIN_KEY.checking);
+  _lichessNetRenderStabilityCap(data);
   const lastEl = document.getElementById("lichess-net-modal-last");
   if (lastEl) lastEl.textContent = _lichessNetFmtTime(data.last_check_ts);
   const elapsedEl = document.getElementById("lichess-net-modal-elapsed");
@@ -1127,6 +1216,7 @@ function _lichessNetRenderModal(data) {
     const key = _LICHESS_CADENCE_VERDICT_KEY[fit[fam]];
     el.textContent = key ? t(key) : "—";
   });
+  _lichessNetRenderHistoryList(data);
   const fallback = document.getElementById("lichess-net-modal-fallback");
   if (fallback) { fallback.style.display = "none"; fallback.value = ""; }
 }
@@ -1140,6 +1230,10 @@ function _lichessNetSummaryText(data) {
     t("lichess.net.resume_titre"),
     t("lichess.net.resume_genere_le", { date: new Date().toLocaleString() }),
     t("lichess.net.resume_etat", { etat: t(_LICHESS_NET_LABEL_KEY[state]) }),
+  ];
+  const capTexte = _lichessNetStabilityCapText(data.stability_cap);
+  if (capTexte) lines.push(capTexte);
+  lines.push(
     t("lichess.net.resume_derniere_verif", { valeur: _lichessNetFmtTime(data.last_check_ts) }),
     t("lichess.net.resume_temps_reponse", { valeur: _lichessNetFmtMs(data.last_elapsed_ms) }),
     t("lichess.net.resume_mediane", { valeur: _lichessNetFmtMs(data.median_elapsed_ms) }),
@@ -1149,7 +1243,7 @@ function _lichessNetSummaryText(data) {
     t("lichess.net.resume_version", { valeur: data.app_version || "—" }),
     "",
     t("lichess.net.resume_cadence_titre"),
-  ];
+  );
   const fit = data.cadence_fit || {};
   _LICHESS_CADENCE_FAMILIES.forEach((fam) => {
     const key = _LICHESS_CADENCE_VERDICT_KEY[fit[fam]];
@@ -2318,8 +2412,7 @@ socket.on("app_state", (data) => {
     if (!_onLichessConfigScreen) {
       _onLichessConfigScreen = true;
       _lichessNetworkCheckNow();
-      if (_lichessNetworkCheckTimer) clearInterval(_lichessNetworkCheckTimer);
-      _lichessNetworkCheckTimer = setInterval(_lichessNetworkCheckNow, LICHESS_NETWORK_CHECK_INTERVAL_MS);
+      _lichessNetworkSetInterval(LICHESS_NETWORK_CHECK_INTERVAL_MS);
     }
   } else if (_onLichessConfigScreen) {
     _onLichessConfigScreen = false;
@@ -2977,15 +3070,33 @@ socket.on("lichess_network_status", (data) => {
     _lichessCadenceFit = data.cadence_fit;
   }
   _lichessUpdateCadenceMention();
+  // Issue #416, point 3 : intervalle rapproché tant que la connexion reste
+  // dégradée, normal sinon — jamais de requêtes en rafale (voir
+  // _lichessNetworkMaybeAdjustInterval ci-dessus).
+  _lichessNetworkMaybeAdjustInterval();
+  // Issue #416, point 0 : la fenêtre de détails, si ouverte, se rafraîchit
+  // EN DIRECT à chaque nouvelle mesure — jamais fermée/rouverte (voir
+  // socket.on("lichess_network_indicator_snapshot"...) ci-dessous, qui ne
+  // (re)focalise/n'(ré)ouvre que la toute première fois). Aucun appel
+  // réseau supplémentaire : get_lichess_network_indicator_snapshot() ne
+  // fait que relire l'historique déjà en mémoire côté serveur.
+  if (_lichessNetModalOpen) socket.emit("lichess_network_indicator_details", {});
 });
 
 socket.on("lichess_network_indicator_snapshot", (data) => {
   _lichessNetModalSnapshot = data || null;
   _lichessNetRenderModal(data || {});
   const overlay = document.getElementById("lichess-net-modal-overlay");
+  const dejaOuverte = overlay && overlay.classList.contains("open");
   if (overlay) overlay.classList.add("open");
-  const closeBtn = document.getElementById("lichess-net-modal-close");
-  if (closeBtn) closeBtn.focus();
+  // Issue #416, point 0 : ne (re)focalise jamais sur un rafraîchissement
+  // de la fenêtre déjà ouverte (sans quoi le focus clavier de
+  // l'utilisateur serait volé toutes les quelques secondes) — seulement à
+  // l'ouverture initiale, comme avant cette issue.
+  if (!dejaOuverte) {
+    const closeBtn = document.getElementById("lichess-net-modal-close");
+    if (closeBtn) closeBtn.focus();
+  }
 });
 
 // Tableau de bord des problèmes par thème (issue #388, point 2) — poussé

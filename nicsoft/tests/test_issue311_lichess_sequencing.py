@@ -287,11 +287,13 @@ def test_statut_inattendu_non_demande_produit_message_explicite(monkeypatch, sta
     game_over_states = [d for s, d in states if s == "game_over"]
     assert game_over_states == []  # jamais affiché comme un game_over normal
     # Issue #415, point 3 : signal bip + LED désormais émis pour toute fin
-    # inattendue (jamais avant cette issue) — bip double émis par un fil
-    # dédié (_hardware_beep), laissé le temps de s'exécuter (même motif
-    # que test_issue334_lichess_opponent_claim.py::_wait_double_beep).
-    real_time.sleep(game_mod._DOUBLE_BEEP_GAP_S + 0.15)
-    assert game.nl_inst.beeped == 2
+    # inattendue (jamais avant cette issue) — bip TRIPLE depuis l'issue
+    # #416, point 7 (toute fin de partie sonne pareil), émis par un fil
+    # dédié (_hardware_beep), laissé le temps de s'exécuter (2 intervalles
+    # _DOUBLE_BEEP_GAP_S, même motif que
+    # test_issue334_lichess_opponent_claim.py::_wait_double_beep).
+    real_time.sleep(2 * game_mod._DOUBLE_BEEP_GAP_S + 0.15)
+    assert game.nl_inst.beeped == 3
     assert game.nl_inst.signal_calls == [game_mod._UNEXPECTED_END_SIG_NUM]
 
 

@@ -196,6 +196,33 @@
     .lichess-net-modal-actions { display: flex; gap: 0.75rem; justify-content: center; margin-top: 0.75rem; }
     #lichess-net-modal-fallback { margin-top: 0.75rem; }
 
+    /* Explication du plafond de stabilité (issue #416, point 6) — même
+       variante amber que la mention de cadence "déconseillée"
+       (.lichess-info-banner.lichess-banner-warning, contraste déjà
+       vérifié) ; masquée tant qu'aucun plafond n'est actif. */
+    #lichess-net-modal-stability { text-align: left; margin: 0 0 0.75rem; }
+    #lichess-net-modal-stability.hidden { display: none; }
+
+    /* Liste "Dernières vérifications" (issue #416, point 0) — rafraîchie
+       en direct tant que la fenêtre reste ouverte ; plafonnée + défilante
+       (jusqu'à 30 mesures, _INDICATOR_HISTORY_MAXLEN) pour ne pas allonger
+       indéfiniment la fenêtre (même motif que #lichess-net-modal-overlay
+       .card ci-dessous). */
+    .lichess-net-modal-history {
+      list-style: none;
+      margin: 0 0 0.75rem;
+      padding: 0.375rem 0.625rem;
+      max-height: 8rem;
+      overflow-y: auto;
+      font-size: 0.78rem;
+      color: #1a2a3a;
+      text-align: left;
+      background: #eef3f8;
+      border: 1px solid #c2d4e8;
+      border-radius: 0.375rem;
+    }
+    .lichess-net-modal-history li { padding: 0.0625rem 0; }
+
     /* Titre de section "Adéquation à la cadence" (#413) — sans ces deux
        règles, <h3>/<p> retombaient sur la taille par défaut du navigateur
        (bien plus grande que les libellés rem de la fenêtre), donnant

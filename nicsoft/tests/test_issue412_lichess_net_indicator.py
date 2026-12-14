@@ -134,7 +134,7 @@ def test_indicator_record_aucune_donnee_personnelle_dans_le_journal(caplog):
 
 def test_check_network_status_alimente_la_fenetre_partagee(monkeypatch):
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": "lip_x"})
-    monkeypatch.setattr(lichess_client, "test_token", lambda t: {"status": "ok"})
+    monkeypatch.setattr(lichess_client, "test_token", lambda t, timeout_s=None: {"status": "ok"})
     monkeypatch.setattr(lichess_launcher, "send_event", lambda *a, **k: None)
     assert len(lichess_launcher._indicator_history) == 0
     lichess_launcher.check_lichess_network_status()

@@ -1087,13 +1087,14 @@ class LichessGame(threading.Thread):
     # réutilisé — nl_inst.beep(), voir driver.py — qui ne dépend d'aucun
     # état de focus/premier-plan du navigateur).
 
-    def _hardware_beep(self, reason: str, double: bool = False) -> None:
-        """Bip matériel de l'échiquier physique — `double` pour un signal
-        distinct (nulle proposée / fin de partie provoquée par l'adversaire),
-        deux bips espacés de _DOUBLE_BEEP_GAP_S émis par un fil dédié pour ne
-        jamais bloquer la boucle de jeu (jamais de time.sleep() dans le fil
-        principal pour un simple signal sonore)."""
-        total = 2 if double else 1
+    def _hardware_beep(self, reason: str, double: bool = False, triple: bool = False) -> None:
+        """Bip matériel de l'échiquier physique — `double`/`triple` pour un
+        signal distinct (nulle proposée / fin de partie provoquée par
+        l'adversaire / fin de partie, issue #416 point 7), bips espacés de
+        _DOUBLE_BEEP_GAP_S émis par un fil dédié pour ne jamais bloquer la
+        boucle de jeu (jamais de time.sleep() dans le fil principal pour un
+        simple signal sonore)."""
+        total = 3 if triple else (2 if double else 1)
 
         def _emit_one(n: int) -> None:
             try:
@@ -1102,14 +1103,28 @@ class LichessGame(threading.Thread):
                 logger.debug("Bip matériel (%s, %d/%d) échoué : %s", reason, n, total, exc)
             self._game_log.state_change(f"bip émis — {reason} ({n}/{total}).")
 
-        if double:
-            def _twice():
-                _emit_one(1)
-                time.sleep(_DOUBLE_BEEP_GAP_S)
-                _emit_one(2)
-            threading.Thread(target=_twice, daemon=True, name="lichess_beep").start()
+        if total > 1:
+            def _repeter():
+                for n in range(1, total + 1):
+                    _emit_one(n)
+                    if n < total:
+                        time.sleep(_DOUBLE_BEEP_GAP_S)
+            threading.Thread(target=_repeter, daemon=True, name="lichess_beep").start()
         else:
             _emit_one(1)
+
+    def _signal_game_end_beep(self, reason: str) -> None:
+        """Issue #416, point 7 : triple bip AUDIBLE à la fin de TOUTE
+        partie Lichess menée à son terme (victoire, défaite, nulle,
+        abandon, temps écoulé, annulation confirmée, fin inattendue) —
+        jamais quand l'utilisateur quitte lui-même le mode ou la partie
+        AVANT qu'elle soit finie (retour au menu en cours de partie, voir
+        self._back_menu_requested dans _finalize ci-dessous, qui ne
+        l'appelle alors jamais). Toujours émis, indépendamment de la case
+        « Bip quand l'adversaire joue » (comme _signal_game_start/
+        _signal_unexpected_end) — appelée une seule fois par partie, depuis
+        _finalize (jamais deux bips triples pour la même fin)."""
+        self._hardware_beep(reason, triple=True)
 
     def _maybe_beep_opponent(self, reason: str, double: bool = False) -> None:
         """N'émet le bip que si la case « Bip quand l'adversaire joue » est
@@ -2842,7 +2857,11 @@ class LichessGame(threading.Thread):
         )
         if self.opponent_caused_end:
             self._light_opponent_half(f"fin de partie — statut={self._status}")
-            self._maybe_beep_opponent(f"fin de partie — statut={self._status}", double=True)
+            # Issue #416, point 7 : triple bip unconditionnel (remplace
+            # l'ancien bip double gated par la case « Bip quand
+            # l'adversaire joue », qui ne concernait que les coups
+            # adverses pendant la partie, jamais la FIN de partie elle-même).
+            self._signal_game_end_beep(f"fin de partie — statut={self._status}")
             # Issue #395, point 1 : posé AVANT set_app_state("game_over", ...)
             # ci-dessous (même thread, aucun sleep entre les deux) — pour que
             # _join_lichess_launcher_thread ne puisse jamais observer l'état
@@ -2867,6 +2886,16 @@ class LichessGame(threading.Thread):
                 self.nl_inst.turn_off_all_leds()
             except Exception as exc:
                 logger.debug("Extinction LEDs (fin partie Lichess) échouée : %s", exc)
+            # Issue #416, point 7 : fin de partie provoquée par
+            # l'utilisateur lui-même (son propre mat, nulle acceptée,
+            # abandon via le bouton Abandonner...) — triple bip quand même,
+            # SAUF s'il a simplement quitté le mode/la partie avant qu'elle
+            # soit finie (self._back_menu_requested, voir la docstring de
+            # _finalize) ni pour un abandon converti en annulation Lichess
+            # (statut "aborted", moins de 2 coups joués — jamais dans
+            # is_real_end_status, aucune vraie partie n'a eu lieu).
+            if is_real_end_status and not self._back_menu_requested:
+                self._signal_game_end_beep(f"fin de partie — statut={self._status}")
 
         try:
             title_key, title_vars = self._title_for_status()
@@ -2977,8 +3006,7 @@ class LichessGame(threading.Thread):
         )
 
     def _signal_unexpected_end(self) -> None:
-        """Issue #415, point 3 : bip double (comme les autres alertes
-        "importantes" de fin de partie, #331) + pattern LED TRANSITOIRE
+        """Issue #415, point 3 : signal dédié + pattern LED TRANSITOIRE
         (signal_lights, ~1.5s, auto-éteint — jamais le pattern persistant
         de _light_opponent_half : aucune attente d'acquittement bloquante
         côté Python pour une fin inattendue, voir run()/
@@ -2986,8 +3014,12 @@ class LichessGame(threading.Thread):
         jamais utilisé ailleurs dans ce module, pour rester visuellement
         distinct du signal de début de partie (7, échiquier plein) et du
         pattern persistant adversaire. Toujours émis, indépendamment de la
-        case « Bip quand l'adversaire joue » (comme _signal_game_start)."""
-        self._hardware_beep(f"fin de partie inattendue (statut={self._status})", double=True)
+        case « Bip quand l'adversaire joue » (comme _signal_game_start).
+        Issue #416, point 7 : bip désormais TRIPLE (comme toute fin de
+        partie, voir _signal_game_end_beep) — remplace l'ancien bip double
+        propre à #415 pour que la fin inattendue sonne comme toute autre
+        fin de partie, jamais un signal différent."""
+        self._signal_game_end_beep(f"fin de partie inattendue (statut={self._status})")
         try:
             self.nl_inst.signal_lights(_UNEXPECTED_END_SIG_NUM)
         except Exception as exc:

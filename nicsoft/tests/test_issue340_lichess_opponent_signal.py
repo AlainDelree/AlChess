@@ -39,8 +39,10 @@ partagées par les deux fichiers).
 """
 import pytest
 
+import time as real_time
+
 import nicsoft.core.config_manager as cm
-from nicsoft.modes.lichess.game import _RANKS_1_4_LIT, _RANKS_5_6_LIT, _RANKS_5_8_LIT
+from nicsoft.modes.lichess.game import _DOUBLE_BEEP_GAP_S, _RANKS_1_4_LIT, _RANKS_5_6_LIT, _RANKS_5_8_LIT
 from nicsoft.tests.test_issue309_lichess_l2a import FakeTransport, _ok
 from nicsoft.tests.test_issue331_lichess_opponent_alerts import _AlertBoard, _make_game, _started
 from nicsoft.tests.test_issue334_lichess_opponent_claim import _wait_double_beep
@@ -243,6 +245,13 @@ def test_signal_devenant_du_pendant_coup_affiche_est_differe_puis_pose(isolated_
     ("lichess_claim_draw", "claim_draw", "draw"),
 ])
 def test_reclamation_reussie_par_l_utilisateur_n_alerte_pas(isolated_config, monkeypatch, atype, client_attr, status):
+    """Non-régression #340, point 10 : aucun signal « adversaire » (LED
+    persistante/bip double dédié à cette cause) n'est reposé après une
+    réclamation réussie par l'utilisateur. Depuis l'issue #416, point 7,
+    la fin de partie elle-même (victoire/nulle par réclamation, un vrai
+    statut de fin) déclenche quand même le triple bip UNCONDITIONNEL commun
+    à toute fin de partie — ce n'est pas le signal « adversaire » testé
+    ici, qui reste bien absent (LED)."""
     board = _AlertBoard()
     game, client, events, _, actions = _make_game(
         monkeypatch, nl_inst=board, transport=FakeTransport(requests=[_ok({"ok": True})]),
@@ -251,7 +260,7 @@ def test_reclamation_reussie_par_l_utilisateur_n_alerte_pas(isolated_config, mon
     game._handle_stream_event({"type": "opponentGone", "gone": True, "claimWinInSeconds": 0})
     assert game._opponent_gone_claimable is True
     leds_off_before = board.leds_off_count
-    beep_count_before = board.beep_count
+    board.beep_count = 0
 
     actions.put({"type": atype})
     game._process_browser_actions()
@@ -270,7 +279,11 @@ def test_reclamation_reussie_par_l_utilisateur_n_alerte_pas(isolated_config, mon
     # Les LED encore allumées (signal réclamable) sont éteintes, aucun
     # nouveau signal « fin de partie adversaire » n'est posé.
     assert board.leds_off_count == leds_off_before + 1
-    assert board.beep_count == beep_count_before  # aucun bip supplémentaire
+    # Issue #416, point 7 : triple bip commun à TOUTE fin de partie réelle
+    # (ici victoire/nulle par réclamation) — distinct du signal « adversaire
+    # parti » (LED) vérifié ci-dessus, qui lui reste bien absent.
+    real_time.sleep(2 * _DOUBLE_BEEP_GAP_S + 0.15)
+    assert board.beep_count == 3
 
 
 def events_last(events, etype):

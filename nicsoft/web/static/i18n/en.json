@@ -1090,6 +1090,8 @@
   "lichess.net.explication.execrable": "Lichess is responding extremely slowly or very unreliably — the connection is barely usable for playing.",
   "lichess.net.explication.pas_de_connexion": "Lichess has not responded for several consecutive checks.",
   "lichess.net.explication.verification": "Checking the connection…",
+  "lichess.net.stabilite_limite_ecart": "Level capped to \"slow\": unstable connection (recent spike of {max} ms, median {mediane} ms). This cap will lift once the last {fenetre} checks are stable again.",
+  "lichess.net.stabilite_limite_echecs": "Level capped to \"slow\": unstable connection ({echecs} failure(s) out of {fenetre} recent checks). This cap will lift once the last {fenetre} checks are stable again.",
   "lichess.net.label_derniere_verif": "Last check",
   "lichess.net.label_temps_reponse": "Response time",
   "lichess.net.label_mediane_max": "Recent median / maximum",

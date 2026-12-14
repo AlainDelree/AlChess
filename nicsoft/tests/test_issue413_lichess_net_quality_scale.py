@@ -387,7 +387,7 @@ def test_snapshot_app_version_jamais_0_0_0():
 
 def test_check_network_status_emet_cadence_fit(monkeypatch):
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": "lip_x"})
-    monkeypatch.setattr(lichess_client, "test_token", lambda t: {"status": "ok"})
+    monkeypatch.setattr(lichess_client, "test_token", lambda t, timeout_s=None: {"status": "ok"})
     captured = []
     monkeypatch.setattr(lichess_launcher, "send_event", lambda etype, data=None: captured.append((etype, data)))
     lichess_launcher.check_lichess_network_status()

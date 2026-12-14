@@ -285,11 +285,13 @@ def test_fin_inattendue_confirmee_declenche_bip_et_led_distincts(monkeypatch):
 
     game._finalize()
 
-    # Bip double émis par un fil dédié (_hardware_beep) — laissé le temps
-    # de s'exécuter (même motif que
+    # Bip TRIPLE (issue #416, point 7 : remplace le bip double d'origine
+    # de #415 — toute fin de partie, inattendue ou non, sonne désormais
+    # pareil) émis par un fil dédié (_hardware_beep) — laissé le temps de
+    # s'exécuter (2 intervalles _DOUBLE_BEEP_GAP_S, même motif que
     # test_issue334_lichess_opponent_claim.py::_wait_double_beep).
-    real_time.sleep(_DOUBLE_BEEP_GAP_S + 0.15)
-    assert board.beep_count == 2
+    real_time.sleep(2 * _DOUBLE_BEEP_GAP_S + 0.15)
+    assert board.beep_count == 3
     assert board.signal_calls == [_UNEXPECTED_END_SIG_NUM]
     # Jamais turn_off_all_leds() juste après : viderait la file LED et
     # annulerait le signal avant même son affichage (voir

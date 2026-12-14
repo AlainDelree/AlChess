@@ -175,6 +175,17 @@ _INDICATOR_UNSTABLE_SPREAD_RATIO = 3.0
 # Reprend telle quelle la règle "hors ligne" de #412 (seuil inchangé).
 _INDICATOR_OFFLINE_CONSECUTIVE_FAILURES = 3
 
+# Issue #416, point 2 : délai d'abandon DÉDIÉ à cette vérification
+# périodique (plus court que _TIMEOUT_S=10s par défaut de test_token) —
+# une vérification anormalement lente doit échouer (-> enregistrée comme
+# telle) plutôt que de garder le verrou _lichess_network_check_lock
+# pendant la totalité du délai par défaut, ce qui retarderait d'autant la
+# vérification suivante. Resté au-dessus de la mesure réelle la plus
+# lente mais fonctionnelle observée par Alain (3714 ms, 14/12/2026,
+# 20:15:20) pour ne jamais transformer une connexion lente mais qui
+# répond en échec artificiel.
+_INDICATOR_CHECK_TIMEOUT_S = 8
+
 # Issue #413 : échelle de qualité à 6 niveaux (du meilleur au pire), fondée
 # sur des seuils de temps de réponse NOMMÉS — mesurés sur une requête HTTPS
 # complète vers Lichess (test_token), donc plus longue qu'un simple ping.
@@ -342,12 +353,55 @@ def _indicator_peek_state() -> str:
     return compute_network_indicator_state(history_snapshot)
 
 
+def _stability_cap_info(history_snapshot: list) -> dict | None:
+    """Issue #416, point 6 : explique pourquoi le niveau affiché est
+    plafonné à "lente" par instabilité (_is_unstable, règle ET seuils
+    INCHANGÉS depuis #413) — seulement quand ce plafond change RÉELLEMENT
+    le résultat (la dernière mesure, prise seule, aurait été classée
+    meilleure que "lente") ; une dernière mesure déjà "lente" ou pire par
+    elle-même n'a besoin d'aucune explication supplémentaire.
+
+    Essai réel d'Alain (14/12/2026, 20:19) : dernier temps 118 ms
+    (« excellente » pris isolément), médiane 130 ms, maximum récent
+    5776 ms -> "Connexion lente" affiché sans qu'aucun chiffre n'explique
+    pourquoi. Retourne None si le plafond ne s'applique pas ou ne change
+    rien, sinon un dict {"active": True, "reason": "ecart"|"echecs",
+    "max_elapsed_ms", "median_elapsed_ms", "failures_recent",
+    "recent_window"} — mêmes chiffres que ceux utilisés par
+    _is_unstable()/le reste du panneau, jamais un second calcul."""
+    if not history_snapshot:
+        return None
+    recent = history_snapshot[-_INDICATOR_RECENT_WINDOW:]
+    if not _is_unstable(recent):
+        return None
+    last = history_snapshot[-1]
+    raw_level = _speed_level_for_elapsed_ms(last.get("elapsed_ms") if last["ok"] else None)
+    floor_idx = _QUALITY_LEVELS_ORDER.index("lente")
+    if _QUALITY_LEVELS_ORDER.index(raw_level) >= floor_idx:
+        return None  # déjà "lente" ou pire sans correction : rien à expliquer
+    failures_recent = sum(1 for m in recent if not m["ok"])
+    elapsed_values = [m["elapsed_ms"] for m in recent if m["ok"] and m.get("elapsed_ms") is not None]
+    reason = "echecs" if failures_recent >= _INDICATOR_UNSTABLE_MIN_FAILURES else "ecart"
+    return {
+        "active": True,
+        "reason": reason,
+        "max_elapsed_ms": max(elapsed_values) if elapsed_values else None,
+        "median_elapsed_ms": statistics.median(elapsed_values) if elapsed_values else None,
+        "failures_recent": failures_recent,
+        "recent_window": _INDICATOR_RECENT_WINDOW,
+    }
+
+
 def get_lichess_network_indicator_snapshot() -> dict:
     """Détails pour la fenêtre ouverte par un clic sur l'indicateur (issue
     #412 ; échelle de qualité et table d'adéquation par cadence : issue
-    #413) — purement en mémoire, aucun appel réseau ici (on réutilise les
-    mesures déjà faites par les vérifications existantes). Aucune donnée
-    personnelle (pas de jeton, pseudo Lichess ni adresse IP)."""
+    #413 ; explication du plafond de stabilité : issue #416, point 6) —
+    purement en mémoire, aucun appel réseau ici (on réutilise les mesures
+    déjà faites par les vérifications existantes). Aucune donnée
+    personnelle (pas de jeton, pseudo Lichess ni adresse IP). Réémis par
+    le navigateur (app.js) à chaque nouvelle mesure reçue tant que la
+    fenêtre reste ouverte (issue #416, point 0) — jamais un second calcul,
+    cette fonction reste la source unique."""
     with _indicator_lock:
         history_snapshot = list(_indicator_history)
     state = compute_network_indicator_state(history_snapshot)
@@ -366,6 +420,7 @@ def get_lichess_network_indicator_snapshot() -> dict:
         "history": history_snapshot,
         "app_version": _alchess_version(),
         "cadence_fit": cadence_fit_for_state(state),
+        "stability_cap": _stability_cap_info(history_snapshot),
     }
 
 
@@ -374,6 +429,37 @@ def _alchess_version() -> str:
     nicsoft/utils/app_version.py pour la cause du défaut d'origine)."""
     from nicsoft.utils.app_version import get_app_version
     return get_app_version()
+
+
+def _send_cached_network_status(reason: str) -> None:
+    """Issue #416, point 2 : une vérification ignorée (verrou déjà pris
+    par une autre, voir check_lichess_network_status ci-dessous) ne doit
+    JAMAIS laisser le navigateur sans réponse — app.js attend
+    `lichess_network_status` pour relâcher `_lichessNetworkCheckPending`
+    avant de pouvoir déclencher la vérification suivante ; sans cet envoi,
+    une seule collision (ex. la vérification lancée par l'entrée sur
+    l'écran, alchess.py, et celle lancée par le navigateur au même instant)
+    bloquait silencieusement TOUTES les vérifications suivantes de la
+    minuterie (#416 — cause probable du défaut réel observé par Alain le
+    14/12/2026 : une seule mesure dans tout le résumé copié, malgré une
+    connexion lente de 3,7 s qui laissait largement le temps à ce genre de
+    collision). Renvoie l'état déjà connu (dernière mesure RÉELLE, jamais
+    une nouvelle) — la connexion affichée ne change pas, sans trou ni
+    régression visible, exactement ce qu'il y avait avant la collision."""
+    with _indicator_lock:
+        history_snapshot = list(_indicator_history)
+    state = compute_network_indicator_state(history_snapshot)
+    last = history_snapshot[-1] if history_snapshot else None
+    logger_lichess.info(
+        "Lichess : vérification réseau ignorée (%s) — état inchangé renvoyé (%s).",
+        reason, state,
+    )
+    send_event("lichess_network_status", {
+        "available": bool(last["ok"]) if last else True,
+        "state": state,
+        "elapsed_ms": last.get("elapsed_ms") if last else None,
+        "cadence_fit": cadence_fit_for_state(state),
+    })
 
 
 def check_lichess_network_status() -> None:
@@ -387,16 +473,25 @@ def check_lichess_network_status() -> None:
     réseau fonctionne, donc `available=True` ; seul un vrai échec réseau
     (`test_token` -> "network_error") vaut `available=False`. Verrou non
     bloquant : un appel reçu pendant qu'une vérification est déjà en cours
-    est simplement ignoré (jamais de requêtes empilées) — le prochain
-    évènement (minuterie ou connexion navigateur, côté JS) en déclenchera
-    une nouvelle.
+    est simplement ignoré (jamais de requêtes empilées, voir
+    _INDICATOR_CHECK_TIMEOUT_S ci-dessus pour la borne de durée d'une
+    vérification) — mais toujours en renvoyant l'état déjà connu
+    (_send_cached_network_status, issue #416 point 2) pour que le
+    navigateur puisse déclencher la prochaine à l'heure dite, sans jamais
+    rester bloqué en silence.
 
     Issue #412 : cette même vérification alimente aussi l'indicateur
     "baromètre" permanent (`state`/`elapsed_ms` ajoutés au payload, voir
     _indicator_record ci-dessus) — jamais un second appel réseau. Le cas
     "sans jeton" ci-dessous ne fait toujours aucun appel ni aucun
-    enregistrement (rien à mesurer)."""
+    enregistrement (rien à mesurer).
+
+    Issue #416, point 4 : une ligne courte est journalisée (INFO,
+    niclink.log) pour CHAQUE vérification réellement effectuée (heure
+    automatique, résultat, durée) ou ignorée (verrou déjà pris) — pour
+    pouvoir contrôler après coup le rythme réel des vérifications."""
     if not _lichess_network_check_lock.acquire(blocking=False):
+        _send_cached_network_status("une vérification est déjà en cours")
         return
     try:
         token = (load_config().get("lichess_token") or "").strip()
@@ -408,10 +503,14 @@ def check_lichess_network_status() -> None:
             return
         from nicsoft.modes.lichess.client import test_token
         start = time.monotonic()
-        result = test_token(token)
+        result = test_token(token, timeout_s=_INDICATOR_CHECK_TIMEOUT_S)
         elapsed_ms = (time.monotonic() - start) * 1000.0
         ok = result.get("status") != "network_error"
         state = _indicator_record(ok, elapsed_ms)
+        logger_lichess.info(
+            "Lichess : vérification réseau — résultat=%s, durée=%.0f ms, état=%s.",
+            "ok" if ok else "échec", elapsed_ms, state,
+        )
         send_event("lichess_network_status", {
             "available": ok, "state": state, "elapsed_ms": elapsed_ms,
             "cadence_fit": cadence_fit_for_state(state),

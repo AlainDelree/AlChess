@@ -2505,6 +2505,9 @@
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="lichess-net-modal-title" style="max-width:28rem;">
     <h2 id="lichess-net-modal-title" data-i18n="lichess.net.modal_titre">État de la connexion Lichess</h2>
     <p id="lichess-net-modal-explain" style="font-size:0.85rem; color:#1a2a3a;"></p>
+    <!-- Explication du plafond de stabilité (issue #416, point 6) —
+         masquée (classe hidden) tant qu'aucun plafond n'est actif. -->
+    <p id="lichess-net-modal-stability" class="lichess-info-banner lichess-banner-warning hidden"></p>
     <dl class="lichess-net-modal-details">
       <dt data-i18n="lichess.net.label_derniere_verif">Dernière vérification</dt><dd id="lichess-net-modal-last"></dd>
       <dt data-i18n="lichess.net.label_temps_reponse">Temps de réponse</dt><dd id="lichess-net-modal-elapsed"></dd>
@@ -2523,6 +2526,11 @@
       <dt data-i18n="lichess.net.cadence.blitz">Blitz</dt><dd id="lichess-net-modal-cadence-blitz"></dd>
       <dt data-i18n="lichess.net.cadence.bullet">Bullet</dt><dd id="lichess-net-modal-cadence-bullet"></dd>
     </dl>
+    <!-- Dernières vérifications (issue #416, point 0) — rafraîchie en
+         direct tant que la fenêtre reste ouverte, même texte/ordre que le
+         résumé copié (_lichessNetSummaryText). -->
+    <h3 class="lichess-net-cadence-title" data-i18n="lichess.net.resume_liste_titre">Dernières vérifications :</h3>
+    <ul id="lichess-net-modal-history" class="lichess-net-modal-history"></ul>
     <div class="lichess-net-modal-actions">
       <button class="btn" id="lichess-net-modal-copy" onclick="lichessNetIndicatorCopy()" data-i18n="common.copier">Copier</button>
       <button class="btn btn-continuer" id="lichess-net-modal-close" onclick="lichessNetIndicatorClose()" data-i18n="common.fermer">Fermer</button>

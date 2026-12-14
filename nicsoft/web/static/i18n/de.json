@@ -1090,6 +1090,8 @@
   "lichess.net.explication.execrable": "Lichess antwortet extrem langsam oder sehr instabil — die Verbindung ist zum Spielen kaum nutzbar.",
   "lichess.net.explication.pas_de_connexion": "Lichess antwortet seit mehreren aufeinanderfolgenden Prüfungen nicht mehr.",
   "lichess.net.explication.verification": "Verbindung wird geprüft…",
+  "lichess.net.stabilite_limite_ecart": "Stufe auf „langsam“ begrenzt: instabile Verbindung (letzter Spitzenwert {max} ms, Median {mediane} ms). Diese Begrenzung entfällt, sobald die letzten {fenetre} Prüfungen wieder stabil sind.",
+  "lichess.net.stabilite_limite_echecs": "Stufe auf „langsam“ begrenzt: instabile Verbindung ({echecs} Fehler von {fenetre} letzten Prüfungen). Diese Begrenzung entfällt, sobald die letzten {fenetre} Prüfungen wieder stabil sind.",
   "lichess.net.label_derniere_verif": "Letzte Prüfung",
   "lichess.net.label_temps_reponse": "Antwortzeit",
   "lichess.net.label_mediane_max": "Median / Maximum (zuletzt)",
