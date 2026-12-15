@@ -118,6 +118,8 @@ Les tests vivent dans `nicsoft/tests/` (pas de dossier `tests/` à la racine). D
 
 **Aucun test non marqué `hardware` ne doit toucher l'échiquier USB réel** (issue #372) : `nicsoft/tests/conftest.py` neutralise `hid.device()`/`hid.enumerate()` pour la durée de chaque test (une tentative échoue bruyamment, même depuis un fil d'arrière-plan — `pytest.ini::filterwarnings` transforme tout `PytestUnhandledThreadExceptionWarning` en échec). Un test qui lance réellement un mode doit utiliser `VirtualBoard` ou un faux plateau, jamais `create_board(virtual=False)` non mocké.
 
+**Aucun test ne doit non plus toucher aux vraies données ni à la vraie instance d'Alain** (issue #326, étendu structurellement par #419) — voir « Isolation des données et de l'instance réelles » ci-dessous.
+
 ```bash
 # Suite rapide (itération courante) — ignore slow et hardware
 python -m pytest nicsoft/tests -m "not slow and not hardware"
@@ -125,9 +127,20 @@ python -m pytest nicsoft/tests -m "not slow and not hardware"
 # Seulement les tests lents (e2e)
 python -m pytest nicsoft/tests -m slow
 
-# Suite complète hors tests hardware (ce qui tourne en CI)
+# Suite complète hors tests hardware (ce qui tourne en CI, et avant chaque push — crochet pre-push)
 python -m pytest nicsoft/tests -m "not hardware"
 ```
+
+Le crochet `pre-push` lance cette dernière commande (`-m "not hardware"`) : les tests e2e (`slow`) y sont donc bien inclus, pas seulement la suite rapide.
+
+### Isolation des données et de l'instance réelles (issues #326, #419)
+
+Aucun test automatisé ne doit lire en écriture ni modifier les vraies données d'Alain (`~/NicLink/data/config.json`, `~/NicLink/logs/niclink.log`, l'historique local des problèmes Lichess) ni interagir avec sa vraie instance AlChess en cours d'exécution (single-instance, `nicsoft/web/single_instance.py`). Ces garanties sont désormais **centralisées** dans `nicsoft/tests/conftest.py`, pas laissées à la discipline de chaque test :
+
+- **Sous-processus serveur** (`python -m nicsoft.web` ou équivalent) lancé par un test sans fixer lui-même `ALCHESS_DIR` : reçoit par défaut un dossier temporaire isolé **et** `ALCHESS_SKIP_SINGLE_INSTANCE=1` (`_popen_with_skip_board`/`_is_alchess_server_launch`), même si le test l'oublie — un test qui a déjà isolé `ALCHESS_DIR` lui-même (ex. `test_issue320_single_instance.py`, qui teste volontairement le vrai mécanisme single-instance) n'est pas affecté.
+- **config.json / historique des problèmes** : fixture autouse `_isolate_config_and_puzzle_history` — redirige `config_manager.CONFIG_FILE`/`puzzle_history.PUZZLE_HISTORY_FILE` (et leurs alias dans `human.py`/`pedagogique.py`) vers un dossier temporaire pour toute la suite en process, même sans fixture locale `isolated_config` dédiée.
+- **Garde final** : hooks `pytest_sessionstart`/`pytest_sessionfinish` (`nicsoft/tests/conftest.py`) — comparent une empreinte (taille + date) des vrais `data/config.json`, `logs/niclink.log` et de l'historique réel des problèmes avant et après l'exécution complète de la suite ; ne font rien s'ils sont absents (ex. copie propre du crochet pre-push). Testés par `nicsoft/tests/test_issue419_real_data_isolation_guard.py`.
+- **Dossier isolé de l'e2e** (`nicsoft/tests/e2e/conftest.py::_build_isolated_alchess_dir`) : les données réelles qu'une sauvegarde pourrait modifier (lignes personnelles, bibliothèque PGN, `players.json`) sont des **copies**, jamais des liens symboliques — seules les ressources volumineuses en lecture seule (ECO, livres d'ouverture) restent liées (une copie serait trop lourde). Testé par `nicsoft/tests/e2e/test_issue419_e2e_isolation_guard.py`.
 
 Durées mesurées (04/11/2026, poste de dev) :
 - Sans `slow` (33 tests + skips) : ~0,5 s.
@@ -138,10 +151,10 @@ Durées mesurées (04/11/2026, poste de dev) :
 
 Ces tests démarrent un vrai serveur AlChess en sous-processus et le pilotent via Playwright (navigateur headless, aucun onglet visible). Le dossier de lancement du serveur (`cwd`, donc le code importé) est déduit de l'emplacement de `conftest.py` : c'est la racine du dépôt ou du worktree où tourne pytest, pas un chemin figé — les tests valident donc le code sur lequel ils sont lancés. Le Python reste celui du venv utilisateur (`~/NicLink/venv/bin/python`), seul le code vient du dossier testé.
 
-Deux variables d'environnement sont positionnées par `conftest.py` dans l'environnement du serveur lancé (sans effet sur une exécution normale de l'application, où elles sont absentes) :
+Trois variables d'environnement sont positionnées par `conftest.py` dans l'environnement du serveur lancé (sans effet sur une exécution normale de l'application, où elles sont absentes) :
 - `ALCHESS_SKIP_BOARD=1` — désactive la détection et la connexion à l'échiquier Chessnut Air réel au démarrage (`_check_board_at_startup`, `_board_menu_watcher`) et empêche aussi l'ouverture automatique du navigateur (`_maybe_open_browser`). Sans elle, le serveur de test sollicite l'échiquier USB physique s'il est branché (bips) et ouvre un onglet sur l'écran de l'utilisateur. Les tests restent en mode virtuel, qui ne dépend pas de cette détection. Elle empêche aussi tout arrêt ou relance de ModemManager (`_stop_modem_manager`, `_start_modem_manager`) : un lancement sans échiquier n'a aucune raison de toucher à ce service système (issue #291, suite #289).
 - `ALCHESS_NO_BROWSER=1` — empêche uniquement l'ouverture automatique du navigateur (`_maybe_open_browser`), sans désactiver la détection de l'échiquier. Utile pour une vérification manuelle (ex. un agent qui démarre le serveur pour contrôler une page) qui veut garder l'échiquier réel actif mais ne doit jamais ouvrir d'onglet sur le poste de l'utilisateur. `ALCHESS_SKIP_BOARD=1` seul produit déjà cet effet ; cette variable sert quand on veut l'un sans l'autre.
-- `ALCHESS_DIR=~/NicLink` — `data/` n'est pas versionné (`.gitignore`) : un worktree de test n'a pas les fichiers de référence réels (ECO `eco_a.tsv`…`eco_e.tsv`, `eco_hierarchy.json`, livres d'ouvertures dans `books/`, `mes_lignes.json`, `players.json`, `config.json`). Les tests de recherche ECO (`test_outils_exercices_e2e.py`) en ont besoin pour avoir des résultats non vides ; cette variable pointe donc le serveur de test vers le vrai dossier de données de l'utilisateur plutôt que vers un dossier temporaire isolé ou vide. Le code testé reste celui du dépôt/worktree ; seules les données sont partagées avec l'installation principale. L'isolation complète dans un dossier temporaire (sans dépendre de `~/NicLink`) a été tentée mais abandonnée : elle fait échouer les 3 tests de recherche ECO, faute de ces fichiers de référence. La suite e2e actuelle ne fait que lire ces données (aucun test n'exerce une sauvegarde/export) ; si un futur test e2e sauvegarde quelque chose, il écrira dans le vrai dossier de données tant que cette isolation reste incomplète.
+- `ALCHESS_DIR=<dossier isolé construit par `_build_isolated_alchess_dir`>` — **depuis #326** (point 9), ce n'est plus `~/NicLink` directement : `data/` n'étant pas versionné (`.gitignore`), un worktree de test n'a pas les fichiers de référence réels (ECO `eco_a.tsv`…`eco_e.tsv`, `eco_hierarchy.json`, livres d'ouvertures dans `books/`) dont les tests de recherche ECO (`test_outils_exercices_e2e.py`) ont besoin pour avoir des résultats non vides. `_build_isolated_alchess_dir` construit donc un dossier temporaire dédié qui ne reproduit ces données réelles volumineuses que par lien symbolique en lecture seule, avec un `config.json` tout neuf (jamais le vrai jeton Lichess) et un `logs/` vide (jamais le vrai journal). **Depuis #419** (point 4), les données qu'une sauvegarde pourrait modifier (`mes_lignes.json`, `players.json`, `pgn_library/`) sont des **copies** indépendantes, jamais des liens : un futur test e2e qui sauvegarderait n'écrit plus jamais dans les vrais fichiers d'Alain. `ALCHESS_SKIP_SINGLE_INSTANCE=1` est positionnée en plus (#324), par simple précaution (sans effet pratique ici, `ALCHESS_DIR` n'étant plus le vrai dossier).
 
 ## 🔬 Tests à automatiser (futur)
 

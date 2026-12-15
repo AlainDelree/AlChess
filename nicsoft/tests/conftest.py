@@ -6,29 +6,36 @@ qui lance un sous-processus séparé) : redirige le dossier des parties
 (GAMES_DIR) vers un répertoire temporaire, pour tous les tests, sans qu'ils
 aient besoin de le demander explicitement — issue #310, point 8 (deux
 fichiers PGN factices avaient fui dans le vrai dossier de parties de
-l'utilisateur lors des tests de l'issue #309).
+l'utilisateur lors des tests de l'issue #309). Même principe pour
+CONFIG_FILE/PUZZLE_HISTORY_FILE (issue #419, point 2, voir
+`_isolate_config_and_puzzle_history` plus bas) et, pour tout sous-processus
+serveur oublié par un test, pour ALCHESS_DIR/ALCHESS_SKIP_SINGLE_INSTANCE
+(issue #419, point 1, voir `_popen_with_skip_board` plus bas).
 
-Ne touche pas DATA_DIR/APP_DIR : plusieurs tests (exercices, ouvertures)
-lisent de vraies données utilisateur (ECO, livres d'ouvertures) via
-ALCHESS_DIR — seul GAMES_DIR n'a aucun contenu préexistant à lire, juste des
-parties écrites par le code sous test. L'isolation de la configuration
-(jeton Lichess, etc.) reste gérée au cas par cas par les fixtures locales
-existantes (ex. `isolated_config` de test_issue306_lichess.py).
+Ne touche pas DATA_DIR/APP_DIR eux-mêmes : plusieurs tests (exercices,
+ouvertures) lisent de vraies données utilisateur (ECO, livres d'ouvertures)
+via ALCHESS_DIR — seuls les FICHIERS individuels GAMES_DIR/CONFIG_FILE/
+PUZZLE_HISTORY_FILE sont redirigés par ce fichier ; aucun contenu réel n'y
+préexiste côté test (seulement des écritures faites par le code sous test).
 """
 import os as _os
 import socket as _socket
 import subprocess as _subprocess
+import tempfile as _tempfile
 
 import hid as _hid
 import pytest
 
 import nicsoft.config as _config
+import nicsoft.core.config_manager as _config_manager
 import nicsoft.core.game_manager_modes.humain as _humain_launcher
 import nicsoft.core.game_manager_modes.lichess as _lichess_launcher
 import nicsoft.core.game_manager_modes.state as _gm_state
 import nicsoft.engine.pgn_manager as _pgn_manager
 import nicsoft.web.server as _server
 import nicsoft.modes.humain.human as _human
+import nicsoft.modes.pedagogique.pedagogique as _pedagogique
+import nicsoft.modes.lichess.puzzle_history as _puzzle_history
 import nicsoft.modes.retranscription.retranscription as _retranscription
 
 # Garde-fou réseau Lichess (issue #327, point 8) : toute la suite Lichess
@@ -148,10 +155,45 @@ def _guard_no_real_board_access(request, monkeypatch):
 _ORIGINAL_POPEN = _subprocess.Popen
 
 
+def _is_alchess_server_launch(args) -> bool:
+    """Vrai si cet appel `subprocess.Popen` lance un vrai serveur AlChess
+    (`python -m nicsoft.web` ou équivalent) — jamais un process quelconque
+    (faux process de test, commande système...) auquel ALCHESS_DIR n'aurait
+    aucun sens."""
+    cmd = args[0] if args else None
+    if not isinstance(cmd, (list, tuple)):
+        return False
+    return any("nicsoft.web" in str(part) for part in cmd)
+
+
+def _fresh_isolated_alchess_dir() -> str:
+    """Nouveau dossier temporaire vide, jamais nettoyé explicitement ici —
+    ce filet (voir _popen_with_skip_board) n'est censé se déclencher que si
+    un futur test oublie de fixer ALCHESS_DIR lui-même, donc rarement ; le
+    coût (un dossier vide de plus dans /tmp) est sans rapport avec le risque
+    qu'il neutralise (sous-processus serveur lisant/écrivant les vraies
+    données ou le vrai marqueur d'instance d'Alain, voir single_instance.py)."""
+    return _tempfile.mkdtemp(prefix="alchess_server_isolation_")
+
+
 def _popen_with_skip_board(*args, **kwargs):
     env = kwargs.get("env")
     env = dict(_os.environ) if env is None else dict(env)
     env.setdefault("ALCHESS_SKIP_BOARD", "1")
+    # Filet (issue #419, point 1) : un sous-processus serveur AlChess lancé
+    # SANS ALCHESS_DIR explicite n'a jamais démontré qu'il isole ses
+    # données — il reçoit un dossier temporaire tout neuf ET
+    # ALCHESS_SKIP_SINGLE_INSTANCE=1, pour ne jamais lire ni écrire le vrai
+    # marqueur d'instance d'Alain (single_instance.py) ni ses vraies
+    # données, même si le test l'a oublié. Un test qui a DÉJÀ posé
+    # ALCHESS_DIR lui-même (même sans ce second réglage — ex.
+    # test_issue320_single_instance.py, qui teste volontairement le vrai
+    # comportement single-instance, PAS le filet, dans un dossier déjà
+    # isolé) démontre qu'il a conscience de l'isolation : rien n'est ajouté
+    # dans ce cas, pour ne pas fausser ce que le test vérifie réellement.
+    if _is_alchess_server_launch(args) and "ALCHESS_DIR" not in env:
+        env["ALCHESS_DIR"] = _fresh_isolated_alchess_dir()
+        env.setdefault("ALCHESS_SKIP_SINGLE_INSTANCE", "1")
     kwargs["env"] = env
     return _ORIGINAL_POPEN(*args, **kwargs)
 
@@ -211,6 +253,39 @@ def _isolate_games_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_config_and_puzzle_history(tmp_path, monkeypatch):
+    """Redirige vers tmp_path tous les alias connus de CONFIG_FILE (jeton
+    Lichess, préférences) et PUZZLE_HISTORY_FILE (historique local des
+    problèmes Lichess) — même principe que `_isolate_games_dir` ci-dessus
+    (issue #419, point 2) : sans ce garde global, un test en process lancé
+    directement depuis une vraie installation (`cd ~/NicLink && python -m
+    pytest ...`, voir CLAUDE.md) écrirait dans le vrai data/config.json ou
+    le vrai historique de problèmes, puisque DATA_DIR (nicsoft/config.py)
+    vaut alors ~/NicLink/data par défaut (aucun ALCHESS_DIR explicite en
+    process, contrairement aux sous-processus e2e).
+
+    `config_manager.py` fait foi (`load_config`/`save_config`) ; `human.py`
+    et `pedagogique.py` gardent chacun leur propre alias `CONFIG_FILE` (lecture
+    seule, jamais de save_config local) qu'il faut rediriger séparément, par
+    symétrie avec GAMES_DIR ci-dessus. Les fixtures locales `isolated_config`
+    déjà présentes (ex. test_issue306_lichess.py, test_issue304_security.py)
+    continuent de fonctionner normalement : posées APRÈS celle-ci (même
+    fixture `monkeypatch`), elles redirigent une seconde fois vers leur
+    propre tmp_path, sans aucun conflit."""
+    config_guard_dir = tmp_path / "config_guard"
+    config_guard_dir.mkdir(parents=True, exist_ok=True)
+    config_file = config_guard_dir / "config.json"
+    puzzle_history_file = config_guard_dir / "lichess_puzzle_history.jsonl"
+
+    monkeypatch.setattr(_config_manager, "CONFIG_FILE", config_file)
+    monkeypatch.setattr(_human, "CONFIG_FILE", config_file)
+    monkeypatch.setattr(_pedagogique, "CONFIG_FILE", config_file)
+    monkeypatch.setattr(_puzzle_history, "PUZZLE_HISTORY_FILE", puzzle_history_file)
+
+    yield config_file, puzzle_history_file
+
+
+@pytest.fixture(autouse=True)
 def _reset_game_over_ack_pending():
     """Issue #395, point 1 : `_game_over_ack_pending` (game_manager_modes/
     state.py) est un drapeau GLOBAL au module, posé par LichessGame._finalize()
@@ -224,3 +299,70 @@ def _reset_game_over_ack_pending():
     _gm_state.set_game_over_ack_pending(False)
     yield
     _gm_state.set_game_over_ack_pending(False)
+
+
+# ── Garde final (issue #419, point 3) ──────────────────────────────────────
+# Toutes les fixtures ci-dessus isolent les ÉCRITURES (GAMES_DIR, CONFIG_FILE,
+# PUZZLE_HISTORY_FILE, sous-processus serveur) ; ce garde vérifie le résultat
+# réel, indépendamment de l'implémentation : il compare une empreinte
+# (taille + date de modification) des vrais fichiers d'Alain avant et après
+# l'exécution de TOUTE la suite (hooks pytest, pas une fixture — ils tournent
+# une seule fois, quel que soit l'ordre ou le sous-ensemble de tests exécuté,
+# y compris en présence de pytest-randomly). Lu en lecture seule UNIQUEMENT
+# (métadonnées du fichier, jamais son contenu) ; si absents (ex. copie propre
+# du crochet pre-push, sans jamais exécuté AlChess), ne fait rien, comme
+# demandé.
+#
+# Limite connue : si Alain utilise réellement AlChess PENDANT l'exécution de
+# la suite (autorisé, priorité basse — voir CLAUDE.md), son vrai niclink.log
+# ou son vrai config.json peuvent changer pour une raison totalement
+# indépendante des tests ; ce garde le signalerait alors à tort comme un
+# échec d'isolation. Un échec ici doit donc d'abord être interprété comme
+# "vérifier si Alain a joué pendant la suite" avant de chercher une
+# régression d'isolation.
+_REAL_USER_HOME_FOR_GUARD = _os.path.expanduser("~/NicLink")
+_REAL_FILES_TO_GUARD = {
+    "data/config.json": _os.path.join(_REAL_USER_HOME_FOR_GUARD, "data", "config.json"),
+    "logs/niclink.log": _os.path.join(_REAL_USER_HOME_FOR_GUARD, "logs", "niclink.log"),
+    "data/lichess_puzzle_history.jsonl": _os.path.join(
+        _REAL_USER_HOME_FOR_GUARD, "data", "lichess_puzzle_history.jsonl"
+    ),
+}
+
+
+def _real_file_fingerprint_for_guard(path: str):
+    """(taille, date de modification) du fichier réel, ou None s'il
+    n'existe pas. Ne lit jamais le CONTENU du fichier (seulement ses
+    métadonnées via os.stat) et ne l'ouvre jamais en écriture."""
+    try:
+        stat_result = _os.stat(path)
+    except OSError:
+        return None
+    return (stat_result.st_size, stat_result.st_mtime_ns)
+
+
+_real_files_snapshot_for_guard = {}
+
+
+def pytest_sessionstart(session):
+    for name, path in _REAL_FILES_TO_GUARD.items():
+        _real_files_snapshot_for_guard[name] = _real_file_fingerprint_for_guard(path)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    changed = [
+        name for name, path in _REAL_FILES_TO_GUARD.items()
+        if _real_files_snapshot_for_guard.get(name) != _real_file_fingerprint_for_guard(path)
+    ]
+    if changed:
+        session.exitstatus = 1
+        print(
+            "\n" + "=" * 70 + "\n"
+            "GARDE ISOLATION (issue #419) EN ECHEC : fichier(s) REEL(S) "
+            "modifie(s) pendant l'execution de la suite de tests :\n"
+            + "\n".join(f"  - {name}" for name in changed) + "\n"
+            "Un test a ecrit dans de vraies donnees d'Alain au lieu d'un "
+            "dossier temporaire isole (ou Alain a reellement joue pendant "
+            "cette execution — voir le commentaire au-dessus de ce garde).\n"
+            + "=" * 70
+        )

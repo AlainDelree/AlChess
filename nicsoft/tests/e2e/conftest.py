@@ -6,6 +6,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -30,14 +31,28 @@ REAL_USER_DIR = os.path.expanduser("~/NicLink")
 # arrête le process et on fait échouer le test plutôt que de rester bloqué.
 STARTUP_TIMEOUT_S = 20
 
-# Sous-dossiers/fichiers de data/ dont certains tests e2e non-Lichess ont
-# réellement besoin (ECO, livres d'ouverture, exercices...) — jamais
+# Ressources volumineuses en lecture seule (ECO, livres d'ouverture) dont
+# certains tests e2e non-Lichess ont réellement besoin — jamais
 # config.json ni logs/ : ceux-là restent toujours neufs et vides, voir
-# _build_isolated_alchess_dir ci-dessous.
-_REAL_DATA_ITEMS = (
+# _build_isolated_alchess_dir ci-dessous. Restent des LIENS symboliques vers
+# les vrais fichiers (une copie serait trop lourde, surtout pour books/) :
+# aucun code de sauvegarde ne les modifie (vérifié ci-dessous), donc le
+# risque de #419 (voir _REAL_DATA_ITEMS_A_COPIER) ne s'applique pas à eux.
+_REAL_DATA_ITEMS_EN_LIEN = (
     "books", "eco_a.tsv", "eco_b.tsv", "eco_c.tsv", "eco_d.tsv", "eco_e.tsv",
-    "eco_hierarchy.json", "mes_lignes", "mes_lignes.json", "pgn_library",
-    "players.json",
+    "eco_hierarchy.json",
+)
+
+# Données réelles qu'une action de SAUVEGARDE pourrait modifier (lignes
+# personnelles, bibliothèque PGN, noms de joueurs Humain vs Humain) — issue
+# #419, point 4 : un lien symbolique laisserait un futur test e2e de
+# sauvegarde écrire dans les vrais fichiers d'Alain. Copiées (jamais liées)
+# dans le dossier isolé : une écriture ultérieure du serveur de test ne
+# touche alors qu'une copie temporaire, jamais les vrais fichiers. Restent
+# de taille modeste (générées/alimentées à l'usage, pas des données de
+# référence volumineuses comme ECO/books ci-dessus).
+_REAL_DATA_ITEMS_A_COPIER = (
+    "mes_lignes", "mes_lignes.json", "pgn_library", "players.json",
 )
 
 
@@ -55,24 +70,37 @@ def _build_isolated_alchess_dir(tmp_path_factory):
     vrai compte) et constaté également dans son vrai fichier niclink.log
     (LOGS_DIR, lui aussi dérivé d'ALCHESS_DIR).
 
-    Ce dossier isolé reproduit, par liens symboliques en lecture seule,
-    uniquement les données réelles non versionnées dont certains tests
-    e2e non-Lichess ont besoin (ECO, livres d'ouverture — _REAL_DATA_ITEMS
-    ci-dessus), mais fournit un data/config.json tout neuf, sans aucun
-    jeton Lichess (donc jamais le vrai), et un logs/ tout neuf et vide
-    (jamais le vrai journal d'Alain). Avec un jeton vide,
+    Ce dossier isolé reproduit, par liens symboliques en lecture seule, les
+    données réelles volumineuses non versionnées dont certains tests e2e
+    non-Lichess ont besoin (ECO, livres d'ouverture —
+    _REAL_DATA_ITEMS_EN_LIEN ci-dessus), mais fournit un data/config.json
+    tout neuf, sans aucun jeton Lichess (donc jamais le vrai), et un logs/
+    tout neuf et vide (jamais le vrai journal d'Alain). Avec un jeton vide,
     check_lichess_resumable() s'arrête avant tout appel réseau
     (load_config().get("lichess_token") vide → retour immédiat, voir
     nicsoft/core/game_manager_modes/lichess.py) : aucun test de ce dossier
-    ne contacte donc jamais le vrai Lichess, avec ou sans jeton."""
+    ne contacte donc jamais le vrai Lichess, avec ou sans jeton.
+
+    Les données qu'une sauvegarde pourrait modifier (lignes personnelles,
+    bibliothèque PGN, players.json — _REAL_DATA_ITEMS_A_COPIER ci-dessus)
+    sont COPIÉES, jamais liées (issue #419, point 4) : un futur test e2e
+    qui sauvegarderait écrit alors dans cette copie temporaire, jamais dans
+    les vrais fichiers d'Alain."""
     base = tmp_path_factory.mktemp("alchess_e2e_dir")
     data_dir = base / "data"
     data_dir.mkdir()
     real_data_dir = os.path.join(REAL_USER_DIR, "data")
-    for name in _REAL_DATA_ITEMS:
+    for name in _REAL_DATA_ITEMS_EN_LIEN:
         real_path = os.path.join(real_data_dir, name)
         if os.path.exists(real_path):
             os.symlink(real_path, data_dir / name)
+    for name in _REAL_DATA_ITEMS_A_COPIER:
+        real_path = os.path.join(real_data_dir, name)
+        dest_path = data_dir / name
+        if os.path.isdir(real_path):
+            shutil.copytree(real_path, dest_path)
+        elif os.path.isfile(real_path):
+            shutil.copy2(real_path, dest_path)
     (data_dir / "config.json").write_text(
         json.dumps({"lichess_token": ""}, ensure_ascii=False), encoding="utf-8",
     )
