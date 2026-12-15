@@ -39,6 +39,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 from nicsoft.config import DATA_DIR
 
@@ -169,6 +170,42 @@ def _is_alchess_process(pid: int) -> bool:
     if not cmdline:
         return False
     return any(marker in cmdline for marker in CMDLINE_MARKERS)
+
+
+def is_real_instance_running(data_dir=None) -> bool:
+    """Issue #420 : lecture seule, jamais d'arrêt ni de perturbation —
+    utilisée par la garde d'isolation des tests (nicsoft/tests/conftest.py)
+    pour savoir si une VRAIE instance AlChess tourne pendant la suite
+    (Alain peut jouer pendant une issue/un push, voir CLAUDE.md), avant de
+    traiter un changement de config.json/historique des problèmes comme une
+    violation d'isolation plutôt qu'un effet secondaire légitime de cette
+    partie en cours.
+
+    Même marqueur que resolve_startup() (PID + ligne de commande), mais
+    SANS jamais interroger /instance_status ni arrêter quoi que ce soit :
+    une détection "vrai/faux" suffit ici, inutile de solliciter le process
+    réel pour ça. `data_dir` par défaut = le vrai dossier utilisateur
+    (~/NicLink/data) — PAS `DATA_DIR` (nicsoft.config), qui pointe vers CE
+    worktree quand les tests tournent depuis un clone/worktree de
+    développement plutôt que depuis la vraie installation. Paramétrable
+    pour les tests (toujours un dossier temporaire, jamais les vrais
+    fichiers d'Alain)."""
+    base = Path(data_dir) if data_dir is not None else Path(os.path.expanduser("~/NicLink")) / "data"
+    marker_path = base / MARKER_FILENAME
+    try:
+        raw = marker_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    pid = data.get("pid")
+    if not isinstance(pid, int):
+        return False
+    return _pid_alive(pid) and _is_alchess_process(pid)
 
 
 def _pid_alive_windows(pid: int) -> bool:

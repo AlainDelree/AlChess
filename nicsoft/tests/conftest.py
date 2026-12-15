@@ -37,6 +37,7 @@ import nicsoft.modes.humain.human as _human
 import nicsoft.modes.pedagogique.pedagogique as _pedagogique
 import nicsoft.modes.lichess.puzzle_history as _puzzle_history
 import nicsoft.modes.retranscription.retranscription as _retranscription
+import nicsoft.web.single_instance as _single_instance
 
 # Garde-fou réseau Lichess (issue #327, point 8) : toute la suite Lichess
 # passe par un transport injectable (FakeTransport, jamais UrllibTransport
@@ -301,7 +302,8 @@ def _reset_game_over_ack_pending():
     _gm_state.set_game_over_ack_pending(False)
 
 
-# ── Garde final (issue #419, point 3) ──────────────────────────────────────
+# ── Garde final (issue #419, point 3 ; rendu tolérant à une vraie instance
+# par l'issue #420) ─────────────────────────────────────────────────────────
 # Toutes les fixtures ci-dessus isolent les ÉCRITURES (GAMES_DIR, CONFIG_FILE,
 # PUZZLE_HISTORY_FILE, sous-processus serveur) ; ce garde vérifie le résultat
 # réel, indépendamment de l'implémentation : il compare une empreinte
@@ -313,17 +315,23 @@ def _reset_game_over_ack_pending():
 # du crochet pre-push, sans jamais exécuté AlChess), ne fait rien, comme
 # demandé.
 #
-# Limite connue : si Alain utilise réellement AlChess PENDANT l'exécution de
-# la suite (autorisé, priorité basse — voir CLAUDE.md), son vrai niclink.log
-# ou son vrai config.json peuvent changer pour une raison totalement
-# indépendante des tests ; ce garde le signalerait alors à tort comme un
-# échec d'isolation. Un échec ici doit donc d'abord être interprété comme
-# "vérifier si Alain a joué pendant la suite" avant de chercher une
-# régression d'isolation.
+# `logs/niclink.log` n'est PLUS surveillé (issue #420) : une vraie instance
+# AlChess y écrit EN CONTINU pendant qu'elle tourne (y compris pendant une
+# partie en cours pendant l'issue/le push, autorisé par CLAUDE.md) — le
+# surveiller rendait ce garde systématiquement en échec dès qu'Alain jouait
+# pendant l'exécution de la suite, sans rapport avec une fuite d'isolation.
+#
+# `data/config.json`/`data/lichess_puzzle_history.jsonl` restent surveillés,
+# mais un changement n'est traité comme une violation D'ISOLATION que si
+# AUCUNE vraie instance AlChess ne tourne actuellement (détectée en lecture
+# seule via le marqueur d'instance unique, `single_instance.is_real_instance_running()`
+# — jamais d'arrêt ni de perturbation de cette instance) : avec une instance
+# réelle en cours (réglage modifié par Alain, problème résolu pendant qu'il
+# joue), le changement est attendu et seulement journalisé en avertissement.
+# Sans instance réelle détectée, la garde reste strictement celle de #419.
 _REAL_USER_HOME_FOR_GUARD = _os.path.expanduser("~/NicLink")
 _REAL_FILES_TO_GUARD = {
     "data/config.json": _os.path.join(_REAL_USER_HOME_FOR_GUARD, "data", "config.json"),
-    "logs/niclink.log": _os.path.join(_REAL_USER_HOME_FOR_GUARD, "logs", "niclink.log"),
     "data/lichess_puzzle_history.jsonl": _os.path.join(
         _REAL_USER_HOME_FOR_GUARD, "data", "lichess_puzzle_history.jsonl"
     ),
@@ -349,20 +357,45 @@ def pytest_sessionstart(session):
         _real_files_snapshot_for_guard[name] = _real_file_fingerprint_for_guard(path)
 
 
+def _isolation_guard_message(changed, real_instance_running: bool) -> str:
+    """Logique pure (testable sans vraie seconde session pytest, comme le
+    reste de ce garde) : construit le message pour les deux issues (#419
+    strict / #420 tolérant) — ne décide jamais seule d'échouer, voir
+    `pytest_sessionfinish`."""
+    if real_instance_running:
+        return (
+            "\n" + "=" * 70 + "\n"
+            "GARDE ISOLATION (issue #419/#420) — AVERTISSEMENT (pas un echec) : "
+            "fichier(s) REEL(S) modifie(s) pendant la suite de tests :\n"
+            + "\n".join(f"  - {name}" for name in changed) + "\n"
+            "Une vraie instance AlChess tourne actuellement (detectee via le "
+            "marqueur d'instance unique) — changement attribue a cette "
+            "instance (partie en cours, reglage modifie), pas a une fuite "
+            "d'isolation des tests.\n"
+            + "=" * 70
+        )
+    return (
+        "\n" + "=" * 70 + "\n"
+        "GARDE ISOLATION (issue #419) EN ECHEC : fichier(s) REEL(S) "
+        "modifie(s) pendant l'execution de la suite de tests :\n"
+        + "\n".join(f"  - {name}" for name in changed) + "\n"
+        "Un test a ecrit dans de vraies donnees d'Alain au lieu d'un "
+        "dossier temporaire isole (ou Alain a reellement joue pendant "
+        "cette execution SANS qu'aucune instance reelle n'ait ete "
+        "detectee — verifier le marqueur d'instance, voir le commentaire "
+        "au-dessus de ce garde).\n"
+        + "=" * 70
+    )
+
+
 def pytest_sessionfinish(session, exitstatus):
     changed = [
         name for name, path in _REAL_FILES_TO_GUARD.items()
         if _real_files_snapshot_for_guard.get(name) != _real_file_fingerprint_for_guard(path)
     ]
-    if changed:
+    if not changed:
+        return
+    real_instance_running = _single_instance.is_real_instance_running()
+    print(_isolation_guard_message(changed, real_instance_running))
+    if not real_instance_running:
         session.exitstatus = 1
-        print(
-            "\n" + "=" * 70 + "\n"
-            "GARDE ISOLATION (issue #419) EN ECHEC : fichier(s) REEL(S) "
-            "modifie(s) pendant l'execution de la suite de tests :\n"
-            + "\n".join(f"  - {name}" for name in changed) + "\n"
-            "Un test a ecrit dans de vraies donnees d'Alain au lieu d'un "
-            "dossier temporaire isole (ou Alain a reellement joue pendant "
-            "cette execution — voir le commentaire au-dessus de ce garde).\n"
-            + "=" * 70
-        )

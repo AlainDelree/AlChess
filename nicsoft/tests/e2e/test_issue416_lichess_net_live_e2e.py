@@ -149,10 +149,23 @@ def test_fenetre_ouverte_se_rafraichit_sans_se_refermer_ni_voler_le_focus(at_con
 
     # Nouvelle mesure périodique (point 0) : la fenêtre ouverte se
     # rafraîchit toute seule — jamais besoin de la refermer/rouvrir.
+    # `_lichessNetModalOpen` est temporairement remis à faux avant de
+    # simuler "lichess_network_status" : sinon le code réel d'app.js (#416)
+    # déclenche EN PLUS un vrai second aller-retour réseau
+    # ("lichess_network_indicator_details") vers le serveur de test, dont
+    # la réponse réelle arrive de façon non déterministe et peut écraser
+    # (course) la mesure simulée injectée juste après — cause du faux échec
+    # observé sur ce test (comportement non déterministe du TEST, pas un
+    # défaut d'app.js : la re-demande réelle est correcte en production).
+    # Remis à vrai avant l'évènement "snapshot" simulé ci-dessous, pour que
+    # les assertions "pas refermée"/"focus conservé" portent sur l'état
+    # réel attendu (fenêtre ouverte).
+    page.evaluate("() => { _lichessNetModalOpen = false; }")
     _declencher_evenement_socket_client(
         page, "lichess_network_status",
         {"available": True, "state": "correcte", "elapsed_ms": 345.0, "history": []},
     )
+    page.evaluate("() => { _lichessNetModalOpen = true; }")
     page.evaluate(
         "(data) => { socket.listeners('lichess_network_indicator_snapshot').forEach(cb => cb(data)); }",
         _snapshot(state="correcte", last_elapsed_ms=345.0, median=300.0, maximum=400.0, failures=0),

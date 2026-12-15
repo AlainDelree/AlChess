@@ -181,11 +181,13 @@ def test_fingerprint_different_si_contenu_modifie(tmp_path):
 
 
 def test_fichiers_reels_surveilles_sont_les_bons():
-    """Les trois chemins surveillés par le garde final correspondent bien à
-    config.json, niclink.log et l'historique local des problèmes — jamais
-    un autre fichier."""
+    """Les chemins surveillés par le garde final correspondent bien à
+    config.json et l'historique local des problèmes — jamais un autre
+    fichier. `logs/niclink.log` n'est plus surveillé depuis l'issue #420
+    (écrit en continu par une vraie instance AlChess en cours de partie,
+    voir test_issue420_isolation_guard_live_instance.py)."""
     noms = set(_REAL_FILES_TO_GUARD)
-    assert noms == {"data/config.json", "logs/niclink.log", "data/lichess_puzzle_history.jsonl"}
+    assert noms == {"data/config.json", "data/lichess_puzzle_history.jsonl"}
 
 
 def test_lecture_des_vrais_fichiers_ne_les_modifie_jamais():
