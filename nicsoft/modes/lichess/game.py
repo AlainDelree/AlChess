@@ -3047,9 +3047,19 @@ class LichessGame(threading.Thread):
             "title_key": _UNEXPECTED_END_TITLE_KEYS.get(self._status, _UNEXPECTED_END_DEFAULT_TITLE_KEY),
             "message_key": _UNEXPECTED_END_MESSAGE_KEYS.get(self._status, _UNEXPECTED_END_DEFAULT_MESSAGE_KEY),
             "replay_settings": {
+                # Issue #418 : type d'adversaire ET statut classé/amicale
+                # confirmés par Lichess (self._opponent_is_ai/self.rated,
+                # jamais devinés) — sans eux, app.js::lichessAbortedReplay()
+                # omettait "opponent_type"/"rated" dans son sendAction(),
+                # et launch_lichess() retombe alors sur son défaut
+                # `config.get("opponent_type") or "ai"` : une partie
+                # humaine rejouée partait silencieusement contre l'IA de
+                # Lichess (cause réelle du bug signalé).
                 "level": self.level,
                 "cadence": self.cadence_key,
                 "color": self.chosen_color_setting,
                 "player": self.player_name,
+                "opponent_type": "ai" if self._opponent_is_ai else "human",
+                "rated": self.rated,
             },
         })

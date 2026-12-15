@@ -1058,6 +1058,68 @@ const _LICHESS_CADENCE_KEY_FAMILY = {
   "90+30": "longue",
 };
 
+// Cadence favorite (issue #418) : préférence mémorisée côté serveur
+// (config.json, champ "lichess_favorite_cadence" — même mécanisme de
+// mémorisation que "lichess_puzzle_session_size") et appliquée comme
+// sélection initiale à chaque ouverture de l'écran #cfg-lichess-cadence.
+// Repli silencieux sur ce défaut (15+10, comportement actuel inchangé) si
+// la valeur mémorisée est absente, vide, ou invalide (ex. préréglage
+// retiré depuis) — jamais d'erreur, jamais une cadence hors de celles déjà
+// proposées par #cfg-lichess-cadence (_LICHESS_CADENCE_KEY_FAMILY ci-dessus
+// est la SEULE liste de référence, jamais dupliquée ici).
+const LICHESS_DEFAULT_CADENCE = "15+10";
+let _lichessFavoriteCadence = "";
+
+function _lichessCadenceIsValidPreset(value) {
+  return Object.prototype.hasOwnProperty.call(_LICHESS_CADENCE_KEY_FAMILY, value);
+}
+
+function _lichessResolvedFavoriteCadence() {
+  return _lichessCadenceIsValidPreset(_lichessFavoriteCadence) ? _lichessFavoriteCadence : LICHESS_DEFAULT_CADENCE;
+}
+
+// Appelée à chaque arrivée de "config_data" (voir socket.on ci-dessous),
+// donc à chaque ouverture réelle de l'écran de configuration Lichess
+// (app.js émet "config_get" dès l'entrée sur "config_lichess") — jamais
+// pendant une recherche ou une partie en cours (le rejeu après annulation,
+// lichessAbortedReplay(), reprend lui la cadence DE LA PARTIE ANNULÉE,
+// jamais cette favorite, voir _lichessReplaySettings).
+function _lichessApplyFavoriteCadenceSelection() {
+  const select = document.getElementById("cfg-lichess-cadence");
+  if (select) select.value = _lichessResolvedFavoriteCadence();
+  _lichessUpdateCadenceFavoriteUI();
+}
+
+function _lichessUpdateCadenceFavoriteUI() {
+  const select = document.getElementById("cfg-lichess-cadence");
+  const note = document.getElementById("lichess-cadence-favorite-note");
+  const btn = document.getElementById("btn-lichess-cadence-favorite");
+  if (!select) return;
+  const resolved = _lichessResolvedFavoriteCadence();
+  const label = resolved.replace("+", " + ");
+  if (note) note.textContent = t("lichess.cadence_favorite_actuelle", { cadence: label });
+  if (btn) {
+    // Boutons à texte dynamique (issue #390, point 8) : aucun data-i18n
+    // statique en HTML, retraduit ici ET par _refreshDynamicLabels() au
+    // changement de langue.
+    const isCurrent = select.value === resolved;
+    btn.disabled = isCurrent;
+    btn.textContent = t(isCurrent ? "lichess.cadence_est_favorite" : "lichess.cadence_definir_favorite");
+  }
+}
+
+function lichessSetFavoriteCadence() {
+  const select = document.getElementById("cfg-lichess-cadence");
+  if (!select) return;
+  _lichessFavoriteCadence = select.value;
+  socket.emit("config_save", { lichess_favorite_cadence: _lichessFavoriteCadence });
+  _lichessUpdateCadenceFavoriteUI();
+  afficherToast(
+    t("toast.lichess_cadence_favorite_definie", { cadence: select.value.replace("+", " + ") }),
+    "success",
+  );
+}
+
 // Navigateur hors ligne (issue #412) : remplace l'état serveur tout de
 // suite, sans attendre une vérification — signal local immédiat et sans
 // coût, même logique que _lichessNetworkAvailable=false ci-dessus pour le
@@ -3927,12 +3989,19 @@ function lichessAbortedReplay() {
   if (!rs) return;
   _basketSource = "Lichess";
   _gameMode = "lichess";
+  // Issue #418 : reprend EXACTEMENT le type d'adversaire et le statut
+  // classée/amicale de la partie annulée (rs.opponent_type/rs.rated,
+  // fournis par LichessGame._notify_unexpected_end()) — jamais le défaut
+  // "ai" de launch_lichess() quand ce champ manque, cause du bug où un
+  // rejeu après annulation d'une partie humaine partait contre l'IA.
   sendAction({
     type: "start_lichess",
     level: rs.level || 1,
     cadence: rs.cadence || "15+10",
     color: rs.color || "random",
     player: rs.player || "Vous",
+    opponent_type: rs.opponent_type || "ai",
+    rated: !!rs.rated,
   });
 }
 
@@ -3990,6 +4059,9 @@ function _refreshDynamicLabels() {
   const bipChk = document.getElementById("cfg-bip");
   const bipLbl = document.getElementById("cfg-bip-label");
   if (bipChk && bipLbl) bipLbl.textContent = t(bipChk.checked ? "common.active" : "common.desactive");
+
+  // Cadence favorite Lichess (issue #418) — bouton/note à texte dynamique.
+  _lichessUpdateCadenceFavoriteUI();
 
   const legalChk = document.getElementById("cfg-show-legal");
   const legalLbl = document.getElementById("cfg-show-legal-label");
@@ -11171,6 +11243,10 @@ socket.on("config_data", (data) => {
     puzzleSessionSizeEl.value = (typeof data.lichess_puzzle_session_size === "number")
       ? data.lichess_puzzle_session_size : 25;
   }
+
+  // Cadence favorite (issue #418) — voir _lichessApplyFavoriteCadenceSelection().
+  _lichessFavoriteCadence = typeof data.lichess_favorite_cadence === "string" ? data.lichess_favorite_cadence : "";
+  _lichessApplyFavoriteCadenceSelection();
   // Libellé du bouton de lancement (issue #390, point 8) — même raison
   // que le tableau des compteurs ci-dessous.
   _lichessPuzzleUpdateStartButtonLabel();
