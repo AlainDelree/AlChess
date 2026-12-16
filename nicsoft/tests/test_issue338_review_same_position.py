@@ -50,6 +50,11 @@ def _fake_pedagogique_game():
     game.tmp_path       = "/tmp/fake-338.pgn"
     game.playing_white  = True
     game.player_name    = "Alain"
+    # Issue #424, point 4 : _end_game() appelle désormais self._review_pgn_headers()
+    # — un SimpleNamespace n'hérite pas des méthodes de Game, donc stub comme
+    # les autres collaborateurs ci-dessus (ne teste pas le contenu des en-têtes
+    # ici, voir test_issue424_pedagogique_headers.py pour _review_pgn_headers).
+    game._review_pgn_headers = MagicMock(return_value={})
     return game
 
 

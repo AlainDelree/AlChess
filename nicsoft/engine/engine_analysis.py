@@ -232,7 +232,11 @@ class EngineAnalysisMixin:
         Utile pour l'écran d'analyse.
 
         Retourne une liste de dict :
-          [{"move": str (UCI), "cp": int, "mate": int | None}, ...]
+          [{"move": str (UCI), "cp": int, "mate": int | None,
+            "pv": list[str] (UCI, continuation complète de cette ligne)}, ...]
+          "pv" (issue #424) : même recherche, aucun second appel moteur —
+          utilisée pour écrire la continuation des variantes des coups
+          fautifs dans le PGN d'analyse (jusque-là seul pv[0] était gardé).
         """
         with self._lock_eval:
             if not self._engine_eval:
@@ -259,7 +263,10 @@ class EngineAnalysisMixin:
                             mate = pov.mate()
                         else:
                             cp = pov.score()
-                    result.append({"move": move_uci, "cp": cp, "mate": mate})
+                    result.append({
+                        "move": move_uci, "cp": cp, "mate": mate,
+                        "pv": [m.uci() for m in pv],
+                    })
                 return result
             except Exception as e:
                 logger.error(f"Erreur get_multipv : {e}")
@@ -297,13 +304,20 @@ class EngineAnalysisMixin:
         Retourne une liste de dict :
           [{"qualite": str, "delta_cp": int, "best_move": str | None,
             "punishment_line": list[str], "fen_avant_coup": str,
-            "eval_cp": int | None, "eval_mate": int | None}, ...]
+            "eval_cp": int | None, "eval_mate": int | None,
+            "lines": list[dict]}, ...]
           `eval_cp`/`eval_mate` (issue #421, point 3) : évaluation APRÈS ce
           coup, point de vue des BLANCS (convention Lichess "[%eval ...]")
           — dérivée de `played_cp`/`played_mate` d'`_evaluate_move_full`
           (même recherche, aucun second appel moteur), None si l'analyse
           est inactive ou si ce coup précis n'a pas pu être évalué (jamais
           devinée).
+          `lines` (issue #424) : liste brute de `get_multipv()` pour la
+          position AVANT ce coup (même recherche, aucun second appel) —
+          toujours présente, même en passe 1, pour que le PGN d'analyse
+          puisse écrire les variantes d'un coup fautif dont la passe 2 n'a
+          pas (encore) tourné, sans jamais recalculer à une profondeur
+          différente (règle #352).
         """
         board     = chess.Board()
         resultats = []
@@ -322,7 +336,7 @@ class EngineAnalysisMixin:
                 # — c'est cette analyse qui alimente les marques ?!/?/?? de
                 # l'écran d'analyse après partie, affichées en même temps
                 # que les flèches/la barre d'évaluation (review_multipv.py).
-                qualite, delta, best, played_cp, played_mate, _lines = self._evaluate_move_full(
+                qualite, delta, best, played_cp, played_mate, lines = self._evaluate_move_full(
                     board, move, depth=REVIEW_DEPTH,
                 )
                 eval_cp = played_cp if (played_cp is None or mover_is_white) else -played_cp
@@ -342,6 +356,7 @@ class EngineAnalysisMixin:
                     "eval_cp":          eval_cp,
                     "eval_mate":        eval_mate,
                     "pass":             1,
+                    "lines":            lines,
                 }
                 board.push(move)
                 moves.append(move)
@@ -356,6 +371,7 @@ class EngineAnalysisMixin:
                     "eval_cp":         None,
                     "eval_mate":       None,
                     "pass":            1,
+                    "lines":           [],
                 }
                 moves.append(None)
 

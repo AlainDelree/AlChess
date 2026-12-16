@@ -4639,44 +4639,52 @@ function _buildMoveComment(m) {
   return `{ ${parts.join(" ")} }`;
 }
 
-// Issue #421, point 4 : en-têtes PGN d'origine (Event/Site/Date/
-// TimeControl/WhiteElo/BlackElo), connus seulement si `_reviewPgnHeaders`
-// les porte (partie Lichess terminée ou PGN chargé) — jamais inventés.
-function _buildExtraPgnHeaders() {
-  let extra = "";
-  for (const k of ["Event", "Site", "Date", "TimeControl", "WhiteElo", "BlackElo"]) {
-    if (_reviewPgnHeaders[k]) extra += `[${k} "${_reviewPgnHeaders[k]}"]\n`;
-  }
-  return extra;
-}
-
+// Issue #424 : le PGN d'analyse téléchargé est construit côté serveur avec
+// python-chess (nicsoft.engine.pgn_manager.build_review_pgn) — jamais un
+// texte assemblé à la main ici : seule cette bibliothèque garantit une
+// relecture sans erreur (node.eval()/node.clock()/node.variations) pour
+// les variantes des coups fautifs, bien plus délicates à sérialiser à la
+// main (numérotation des coups interrompue par un commentaire/une RAV).
+// Retourne une Promise (résolue une fois le téléchargement déclenché) —
+// seulement utile aux tests, le clic du bouton ignore la valeur retournée.
 function telechargerPgn() {
-  // Reconstruire le PGN avec commentaires
-  let pgn = "";
-  // Headers — issue #345 : Blancs/Noirs lus selon l'orientation réelle de
+  // Issue #345 : Blancs/Noirs lus selon l'orientation réelle de
   // l'échiquier (haut/bas ne correspond pas toujours à Noir/Blanc).
   const { white, black } = _reviewWhiteBlackFromTopBottom();
   const result = document.getElementById("gameover-result").textContent.trim() || "*";
-  pgn += _buildExtraPgnHeaders();
-  pgn += `[White "${white}"]\n[Black "${black}"]\n[Result "${result}"]\n\n`;
-  // Coups
-  for (let i = 0; i < reviewMoves.length; i++) {
-    const m = reviewMoves[i];
-    if (m.color === "white") pgn += `${Math.floor(i/2)+1}. `;
-    pgn += m.san;
-    const comment = _buildMoveComment(m);
-    if (comment) pgn += ` ${comment}`;
-    pgn += " ";
-  }
-  pgn += result;
-  // Téléchargement
-  const blob = new Blob([pgn], { type: "text/plain" });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement("a");
-  a.href     = url;
-  a.download = `${white}_vs_${black}_analyse.pgn`;
-  a.click();
-  URL.revokeObjectURL(url);
+  const payload = {
+    white, black, result,
+    headers: { ..._reviewPgnHeaders },
+    start_fen: (reviewFens && reviewFens[0]) || null,
+    moves: reviewMoves.map(m => ({
+      uci:           m.uci,
+      eval_cp:       m.eval_cp   ?? null,
+      eval_mate:     m.eval_mate ?? null,
+      clk:           m.clk || null,
+      quality_text:  m.qualite ? qualiteAnnotation(m.qualite, m.delta_cp) : null,
+      delta_cp:      m.delta_cp ?? null,
+      fen_avant_coup: m.fen_avant_coup || null,
+      lines:         m.lines || null,
+    })),
+  };
+  return new Promise((resolve) => {
+    socket.emit("telecharger_pgn_analyse", payload);
+    socket.once("pgn_analyse_construit", (data) => {
+      if (!data.pgn) {
+        alert(t("error.pgn_analyse_echec"));
+        resolve(null);
+        return;
+      }
+      const blob = new Blob([data.pgn], { type: "text/plain" });
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement("a");
+      a.href     = url;
+      a.download = `${white}_vs_${black}_analyse.pgn`;
+      a.click();
+      URL.revokeObjectURL(url);
+      resolve(blob);
+    });
+  });
 }
 function sauvegarderNicLink() {
   // Issue #345 : Blancs/Noirs lus selon l'orientation réelle de l'échiquier.
@@ -4969,13 +4977,15 @@ let reviewIdx    = 0;
 let _isAnalysed  = false;   // true après analyse_terminee
 let _autoPlayTimer = null;  // setInterval handle
 let _gameSource  = "externe"; // "niclink" ou "externe"
-// Issue #421, point 4 : en-têtes PGN d'origine (Event/Site/Date/
-// TimeControl/WhiteElo/BlackElo), connus seulement si transmis par le
-// serveur (payload "app_state"/"game_over", partie Lichess) ou extraits
-// d'un PGN chargé (parsePgn) — jamais inventés, {} sinon. Repris tels
-// quels par telechargerPgn()/sauvegarderNicLink() en plus de White/Black/
-// Result (eux toujours recalculés selon l'orientation réelle de
-// l'échiquier, voir _reviewWhiteBlackFromTopBottom).
+// Issue #421, point 4 (étendu mode pédagogique par #424) : en-têtes PGN
+// d'origine (Event/Site/Date/TimeControl/WhiteElo/BlackElo), connus
+// seulement si transmis par le serveur (payload "app_state"/"game_over",
+// partie Lichess ou pédagogique — voir `pgn_headers`) ou extraits d'un PGN
+// chargé (parsePgn) — jamais inventés, {} sinon. Transmis tels quels au
+// serveur par telechargerPgn() (`pgn_manager.build_review_pgn()`) en plus
+// de White/Black/Result (eux toujours recalculés selon l'orientation
+// réelle de l'échiquier, voir _reviewWhiteBlackFromTopBottom) ; ignorés
+// par sauvegarderNicLink() (format simple inchangé, voir CHANGELOG-424.md).
 let _reviewPgnHeaders = {};
 
 // ── Flèches d'analyse post-partie : 3 meilleures lignes + coup joué
@@ -7219,6 +7229,10 @@ socket.on("analyse_coup", (data) => {
     // (jamais devinée, voir eval_cp/eval_mate côté serveur).
     reviewMoves[data.index].eval_cp          = data.eval_cp   ?? null;
     reviewMoves[data.index].eval_mate        = data.eval_mate ?? null;
+    // Issue #424 : lignes brutes (get_multipv) de la position avant ce
+    // coup — transmises telles quelles au serveur par telechargerPgn()
+    // pour écrire les variantes d'un coup fautif (build_review_pgn()).
+    reviewMoves[data.index].lines            = data.lines || [];
   }
   _reviewSetProgress(Math.round((data.index + 1) / data.total * 100));
   renderReview();
@@ -7248,6 +7262,10 @@ socket.on("analyse_approfondissement_coup", (data) => {
     reviewMoves[data.index].fen_avant_coup   = data.fen_avant_coup  || null;
     reviewMoves[data.index].eval_cp          = data.eval_cp   ?? null;
     reviewMoves[data.index].eval_mate        = data.eval_mate ?? null;
+    // Issue #424 : remplace entièrement les lignes de la passe 1 par
+    // celles de la passe 2 (profondeur 22), même règle que le reste de ce
+    // coup (#352) — jamais un mélange des deux profondeurs.
+    reviewMoves[data.index].lines            = data.lines || [];
   }
   _reviewSetDeepenProgress(Math.round((data.refine_index + 1) / data.refine_total * 100));
   renderReview();

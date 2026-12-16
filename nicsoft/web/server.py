@@ -755,6 +755,29 @@ def on_save_pgn_externe(data):
     logger.info(f"[WEB] PGN externe sauvegardé : {final_path}")
     socketio.emit("pgn_sauvegarde", {"path": final_path})
 
+
+@socketio.on("telecharger_pgn_analyse")
+def on_telecharger_pgn_analyse(data):
+    """Construit le PGN annoté (évaluations/horloges/variantes/en-têtes,
+    issue #424) du bouton "Télécharger le PGN" de l'écran d'analyse — via
+    python-chess (nicsoft.engine.pgn_manager.build_review_pgn), jamais un
+    texte assemblé à la main côté navigateur, pour garantir une relecture
+    sans erreur (node.eval()/node.clock()/node.variations)."""
+    from nicsoft.engine.pgn_manager import build_review_pgn
+    headers = dict(data.get("headers") or {})
+    headers["White"] = data.get("white", "")
+    headers["Black"] = data.get("black", "")
+    try:
+        pgn_text = build_review_pgn(
+            headers, data.get("moves") or [], data.get("result", "*"),
+            start_fen=data.get("start_fen"),
+        )
+    except Exception as e:
+        logger.error(f"Erreur construction PGN d'analyse : {e}", exc_info=True)
+        socketio.emit("pgn_analyse_construit", {"error": str(e)})
+        return
+    socketio.emit("pgn_analyse_construit", {"pgn": pgn_text})
+
 # Analyse complète automatique de l'écran d'analyse (issue #342) — une
 # seule analyse à la fois (l'écran n'affiche qu'une partie à la fois) :
 # `_analyse_cancel_event`, préparé à chaque nouvelle demande, est mis à 1
@@ -895,6 +918,11 @@ def on_analyser_pgn(data):
                         "fen_avant_coup":  res.get("fen_avant_coup", ""),
                         "eval_cp":         res.get("eval_cp"),
                         "eval_mate":       res.get("eval_mate"),
+                        # Issue #424 : lignes brutes de cette même recherche
+                        # (depth=22) — permet au PGN d'analyse d'écrire les
+                        # variantes de ce coup fautif à la profondeur la plus
+                        # profonde disponible, sans second appel moteur.
+                        "lines":           res.get("lines", []),
                         "gen":             gen,
                     })
                     if etat["approfondir_faits"] == etat["approfondir_total"]:
@@ -916,6 +944,12 @@ def on_analyser_pgn(data):
                     # être évalué (jamais devinée côté navigateur).
                     "eval_cp":         res.get("eval_cp"),
                     "eval_mate":       res.get("eval_mate"),
+                    # Issue #424 : lignes brutes de get_multipv() pour la
+                    # position AVANT ce coup (même recherche que la marque,
+                    # jamais un second appel) — remplacées par celles de la
+                    # passe 2 (profondeur 22) si ce coup est approfondi
+                    # ensuite, voir analyse_approfondissement_coup ci-dessus.
+                    "lines":           res.get("lines", []),
                     "gen":             gen,
                 })
                 if idx == total - 1:

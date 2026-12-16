@@ -117,13 +117,21 @@ def rename_file(old_path: str, new_name: str) -> dict:
             "dir_display": _display_dir(str(target)), "renamed_suffix": renamed_suffix}
 
 
-def _build_pgn(moves_uci: list, headers: dict, start_fen: str | None = None) -> str:
+def _build_pgn(moves_uci: list, headers: dict, start_fen: str | None = None,
+               clocks: list | None = None) -> str:
     """Construit le contenu PGN depuis une liste de coups UCI.
 
     start_fen absent/position initiale -> comportement inchangé (pas
     d'en-têtes SetUp/FEN). Sinon, chess.pgn.Game.setup() pose SetUp+FEN et
     numérote les coups depuis le trait/numéro du FEN (issue #401, point 2).
-    """
+
+    clocks (issue #424, point 2) : table optionnelle de temps par coup
+    (même longueur/ordre que moves_uci, chaque élément "H:MM:SS" ou None) —
+    aucune saisie ne l'alimente encore (écran de retranscription sans
+    horloge), simple provision pour qu'une horloge par coup, une fois
+    saisie par une future issue, soit écrite en "[%clk ...]" sans autre
+    changement ici ; absente ou plus courte que moves_uci -> aucune
+    horloge écrite (jamais devinée/répartie)."""
     import chess.pgn as _pgn
     import io
     game = _pgn.Game()
@@ -133,9 +141,12 @@ def _build_pgn(moves_uci: list, headers: dict, start_fen: str | None = None) -> 
         game.headers[k] = v
     node = game
     b = start_board.copy()
-    for uci in moves_uci:
+    for idx, uci in enumerate(moves_uci):
         move = chess.Move.from_uci(uci)
         node = node.add_variation(move)
+        clk = clocks[idx] if clocks and idx < len(clocks) else None
+        if clk:
+            node.comment = f"[%clk {clk}]"
         b.push(move)
     buf = io.StringIO()
     print(game, file=buf)
@@ -161,8 +172,11 @@ def preview_path_exercice(nom: str) -> str:
 
 def export_partie(moves_uci: list, white: str, black: str,
                   date: str, event: str, result: str,
-                  start_fen: str | None = None) -> str:
-    """Sauvegarde une partie de club. Retourne le chemin du fichier."""
+                  start_fen: str | None = None,
+                  clocks: list | None = None) -> str:
+    """Sauvegarde une partie de club. Retourne le chemin du fichier.
+
+    clocks : voir `_build_pgn` — provision issue #424, point 2."""
     GAMES_DIR.mkdir(parents=True, exist_ok=True)
     base = _safe(event) if event and event != "?" else _safe(f"{white}_vs_{black}")
     if not base:
@@ -175,7 +189,7 @@ def export_partie(moves_uci: list, white: str, black: str,
         "Black":  black,
         "Result": result,
     }
-    filepath.write_text(_build_pgn(moves_uci, headers, start_fen), encoding="utf-8")
+    filepath.write_text(_build_pgn(moves_uci, headers, start_fen, clocks), encoding="utf-8")
     if DEBUG_MODE: print(f"[RETRANSCRIPTION] Partie sauvegardée : {filepath}")
     return str(filepath)
 
@@ -302,7 +316,12 @@ def run_retranscription(config: dict,
         if mode == "exercice":
             return export_exercice(moves_uci, nom, camp, init_moves or [], start_fen)
         else:
-            return export_partie(moves_uci, white, black, date, event, final_result, start_fen)
+            # Issue #424, point 2 : table de temps par coup, seulement si
+            # une future issue l'alimente un jour (`config["move_clocks"]`
+            # n'existe encore dans aucune saisie de l'écran de
+            # retranscription) — absente ici, donc aucune horloge écrite.
+            return export_partie(moves_uci, white, black, date, event, final_result,
+                                 start_fen, config.get("move_clocks"))
 
     # État initial → frontend — "fen" est la position de DÉPART (avant tout
     # coup, y compris ceux déjà rejoués par une reprise de session) : le

@@ -328,6 +328,26 @@ class Game(threading.Thread):
         self._pgn_game.headers["Result"]      = result
         self._pgn_game.headers["EngineElo"]   = str(self.engine_elo)
 
+    def _review_pgn_headers(self) -> dict:
+        """En-têtes transmis au navigateur pour l'écran d'analyse (issue
+        #424, point 4) — mêmes informations que `_update_pgn_headers` mais
+        Date au format PGN pur « AAAA.MM.JJ » (celle avec l'heure reste
+        réservée au PGN temporaire sur disque, inchangée) ; la cote n'est
+        connue que pour le moteur (`engine_elo`), jamais inventée pour le
+        joueur humain."""
+        player_name = getattr(self, "player_name", "Human")
+        elo_label   = f"~{self.engine_elo}elo"
+        headers = {
+            "Event": f'{player_name} vs {self.engine.engine_name} ({elo_label})',
+            "Site":  "Chessnut Air",
+            "Date":  datetime.datetime.now().strftime("%Y.%m.%d"),
+        }
+        if self.playing_white:
+            headers["BlackElo"] = str(self.engine_elo)
+        else:
+            headers["WhiteElo"] = str(self.engine_elo)
+        return headers
+
     def _append_move_to_pgn(self, move: chess.Move, comment: str = "") -> None:
         self._pgn_node = self._pgn_node.add_variation(move)
         if comment:
@@ -394,6 +414,11 @@ class Game(threading.Thread):
                 "history_fen":   _hist_fens,
                 "history_moves": _hist_moves,
                 "init":          get_init_data(),
+                # Issue #424, point 4 : en-têtes PGN connus pour ce mode
+                # (Event/Site/Date/cote du moteur) — jamais inventés pour
+                # le joueur humain ; lus par le client exactement comme
+                # ceux d'une partie Lichess (_reviewPgnHeaders, app.js).
+                "pgn_headers":   self._review_pgn_headers(),
             })
         # Sortie immédiate sans attendre (retour menu, ou partie sans serveur web)
         if skip_save:

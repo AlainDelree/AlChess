@@ -527,6 +527,7 @@
   "exercices.cliquer_jouer_virtuel": "Click on your pieces to play.",
   "error.pgn_non_reconnu": "Invalid or unrecognised PGN.",
   "error.pgn_vide": "PGN area is empty.",
+  "error.pgn_analyse_echec": "Failed to generate the analysis PGN.",
   "error.board.deconnecte": "Board disconnected or off. Restart the program.",
   "game.pause_info": "{player} plays {color}",
   "game.delta_cp": "{san} — {delta}cp loss",

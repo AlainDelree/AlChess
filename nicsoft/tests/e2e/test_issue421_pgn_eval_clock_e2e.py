@@ -22,6 +22,11 @@ Page/session socket.io PARTAGÉES entre tous les tests (fixture `page`,
 session-scoped) : chaque test restaure l'état de base (écran menu,
 `reviewMoves`/`reviewFens`/`_reviewPgnHeaders` vidés) avant de rendre la
 main, comme le reste de la suite e2e.
+
+Issue #424 : `telechargerPgn()` construit désormais le PGN côté serveur
+(aller-retour `telecharger_pgn_analyse`/`pgn_analyse_construit` via le vrai
+serveur socket.io de test, aucun moteur impliqué) et retourne une Promise
+résolue une fois le Blob prêt — `_DOWNLOAD_CAPTURE_JS` l'attend (`await`).
 """
 import io
 
@@ -40,7 +45,10 @@ async () => {
   URL.revokeObjectURL = () => {};
   HTMLAnchorElement.prototype.click = function() {};
   try {
-    telechargerPgn();
+    // Issue #424 : telechargerPgn() construit désormais le PGN côté
+    // serveur (aller-retour socket.io) — la Promise qu'elle retourne se
+    // résout seulement une fois le Blob prêt (ou null en cas d'échec).
+    await telechargerPgn();
     return blob ? await blob.text() : null;
   } finally {
     URL.createObjectURL = origCreate;
