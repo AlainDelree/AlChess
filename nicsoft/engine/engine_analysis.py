@@ -124,14 +124,30 @@ class EngineAnalysisMixin:
                          ce nombre)
           - best_move  : meilleur coup UCI si différent du coup joué, sinon None
         """
+        qualite, delta_cp, best, _played_cp, _played_mate = self._evaluate_move_full(
+            board, move, depth=depth, n_lines=n_lines,
+        )
+        return qualite, delta_cp, best
+
+    def _evaluate_move_full(self, board: chess.Board, move: chess.Move,
+                             depth: int = 8, n_lines: int = REVIEW_N_LINES,
+                             ) -> tuple[str, int, str | None, int | None, int | None]:
+        """Même calcul qu'`evaluate_move` (voir sa docstring — jamais une
+        profondeur ni une méthode différente), mais expose en plus
+        `played_cp`/`played_mate` (point de vue du joueur qui vient de
+        jouer, position résultant de son coup) — utilisé par
+        `analyser_partie` pour l'évaluation absolue « [%eval ... ] » de
+        l'écran d'analyse (issue #421, point 3), sans recalcul ni second
+        appel moteur. `evaluate_move` reste inchangé pour ses appelants
+        existants (labo/pédagogique)."""
         if not self._analyse_active:
-            return "bon", 0, None
+            return "bon", 0, None, None, None
 
         try:
             joueur = board.turn
             lines = self.get_multipv(board, n=n_lines, depth=depth)
             if not lines:
-                return "bon", 0, None
+                return "bon", 0, None, None, None
 
             best_cp, best_mate = lines[0]["cp"], lines[0]["mate"]
             best_move_uci = lines[0]["move"]
@@ -148,7 +164,7 @@ class EngineAnalysisMixin:
                 # coup), pas un calcul séparé plus rapide/moins profond.
                 with self._lock_eval:
                     if not self._engine_eval:
-                        return "bon", 0, None
+                        return "bon", 0, None, None, None
                     try:
                         info = self._engine_eval.analyse(
                             board, chess.engine.Limit(depth=depth),
@@ -169,11 +185,11 @@ class EngineAnalysisMixin:
             best = best_move_uci if best_move_uci != move.uci() else None
             delta_cp = _delta_cp_affichage(best_cp, best_mate, played_cp, played_mate)
 
-            return qualite, delta_cp, best
+            return qualite, delta_cp, best, played_cp, played_mate
 
         except Exception as e:
             logger.error(f"Erreur evaluate_move : {e}")
-            return "bon", 0, None
+            return "bon", 0, None, None, None
 
     def get_punishment_line(self, board: chess.Board, move: chess.Move,
                              depth: int = 12, max_moves: int = 3) -> list[str]:
@@ -260,7 +276,14 @@ class EngineAnalysisMixin:
 
         Retourne une liste de dict :
           [{"qualite": str, "delta_cp": int, "best_move": str | None,
-            "punishment_line": list[str], "fen_avant_coup": str}, ...]
+            "punishment_line": list[str], "fen_avant_coup": str,
+            "eval_cp": int | None, "eval_mate": int | None}, ...]
+          `eval_cp`/`eval_mate` (issue #421, point 3) : évaluation APRÈS ce
+          coup, point de vue des BLANCS (convention Lichess "[%eval ...]")
+          — dérivée de `played_cp`/`played_mate` d'`_evaluate_move_full`
+          (même recherche, aucun second appel moteur), None si l'analyse
+          est inactive ou si ce coup précis n'a pas pu être évalué (jamais
+          devinée).
         """
         board     = chess.Board()
         resultats = []
@@ -272,11 +295,16 @@ class EngineAnalysisMixin:
             try:
                 move = chess.Move.from_uci(uci)
                 fen_avant = board.fen()
+                mover_is_white = board.turn == chess.WHITE
                 # Issue #352 : même profondeur que les flèches (REVIEW_DEPTH)
                 # — c'est cette analyse qui alimente les marques ?!/?/?? de
                 # l'écran d'analyse après partie, affichées en même temps
                 # que les flèches/la barre d'évaluation (review_multipv.py).
-                qualite, delta, best = self.evaluate_move(board, move, depth=REVIEW_DEPTH)
+                qualite, delta, best, played_cp, played_mate = self._evaluate_move_full(
+                    board, move, depth=REVIEW_DEPTH,
+                )
+                eval_cp = played_cp if (played_cp is None or mover_is_white) else -played_cp
+                eval_mate = played_mate if (played_mate is None or mover_is_white) else -played_mate
                 # Calculer la séquence punitive pour les coups non-bons
                 punishment_line = []
                 if qualite != "bon" and best:
@@ -289,6 +317,8 @@ class EngineAnalysisMixin:
                     "best_move":        best,
                     "punishment_line":  punishment_line,
                     "fen_avant_coup":   fen_avant,
+                    "eval_cp":          eval_cp,
+                    "eval_mate":        eval_mate,
                 }
                 board.push(move)
             except Exception as e:
@@ -299,6 +329,8 @@ class EngineAnalysisMixin:
                     "best_move":       None,
                     "punishment_line": [],
                     "fen_avant_coup":  board.fen(),
+                    "eval_cp":         None,
+                    "eval_mate":       None,
                 }
 
             resultats.append(res)

@@ -855,6 +855,11 @@ def on_analyser_pgn(data):
                     "best_move":       res["best_move"],
                     "punishment_line": res.get("punishment_line", []),
                     "fen_avant_coup":  res.get("fen_avant_coup", ""),
+                    # Issue #421, point 3 : évaluation après ce coup, point
+                    # de vue des Blancs — None si ce coup précis n'a pas pu
+                    # être évalué (jamais devinée côté navigateur).
+                    "eval_cp":         res.get("eval_cp"),
+                    "eval_mate":       res.get("eval_mate"),
                     "gen":             gen,
                 })
             manager.analyser_partie(

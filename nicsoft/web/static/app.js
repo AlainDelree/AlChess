@@ -2501,6 +2501,11 @@ socket.on("app_state", (data) => {
     }
     // Mettre à jour _gameSource si présent dans le payload
     if (data.source) _gameSource = data.source;
+    // Issue #421, point 4 : en-têtes PGN d'origine transmis par le serveur
+    // (partie Lichess — voir LichessGame._build_pgn_headers) — jamais
+    // conservés d'une partie précédente (reset à {} si absents, ex. tout
+    // autre mode).
+    _reviewPgnHeaders = data.pgn_headers || {};
     // Issue #344, point 3 : « classée »/« amicale » affiché à la fin de la
     // partie aussi, avec la variation de cote si Lichess la fournit à temps
     // (voir socket.on("lichess_rating_diff", ...) plus bas — jamais de
@@ -4323,6 +4328,7 @@ function _viderAnalyse() {
   _reviewAnnulerAnalyseEnCours();
   reviewFens = []; reviewMoves = []; reviewIdx = 0;
   _isAnalysed = false;
+  _reviewPgnHeaders = {};
   _stopAutoPlay();
   _setNavControls(false);
   toggleVirtualMode(_virtualMode);  // préserver le mode courant
@@ -4578,7 +4584,48 @@ function qualiteAnnotation(qualite, delta_cp) {
   const sym = { "bon": "✓", "imprecision": "?!", "erreur": "?", "blunder": "??" };
   const s = sym[qualite] || "✓";
   const cp = delta_cp !== undefined ? ` ${delta_cp}cp` : "";
-  return `{ ${s}${cp} }`;
+  return `${s}${cp}`;
+}
+
+// Issue #421, point 3 : "[%eval x.xx]" (deux décimales, point de vue des
+// Blancs) ou "[%eval #n]" pour un mat (convention Lichess) — null si ce
+// coup n'a pas d'évaluation connue (jamais devinée).
+function _formatEvalTag(eval_cp, eval_mate) {
+  if (eval_mate !== null && eval_mate !== undefined) return `#${eval_mate}`;
+  if (eval_cp === null || eval_cp === undefined) return null;
+  return (eval_cp / 100).toFixed(2);
+}
+
+// Issue #421, points 1/2/3 : extrait la valeur brute d'une étiquette PGN
+// « [%tag ...] » (clk/eval) d'un commentaire existant — null si absente.
+function _extractPgnTag(comment, tag) {
+  const m = comment.match(new RegExp(`\\[%${tag}\\s+([^\\]]+)\\]`));
+  return m ? m[1].trim() : null;
+}
+
+// Issue #421, point 3 : un seul commentaire entre accolades par coup,
+// dans l'ordre [%eval ...] puis [%clk ...] puis le texte de qualité
+// existant ("?! 120cp") — chaque étiquette absente est omise, jamais
+// devinée. Retourne "" si rien à écrire (aucun commentaire pour ce coup).
+function _buildMoveComment(m) {
+  const parts = [];
+  const evalText = _formatEvalTag(m.eval_cp, m.eval_mate);
+  if (evalText !== null) parts.push(`[%eval ${evalText}]`);
+  if (m.clk) parts.push(`[%clk ${m.clk}]`);
+  if (m.qualite) parts.push(qualiteAnnotation(m.qualite, m.delta_cp));
+  if (parts.length === 0) return "";
+  return `{ ${parts.join(" ")} }`;
+}
+
+// Issue #421, point 4 : en-têtes PGN d'origine (Event/Site/Date/
+// TimeControl/WhiteElo/BlackElo), connus seulement si `_reviewPgnHeaders`
+// les porte (partie Lichess terminée ou PGN chargé) — jamais inventés.
+function _buildExtraPgnHeaders() {
+  let extra = "";
+  for (const k of ["Event", "Site", "Date", "TimeControl", "WhiteElo", "BlackElo"]) {
+    if (_reviewPgnHeaders[k]) extra += `[${k} "${_reviewPgnHeaders[k]}"]\n`;
+  }
+  return extra;
 }
 
 function telechargerPgn() {
@@ -4588,13 +4635,15 @@ function telechargerPgn() {
   // l'échiquier (haut/bas ne correspond pas toujours à Noir/Blanc).
   const { white, black } = _reviewWhiteBlackFromTopBottom();
   const result = document.getElementById("gameover-result").textContent.trim() || "*";
+  pgn += _buildExtraPgnHeaders();
   pgn += `[White "${white}"]\n[Black "${black}"]\n[Result "${result}"]\n\n`;
   // Coups
   for (let i = 0; i < reviewMoves.length; i++) {
     const m = reviewMoves[i];
     if (m.color === "white") pgn += `${Math.floor(i/2)+1}. `;
     pgn += m.san;
-    if (m.qualite) pgn += ` ${qualiteAnnotation(m.qualite, m.delta_cp)}`;
+    const comment = _buildMoveComment(m);
+    if (comment) pgn += ` ${comment}`;
     pgn += " ";
   }
   pgn += result;
@@ -4617,7 +4666,8 @@ function sauvegarderNicLink() {
     const m = reviewMoves[i];
     if (m.color === "white") moves_pgn += `${Math.floor(i/2)+1}. `;
     moves_pgn += m.san;
-    if (m.qualite) moves_pgn += ` ${qualiteAnnotation(m.qualite, m.delta_cp)}`;
+    const comment = _buildMoveComment(m);
+    if (comment) moves_pgn += ` ${comment}`;
     moves_pgn += " ";
   }
   moves_pgn += result;
@@ -4897,6 +4947,14 @@ let reviewIdx    = 0;
 let _isAnalysed  = false;   // true après analyse_terminee
 let _autoPlayTimer = null;  // setInterval handle
 let _gameSource  = "externe"; // "niclink" ou "externe"
+// Issue #421, point 4 : en-têtes PGN d'origine (Event/Site/Date/
+// TimeControl/WhiteElo/BlackElo), connus seulement si transmis par le
+// serveur (payload "app_state"/"game_over", partie Lichess) ou extraits
+// d'un PGN chargé (parsePgn) — jamais inventés, {} sinon. Repris tels
+// quels par telechargerPgn()/sauvegarderNicLink() en plus de White/Black/
+// Result (eux toujours recalculés selon l'orientation réelle de
+// l'échiquier, voir _reviewWhiteBlackFromTopBottom).
+let _reviewPgnHeaders = {};
 
 // ── Flèches d'analyse post-partie : 3 meilleures lignes + coup joué
 // (issue #335). "Coup joué" = le coup réellement joué DEPUIS la position
@@ -6584,6 +6642,15 @@ function parsePgn(pgn) {
     const white  = _localPlayerName(headers.White, "config.blancs") + _lichessRatingSuffix(whiteElo, false);
     const black  = _localPlayerName(headers.Black, "config.noirs") + _lichessRatingSuffix(blackElo, false);
     const result = headers.Result || "*";
+    // Issue #421, point 4 : en-têtes d'origine conservés tels quels (White/
+    // Black/Result restent toujours recalculés selon l'orientation réelle
+    // de l'échiquier, voir _reviewWhiteBlackFromTopBottom) — jamais une
+    // valeur absente du PGN chargé.
+    const pgnHeaders = {};
+    for (const k of ["Event", "Site", "Date", "TimeControl", "WhiteElo", "BlackElo"]) {
+      if (headers[k]) pgnHeaders[k] = headers[k];
+    }
+    _reviewPgnHeaders = pgnHeaders;
     // Reconstruire les FEN et la liste des coups — chess2 repart de la même
     // position de départ que `chess` (balise [FEN] du PGN si présente,
     // ex. partie collée commençant par les Noirs), sinon la position de
@@ -6613,7 +6680,11 @@ function parsePgn(pgn) {
       if (comment.includes("!!") || comment.toLowerCase().includes("blunder")) qualite = "blunder";
       else if (comment.includes("!") || comment.toLowerCase().includes("erreur")) qualite = "erreur";
       else if (comment.includes("?") || comment.toLowerCase().includes("imprecision")) qualite = "imprecision";
-      moves.push({ san: m.san, uci: m.from + m.to + (m.promotion || ""), color: m.color === "w" ? "white" : "black", qualite });
+      // Issue #421, point 2 : horloge déjà présente dans le PGN chargé
+      // (ex. export Lichess) — conservée telle quelle, jamais recalculée
+      // ni perdue à l'analyse/l'export suivants (clk=null si absente).
+      const clk = _extractPgnTag(comment, "clk");
+      moves.push({ san: m.san, uci: m.from + m.to + (m.promotion || ""), color: m.color === "w" ? "white" : "black", qualite, clk });
       chess2.move(m);
       fens.push(chess2.fen());
     }
@@ -7121,6 +7192,11 @@ socket.on("analyse_coup", (data) => {
     reviewMoves[data.index].best_move        = data.best_move;
     reviewMoves[data.index].punishment_line  = data.punishment_line || [];
     reviewMoves[data.index].fen_avant_coup   = data.fen_avant_coup  || null;
+    // Issue #421, point 3 : évaluation après ce coup, point de vue des
+    // Blancs — None/undefined si ce coup précis n'a pas pu être évalué
+    // (jamais devinée, voir eval_cp/eval_mate côté serveur).
+    reviewMoves[data.index].eval_cp          = data.eval_cp   ?? null;
+    reviewMoves[data.index].eval_mate        = data.eval_mate ?? null;
   }
   _reviewSetProgress(Math.round((data.index + 1) / data.total * 100));
   renderReview();

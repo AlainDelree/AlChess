@@ -105,7 +105,7 @@ def test_launch_lichess_partie_terminee_normalement_sans_exception(monkeypatch, 
     final_path = tmp_path / "out.pgn"
     monkeypatch.setattr(game_mod, "build_final_path", lambda mode, gtype, white, black: str(final_path))
     monkeypatch.setattr(game_mod, "build_and_save_pgn",
-                         lambda headers=None, moves=None, output_path=None: saved_pgn.append(output_path))
+                         lambda headers=None, moves=None, comments=None, output_path=None: saved_pgn.append(output_path))
 
     # Couleur explicite "black" (issue #311) : la partie se crée
     # immédiatement après la position, sans attendre un premier coup

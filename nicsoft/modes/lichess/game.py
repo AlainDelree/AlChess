@@ -283,6 +283,21 @@ def pgn_time_control(clock_limit_s: int, clock_increment_s: int) -> str:
     return f"{clock_limit_s}+{clock_increment_s}"
 
 
+def format_lichess_clock_ms(remaining_ms: float) -> str:
+    """Formate un temps restant (ms) en « H:MM:SS » façon Lichess
+    (`[%clk ...]`), avec un chiffre décimal sous 10 secondes — forme
+    acceptée par python-chess (`chess.pgn.CLOCK_REGEX`). Jamais appelé
+    avec une valeur devinée (issue #421, point 1) : l'appelant ne fournit
+    que des wtime/btime réellement reçus de Lichess."""
+    seconds_total = max(0.0, float(remaining_ms)) / 1000.0
+    if round(seconds_total, 1) < 10:
+        return f"0:00:{seconds_total:04.1f}"
+    total_seconds_int = int(round(seconds_total))
+    hours, rem = divmod(total_seconds_int, 3600)
+    minutes, secs = divmod(rem, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}"
+
+
 def pgn_cadence_folder_name(clock_limit_s: int, clock_increment_s: int) -> str:
     """Nom de sous-dossier « <minutes>+<incrément en secondes> » (issue
     #349, partie 2, point 1) — ex. "10+0", "15+10", "90+30". Chiffres et
@@ -463,6 +478,13 @@ class LichessGame(threading.Thread):
         self.cadence_key = cadence_key
 
         self.board = chess.Board()
+        # Issue #421, point 1 : horloge (temps restant du joueur qui vient
+        # de jouer, convention Lichess, incrément inclus) par coup déjà
+        # appliqué à self.board — même longueur que self.board.move_stack,
+        # None si inconnue (jamais devinée, voir _apply_new_moves). Toujours
+        # réinitialisée en même temps que self.board (ici et dans
+        # _apply_game_full).
+        self._move_clocks = []
         self.user_color = None
         self.game_over = False
         # Couleur connue AVANT même le premier gameFull (issue #327, point
@@ -1561,6 +1583,7 @@ class LichessGame(threading.Thread):
         # l'adversaire).
         self._check_opponent_takeback(state)
         self.board = chess.Board()
+        self._move_clocks = []
         self._moves_applied = 0
         self._apply_new_moves(state, initial=True)
         # Coups déjà joués avant même l'écran de jeu (issue #325, point 5) —
@@ -1723,6 +1746,15 @@ class LichessGame(threading.Thread):
                 move = chess.Move.from_uci(uci)
                 san = san_ep(self.board, move) if move in self.board.legal_moves else uci
                 self.board.push(move)
+                # Issue #421, point 1 : horloge inconnue par défaut pour CE
+                # coup — complétée plus bas, seulement pour le DERNIER coup
+                # du lot, à partir de wtime/btime de ce même évènement (le
+                # seul moment où elle reflète vraiment le temps restant
+                # juste après ce coup). Les coups précédents d'un même lot
+                # (plusieurs coups reçus d'un coup, reprise/reconnexion) et
+                # tout coup appliqué par la lecture initiale (`initial`,
+                # toujours une reprise) gardent None — jamais devinée.
+                self._move_clocks.append(None)
             except (ValueError, AssertionError) as exc:
                 logger.warning("Coup Lichess inattendu (%s) ignoré : %s", uci, exc)
                 continue
@@ -1756,6 +1788,16 @@ class LichessGame(threading.Thread):
                 if mover_color != self.user_color:
                     self._maybe_beep_opponent("coup de l'adversaire")
         self._moves_applied = len(moves)
+        if last_mover_color is not None and not initial:
+            # Issue #421, point 1 : wtime/btime de CET évènement reflètent
+            # le temps restant juste après le dernier coup appliqué ici
+            # (convention Lichess, incrément déjà inclus) — jamais utilisé
+            # pour `initial` (lecture de reprise/reconnexion : l'historique
+            # peut contenir plusieurs coups anciens, wtime/btime ne
+            # reflétant alors que l'instant présent, pas chaque coup).
+            remaining_ms = state.get("wtime") if last_mover_color == "white" else state.get("btime")
+            if remaining_ms is not None:
+                self._move_clocks[-1] = format_lichess_clock_ms(remaining_ms)
         if last_mover_color is None:
             return None
         if last_mover_color != self.user_color:
@@ -2756,19 +2798,36 @@ class LichessGame(threading.Thread):
         (#335), qui a besoin du bon camp au trait — issue #338. Sans
         impact sur la règle de fair-play (#333) : le moteur n'est jamais
         sollicité pendant une partie Lichess en cours, seulement sur cet
-        écran d'analyse ouvert une fois la partie terminée."""
+        écran d'analyse ouvert une fois la partie terminée.
+
+        Issue #421, point 1 : `clk` (coup par coup, même convention que
+        `_move_clocks`/`format_lichess_clock_ms` — None si inconnue, jamais
+        devinée) permet à l'écran d'analyse d'afficher/réexporter les
+        horloges dès la fin de partie, sans repasser par le PGN enregistré
+        sur disque."""
         b = chess.Board()
         fens = [b.fen()]
         moves = []
-        for mv in self.board.move_stack:
+        # getattr (jamais self._move_clocks directement) : certains tests
+        # (#338) appellent cette méthode sur un double allégé (SimpleNamespace)
+        # sans cet attribut — absence traitée comme "toutes les horloges
+        # inconnues", jamais une exception.
+        move_clocks = getattr(self, "_move_clocks", [])
+        for idx, mv in enumerate(self.board.move_stack):
             san = san_ep(b, mv)
             col = "white" if b.turn == chess.WHITE else "black"
             b.push(mv)
             fens.append(b.fen())
-            moves.append({"san": san, "uci": mv.uci(), "color": col, "qualite": None})
+            clk = move_clocks[idx] if idx < len(move_clocks) else None
+            moves.append({"san": san, "uci": mv.uci(), "color": col, "qualite": None, "clk": clk})
         return fens, moves
 
-    def _save_pgn(self, result: str) -> None:
+    def _build_pgn_headers(self, result: str) -> tuple[dict, str]:
+        """En-têtes PGN + dossier de rangement ("Amicale"/"Classée/<cadence>")
+        — factorisé entre `_save_pgn` (fichier enregistré sur disque) et
+        `_finalize` (en-têtes transmis au navigateur, issue #421, point 4 :
+        l'écran d'analyse doit pouvoir les reprendre dans le PGN téléchargé
+        sans devoir recharger le fichier)."""
         date_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y.%m.%d")
         # Issue #327, point 6 : vrai nom/cote de l'adversaire humain dans le
         # PGN — jamais pour l'IA (opponent_name vide alors, build_pgn_headers
@@ -2797,9 +2856,24 @@ class LichessGame(threading.Thread):
             opponent_name=opponent_name, event_label=event_label,
             user_rating=self.user_rating, opponent_rating=self.opponent_rating,
         )
+        return headers, game_type
+
+    def _save_pgn(self, result: str) -> None:
+        headers, game_type = self._build_pgn_headers(result)
         final_path = build_final_path("Lichess", game_type, headers["White"], headers["Black"])
+        # Issue #421, point 1 : une seule étiquette « [%clk ...] » par
+        # commentaire de coup, jamais rien d'autre (aucune évaluation —
+        # fair-play, voir lichess.md) — absente (chaîne vide, ignorée par
+        # build_game_from_moves) pour tout coup dont le temps est inconnu.
+        comments = [
+            f"[%clk {clk}]" if clk else ""
+            for clk in self._move_clocks
+        ]
         try:
-            build_and_save_pgn(headers=headers, moves=list(self.board.move_stack), output_path=final_path)
+            build_and_save_pgn(
+                headers=headers, moves=list(self.board.move_stack), comments=comments,
+                output_path=final_path,
+            )
             logger.info("Lichess : PGN enregistré (%s).", final_path)
         except Exception as exc:
             logger.warning("Sauvegarde PGN Lichess échouée : %s", exc)
@@ -2900,10 +2974,17 @@ class LichessGame(threading.Thread):
         try:
             title_key, title_vars = self._title_for_status()
             hist_fens, hist_moves = self._history_from_board()
+            # Issue #421, point 4 : en-têtes PGN (Event/Site/Date/
+            # TimeControl/WhiteElo/BlackElo en plus de White/Black/Result,
+            # jamais inventés) transmis à l'écran d'analyse pour le PGN
+            # téléchargé — mêmes en-têtes que le fichier enregistré par
+            # _save_pgn ci-dessus, jamais une seconde règle de construction.
+            pgn_headers, _game_type = self._build_pgn_headers(result)
             payload = {
                 "title_key": title_key, "title_vars": title_vars,
                 "result": result, "source": "lichess", "skip": skip,
                 "history_fen": hist_fens, "history_moves": hist_moves,
+                "pgn_headers": pgn_headers,
                 "opponent_caused_end": self.opponent_caused_end,
                 "opponent_cause_key": (
                     _OPPONENT_END_CAUSE_KEYS.get(self._status, _OPPONENT_END_CAUSE_DEFAULT_KEY)
