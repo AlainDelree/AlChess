@@ -790,9 +790,10 @@ def on_analyser_pgn(data):
     toute demande hors de l'état serveur `game_over` (celui de l'écran
     d'analyse) — défense en profondeur, en plus de l'appel client qui ne
     peut en pratique survenir que depuis cet écran."""
+    import chess
     import json
     import time
-    from nicsoft.engine.engine_manager import EngineManager, find_stockfish
+    from nicsoft.engine.engine_manager import EngineManager, analysis_engine_options, find_stockfish
 
     if SKIP_AUTO_ANALYSE:
         logger.info("[WEB] analyser_pgn ignoré (ALCHESS_SKIP_AUTO_ANALYSE=1)")
@@ -834,8 +835,20 @@ def on_analyser_pgn(data):
         global _analyse_cancel_event
         total = len(moves_uci)
         manager = None
+        # Issue #423 : la passe 1 (toute la partie) émet "analyse_terminee"
+        # dès qu'elle est complète, SANS attendre la passe 2
+        # (approfondissement des coups qui perdent au moins un pion) —
+        # `etat["pass1_termine"]` évite de ré-émettre cet événement une
+        # seconde fois une fois `manager.analyser_partie()` revenu (passe 2
+        # incluse) ou en cas d'exception survenue après coup, pendant la
+        # passe 2 (dont l'échec ne doit alors jamais remonter comme une
+        # erreur — les résultats de la passe 1 restent valables).
+        etat = {"pass1_termine": False, "approfondir_total": 0, "approfondir_faits": 0}
         try:
-            manager = EngineManager(engine_path, engine_elo=engine_elo, analyse_active=True)
+            manager = EngineManager(
+                engine_path, engine_elo=engine_elo, analyse_active=True,
+                engine_options=analysis_engine_options(),
+            )
             seq_moves = data.get("seq_moves", 3)
             def callback(idx, total, res):
                 if cancel_event.is_set():
@@ -846,6 +859,49 @@ def on_analyser_pgn(data):
                 # flèches/la barre d'évaluation que l'utilisateur regarde.
                 if _review_lines_pending():
                     time.sleep(0.2)
+                if res.get("pass") == 2:
+                    # Approfondissement (issue #423, point 2) : remplace
+                    # entièrement le coup côté client (marque/éval/perte/
+                    # flèches/ligne punitive), jamais un mélange de deux
+                    # profondeurs pour un même coup (#352). Les flèches de
+                    # CETTE position, si l'utilisateur y navigue ensuite,
+                    # doivent elles aussi venir de cette même recherche
+                    # plus profonde plutôt que d'un recalcul à REVIEW_DEPTH
+                    # — injectées directement dans le cache du service de
+                    # lignes à la demande (#335), jamais construit comme
+                    # effet de bord s'il n'existe pas encore (personne n'a
+                    # alors browsé de position pendant cette analyse).
+                    if _review_multipv_service is not None and res.get("lines"):
+                        try:
+                            _review_multipv_service.seed(
+                                res["fen_avant_coup"], chess.Board(res["fen_avant_coup"]), res["lines"],
+                            )
+                        except Exception as e:
+                            logger.debug(f"[ANALYSE] seed review_multipv échoué (coup {idx}) : {e}")
+                    etat["approfondir_total"]  = res["refine_total"]
+                    etat["approfondir_faits"] += 1
+                    logger.debug(
+                        f"[ANALYSE] approfondissement {etat['approfondir_faits']}/"
+                        f"{res['refine_total']} (coup {idx+1}): {res['qualite']}"
+                    )
+                    socketio.emit("analyse_approfondissement_coup", {
+                        "index":           idx,
+                        "refine_index":    res["refine_index"],
+                        "refine_total":    res["refine_total"],
+                        "qualite":         res["qualite"],
+                        "delta_cp":        res["delta_cp"],
+                        "best_move":       res["best_move"],
+                        "punishment_line": res.get("punishment_line", []),
+                        "fen_avant_coup":  res.get("fen_avant_coup", ""),
+                        "eval_cp":         res.get("eval_cp"),
+                        "eval_mate":       res.get("eval_mate"),
+                        "gen":             gen,
+                    })
+                    if etat["approfondir_faits"] == etat["approfondir_total"]:
+                        socketio.emit("analyse_approfondissement_terminee", {
+                            "total": etat["approfondir_total"], "gen": gen,
+                        })
+                    return
                 logger.debug(f"[ANALYSE] coup {idx+1}/{total}: {res['qualite']}")
                 socketio.emit("analyse_coup", {
                     "index":           idx,
@@ -862,17 +918,26 @@ def on_analyser_pgn(data):
                     "eval_mate":       res.get("eval_mate"),
                     "gen":             gen,
                 })
+                if idx == total - 1:
+                    etat["pass1_termine"] = True
+                    socketio.emit("analyse_terminee", {"total": total, "gen": gen})
             manager.analyser_partie(
                 moves_uci, callback=callback, seq_moves=seq_moves,
                 should_continue=lambda: not cancel_event.is_set(),
             )
             # Une analyse annulée en cours de route est incomplète — ne
             # jamais l'annoncer comme terminée (issue #342, point 5).
-            if not cancel_event.is_set():
+            # Repli pour une partie vide (aucun coup, jamais de callback) :
+            # sans ce repli, "analyse_terminee" ne serait jamais émis.
+            if not cancel_event.is_set() and not etat["pass1_termine"]:
                 socketio.emit("analyse_terminee", {"total": total, "gen": gen})
         except Exception as e:
             logger.error(f"Erreur analyse PGN: {e}", exc_info=True)
-            if not cancel_event.is_set():
+            # Une exception survenue PENDANT la passe 2 (après que la passe
+            # 1 a déjà été annoncée terminée) ne doit jamais remonter comme
+            # une erreur de l'analyse : les résultats de la passe 1 restent
+            # valables et affichés (issue #423, point 2).
+            if not cancel_event.is_set() and not etat["pass1_termine"]:
                 socketio.emit("analyse_terminee", {"total": total, "error": str(e), "gen": gen})
         finally:
             if manager:
@@ -908,7 +973,7 @@ def _get_review_multipv_service():
     with _review_multipv_service_lock:
         if _review_multipv_service is None:
             import json
-            from nicsoft.engine.engine_manager import EngineManager, find_stockfish
+            from nicsoft.engine.engine_manager import EngineManager, analysis_engine_options, find_stockfish
             from nicsoft.engine.review_multipv import ReviewMultiPVService
 
             cfg_path = DATA_DIR / "config.json"
@@ -926,7 +991,10 @@ def _get_review_multipv_service():
                 engine_path = find_stockfish() or "stockfish"
 
             def engine_factory():
-                return EngineManager(engine_path, engine_elo=engine_elo, analyse_active=True)
+                return EngineManager(
+                    engine_path, engine_elo=engine_elo, analyse_active=True,
+                    engine_options=analysis_engine_options(),
+                )
 
             def on_result(fen, result):
                 socketio.emit("review_lines_result", {"fen": fen, **result})

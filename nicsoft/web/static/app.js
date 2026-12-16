@@ -1471,6 +1471,28 @@ function _reviewSetProgress(pct) {
   }
 }
 
+// Issue #423, passe 2 : approfondissement (profondeur 22) des seuls coups
+// qui perdent au moins un pion à l'issue de la passe 1 — réutilise la même
+// barre que _reviewSetProgress (jamais une seconde barre, jamais de
+// déplacement de la mise en page) mais avec un texte distinct, pour que
+// l'utilisateur comprenne qu'il s'agit d'un second calcul plus profond sur
+// une partie déjà entièrement analysée (le bouton "Voir le meilleur coup"
+// etc. restent actifs pendant ce temps, voir analyse_terminee). pct :
+// null (approfondissement terminé ou rien à approfondir : revient à l'état
+// "done" de la passe 1) ou nombre 0..100 (en cours).
+function _reviewSetDeepenProgress(pct) {
+  const bar  = document.getElementById("review-analyse-progress-bar");
+  const text = document.getElementById("review-analyse-progress-text");
+  if (!bar || !text) return;
+  if (pct === null) {
+    bar.style.width  = "100%";
+    text.textContent = t("labo.btn.analyse_ok");
+  } else {
+    bar.style.width  = `${pct}%`;
+    text.textContent = t("game.review.approfondissement_pct", { pct });
+  }
+}
+
 function renderBoard(fen, from, to, bestFrom, bestTo, feedbackSq, feedbackClass) {
   updateMaterial(fen);
   const grid = fenToBoard(fen);
@@ -7209,6 +7231,31 @@ socket.on("analyse_terminee", (data) => {
   _isAnalysed = true;
   _reviewSetProgress("done");
   _updateActionButtons();
+});
+
+// Issue #423, passe 2 — émis seulement pour les coups perdant au moins un
+// pion à l'issue de la passe 1 (server.py::on_analyser_pgn) : remplace
+// entièrement l'entrée du coup (jamais un mélange marque/flèches à deux
+// profondeurs différentes, règle #352), arrivent APRÈS "analyse_terminee"
+// (passe 1), sans jamais le retarder.
+socket.on("analyse_approfondissement_coup", (data) => {
+  if (data.gen !== undefined && data.gen !== _analyseGen) return;
+  if (reviewMoves[data.index]) {
+    reviewMoves[data.index].qualite          = data.qualite;
+    reviewMoves[data.index].delta_cp         = data.delta_cp;
+    reviewMoves[data.index].best_move        = data.best_move;
+    reviewMoves[data.index].punishment_line  = data.punishment_line || [];
+    reviewMoves[data.index].fen_avant_coup   = data.fen_avant_coup  || null;
+    reviewMoves[data.index].eval_cp          = data.eval_cp   ?? null;
+    reviewMoves[data.index].eval_mate        = data.eval_mate ?? null;
+  }
+  _reviewSetDeepenProgress(Math.round((data.refine_index + 1) / data.refine_total * 100));
+  renderReview();
+});
+
+socket.on("analyse_approfondissement_terminee", (data) => {
+  if (data.gen !== undefined && data.gen !== _analyseGen) return;
+  _reviewSetDeepenProgress(null);
 });
 
 // ── Séquence review ──────────────────────────────────────────────────────────

@@ -18,8 +18,23 @@ import chess.engine
 # depth=12 : deux recherches à profondeur différente sur la même position
 # pouvaient donner des évaluations différentes, d'où des marques
 # contredisant les flèches (CHANGELOG-352.md).
-REVIEW_DEPTH   = 12
+# Issue #423 : profondeur de la passe 1 relevée de 12 à 18 (toute la
+# partie, flèches + marques, inchangé par ailleurs).
+REVIEW_DEPTH   = 18
 REVIEW_N_LINES = 3
+
+# ── Issue #423 : passe 2 d'approfondissement ────────────────────────────────
+# Pour les coups dont la perte (delta_cp affiché, voir
+# engine_analysis._delta_cp_affichage) atteint ce seuil à l'issue de la
+# passe 1 (environ un pion ou plus), la position précédant le coup est
+# réanalysée à REVIEW_DEPTH_PASS2 avec REVIEW_N_LINES variantes — ces
+# résultats plus profonds REMPLACENT ENTIÈREMENT ceux de la passe 1 pour ce
+# coup (marque, évaluation, perte, flèches, ligne punitive), jamais un
+# mélange des deux profondeurs sur un même coup (règle #352). Si la passe 2
+# est annulée en cours de route, les coups pas encore approfondis gardent
+# simplement leurs résultats de la passe 1, sans erreur.
+REVIEW_DEPTH_PASS2      = 22
+REVIEW_PASS2_SEUIL_CP   = 100
 
 # ── Seuils d'évaluation (centipawns de perte) ────────────────────────────────
 # Historique — conservé pour compatibilité (réexporté par engine_manager.py

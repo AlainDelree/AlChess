@@ -138,6 +138,7 @@
   "game.legende.fleche_contour": "Contour orange : coup joué",
   "game.label.fleches_afficher": "Afficher les flèches",
   "game.label.calcul_en_cours": "Calcul…",
+  "game.review.approfondissement_pct": "🔎 Approfondissement... {pct}%",
   "game.label.fleches_indisponibles": "Lignes indisponibles (moteur introuvable ?)",
   "game.label.fleches_mat": "Échec et mat",
   "game.label.fleches_pat": "Pat",
