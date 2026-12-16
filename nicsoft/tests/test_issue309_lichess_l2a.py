@@ -624,7 +624,7 @@ def test_partie_complete_jusqu_au_mat_sans_aucun_moteur(monkeypatch):
         "state": {"status": "started", "moves": ""},
     }))
 
-    def _attendre(predicate, timeout=5.0, message="délai dépassé"):
+    def _attendre(predicate, timeout=10.0, message="délai dépassé"):
         """Attend que `predicate()` devienne vrai, avec un budget de
         `timeout` secondes PROPRE à cet appel (issue #373, diagnostic de
         l'instabilité intermittente signalée par #359 : l'ancien code
@@ -637,7 +637,16 @@ def test_partie_complete_jusqu_au_mat_sans_aucun_moteur(monkeypatch):
         qui ne commence à courir qu'à son propre appel. Lève AssertionError
         avec `message` au lieu de laisser le thread continuer silencieusement
         sur un état obsolète (l'ancien code sortait de la boucle sans se
-        plaindre, masquant la vraie cause d'un éventuel blocage réel)."""
+        plaindre, masquant la vraie cause d'un éventuel blocage réel).
+        Budget relevé 5.0 → 10.0s (issue #427) : l'instabilité intermittente
+        rapportée (échec sur l'attente du coup IA 'b8c6') n'a jamais
+        reproduit de blocage réel — reproduite une fois en isolation avec un
+        délai total mesuré de 17.25s (contre ~2.0s normalement) pour la
+        MÊME condition, qui a fini par devenir vraie : un simple retard de
+        planification des fils sous charge, jamais un défaut de
+        synchronisation (condition déjà posée sur un évènement, pas sur une
+        durée). Le message d'échec reste explicite si la condition n'est
+        vraiment jamais atteinte."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if predicate():
@@ -691,8 +700,10 @@ def test_partie_complete_jusqu_au_mat_sans_aucun_moteur(monkeypatch):
     # Issue #373 : budget total relevé (8.0 → 15.0) pour tolérer la charge —
     # le vrai gain de fiabilité vient du passage à des budgets individuels
     # par étape ci-dessus ; celui-ci n'est qu'un filet de sécurité, borné,
-    # pour ne jamais bloquer la suite indéfiniment.
-    game_thread.join(timeout=15.0)
+    # pour ne jamais bloquer la suite indéfiniment. Issue #427 : relevé à
+    # nouveau (15.0 → 25.0), cohérent avec le budget par étape ci-dessus
+    # (10.0s) pour les 6 étapes séquentielles de _drive_physical_board.
+    game_thread.join(timeout=25.0)
     driver.join(timeout=1.0)
 
     if game_thread.is_alive():
@@ -704,7 +715,18 @@ def test_partie_complete_jusqu_au_mat_sans_aucun_moteur(monkeypatch):
         # plan pour le reste de la suite (le laisser tourner a fait échouer
         # d'autres tests sans rapport selon l'ordre, --randomly-seed=5/42).
         game.game_over = True
-        game_thread.join(timeout=5.0)
+        game_thread.join(timeout=8.0)
+
+    # Issue #427 : ferme le flux (comme test_issue323_lichess_resume.py)
+    # pour que le fil de lecture (_stream_reader_loop, démarré par
+    # game.start()/run()) se termine réellement, plutôt que de rester
+    # bloqué indéfiniment sur stream_queue.get() — un thread daemon qui ne
+    # se termine jamais fausse les tests suivants de la suite (voir
+    # docs/contexte/architecture.md), même simplement bloqué (jamais
+    # observé comme cause de CETTE instabilité précise, mais une fuite
+    # réelle n'a pas sa place ici). Sans effet sur le jeu lui-même, déjà
+    # terminé (mat) à ce stade.
+    stream_queue.put(None)
 
     if erreurs_driver:
         # Cause plus précise qu'un simple "délai dépassé" générique — remonte
