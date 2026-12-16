@@ -5,12 +5,14 @@ python-chess. MaiaEngine et RodentEngine (nicsoft/engine/maia_engine.py,
 nicsoft/engine/rodent_engine.py) en héritent pour leurs spécificités.
 """
 
+import os
 import chess
 import chess.engine
 import threading
 import logging
 
 from nicsoft.engine.engine_analysis import EngineAnalysisMixin
+from nicsoft.platform_utils import available_memory_bytes
 
 logger = logging.getLogger("EngineManager")
 
@@ -18,6 +20,35 @@ logger = logging.getLogger("EngineManager")
 ELO_MIN = 1320
 ELO_MAX = 3190
 ELO_DEFAUT = 1500
+
+# ── Issue #423 : Threads/Hash de l'instance moteur d'analyse après partie
+# (post-partie uniquement — jamais le moteur de jeu, voir
+# analysis_engine_options() et EngineManager._apply_engine_options
+# ci-dessous). 8 Gio, seuil à partir duquel la table de hachage passe de
+# 256 à 512 Mo.
+ANALYSIS_HASH_MB_DEFAUT = 256
+ANALYSIS_HASH_MB_LARGE  = 512
+ANALYSIS_HASH_SEUIL_MEM_OCTETS = 8 * 1024 ** 3
+
+
+def analysis_engine_options() -> dict:
+    """Réglages Threads/Hash à appliquer UNIQUEMENT à l'instance moteur de
+    l'analyse après partie (écran de revue, issue #423) — jamais au moteur
+    de jeu, dont la force ne doit pas changer. Threads = nombre de cœurs
+    logiques moins un (minimum 1, pour laisser un cœur au reste de
+    l'application) ; Hash = 256 Mo, porté à 512 si au moins 8 Go de mémoire
+    sont disponibles sur la machine. Appliqués seulement si le moteur
+    supporte ces options (voir EngineManager._apply_engine_options) — un
+    moteur qui ne les a pas (Maia, Rodent) ne reçoit rien."""
+    cpu_count = os.cpu_count() or 2
+    threads = max(1, cpu_count - 1)
+    mem_dispo = available_memory_bytes()
+    hash_mb = (
+        ANALYSIS_HASH_MB_LARGE
+        if mem_dispo is not None and mem_dispo >= ANALYSIS_HASH_SEUIL_MEM_OCTETS
+        else ANALYSIS_HASH_MB_DEFAUT
+    )
+    return {"Threads": threads, "Hash": hash_mb}
 
 
 class EngineManager(EngineAnalysisMixin):
@@ -31,10 +62,18 @@ class EngineManager(EngineAnalysisMixin):
     """
 
     def __init__(self, engine_path: str, engine_elo: int = ELO_DEFAUT,
-                 analyse_active: bool = True) -> None:
+                 analyse_active: bool = True,
+                 engine_options: dict | None = None) -> None:
         self._engine_path   = engine_path
         self._engine_elo    = max(ELO_MIN, min(ELO_MAX, engine_elo))
         self._analyse_active = analyse_active
+        # Issue #423 : réglages Threads/Hash éventuels de l'instance
+        # d'analyse — None pour tout appelant existant (mode Pédagogique,
+        # Labo...) : comportement et force du moteur de jeu inchangés,
+        # seul `_engine_eval` (jamais `_engine_play`) reçoit ces options, et
+        # seulement celles que le moteur supporte réellement (voir
+        # _apply_engine_options ci-dessous).
+        self._engine_options = engine_options or {}
         self._lock_play     = threading.Lock()
         self._lock_eval     = threading.Lock()
 
@@ -70,12 +109,32 @@ class EngineManager(EngineAnalysisMixin):
             if self._supports_wdl:
                 self._engine_eval.configure({"UCI_ShowWDL": True})
 
+            # Issue #423 : Threads/Hash — jamais sur _engine_play (force de
+            # jeu inchangée), et seulement les options que ce moteur
+            # supporte réellement (Stockfish ; jamais Maia/Rodent, qui ne
+            # les déclarent pas).
+            if self._engine_options:
+                self._apply_engine_options(self._engine_eval, self._engine_options)
+
             logger.info(f"Moteur : {self._engine_name}")
             logger.info(f"Elo limité : {self._supports_elo_limit} | WDL : {self._supports_wdl}")
 
         except Exception as e:
             logger.error(f"Impossible de lancer le moteur : {e}")
             raise
+
+    def _apply_engine_options(self, engine: chess.engine.SimpleEngine, options: dict) -> None:
+        """Envoie uniquement les options réellement déclarées par ce
+        moteur (issue #423) — un moteur qui n'a pas "Threads"/"Hash"
+        (Maia, Rodent) n'en reçoit aucune, jamais une tentative silencieuse
+        qui échouerait au niveau du protocole UCI."""
+        supportees = {name: value for name, value in options.items() if name in engine.options}
+        if not supportees:
+            return
+        try:
+            engine.configure(supportees)
+        except Exception as e:
+            logger.warning(f"{self._engine_name} : configuration {list(supportees)} ignorée ({e})")
 
     def _apply_elo(self, engine: chess.engine.SimpleEngine) -> None:
         """Applique la limitation de force Elo sur une instance du moteur."""

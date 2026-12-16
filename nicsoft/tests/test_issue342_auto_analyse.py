@@ -37,9 +37,10 @@ class _FakeEngineManager:
     vrai temps de calcul)."""
     instances = []
 
-    def __init__(self, engine_path, engine_elo=1500, analyse_active=True):
+    def __init__(self, engine_path, engine_elo=1500, analyse_active=True, engine_options=None):
         self.engine_path = engine_path
         self.engine_elo = engine_elo
+        self.engine_options = engine_options
         self.quit_called = False
         self.moves_seen = []
         _FakeEngineManager.instances.append(self)

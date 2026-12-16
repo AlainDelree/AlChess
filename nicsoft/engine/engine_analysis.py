@@ -14,7 +14,9 @@ import chess.engine
 from nicsoft.engine.move_quality import (
     classifier_coup_winrate,
     REVIEW_DEPTH,
+    REVIEW_DEPTH_PASS2,
     REVIEW_N_LINES,
+    REVIEW_PASS2_SEUIL_CP,
 )
 
 logger = logging.getLogger("EngineManager")
@@ -124,14 +126,14 @@ class EngineAnalysisMixin:
                          ce nombre)
           - best_move  : meilleur coup UCI si différent du coup joué, sinon None
         """
-        qualite, delta_cp, best, _played_cp, _played_mate = self._evaluate_move_full(
+        qualite, delta_cp, best, _played_cp, _played_mate, _lines = self._evaluate_move_full(
             board, move, depth=depth, n_lines=n_lines,
         )
         return qualite, delta_cp, best
 
     def _evaluate_move_full(self, board: chess.Board, move: chess.Move,
                              depth: int = 8, n_lines: int = REVIEW_N_LINES,
-                             ) -> tuple[str, int, str | None, int | None, int | None]:
+                             ) -> tuple[str, int, str | None, int | None, int | None, list[dict]]:
         """Même calcul qu'`evaluate_move` (voir sa docstring — jamais une
         profondeur ni une méthode différente), mais expose en plus
         `played_cp`/`played_mate` (point de vue du joueur qui vient de
@@ -139,15 +141,23 @@ class EngineAnalysisMixin:
         `analyser_partie` pour l'évaluation absolue « [%eval ... ] » de
         l'écran d'analyse (issue #421, point 3), sans recalcul ni second
         appel moteur. `evaluate_move` reste inchangé pour ses appelants
-        existants (labo/pédagogique)."""
+        existants (labo/pédagogique).
+
+        Expose en plus `lines`, la liste brute renvoyée par get_multipv()
+        pour cette position (point de vue du camp au trait, pas encore
+        formatée) — utilisé par la passe 2 de `analyser_partie` (issue
+        #423) pour alimenter `ReviewMultiPVService.seed()` sans second
+        appel moteur, afin que les flèches affichées plus tard pour un coup
+        approfondi viennent de la MÊME recherche que sa marque (règle
+        #352) plutôt que d'un recalcul à une profondeur différente."""
         if not self._analyse_active:
-            return "bon", 0, None, None, None
+            return "bon", 0, None, None, None, []
 
         try:
             joueur = board.turn
             lines = self.get_multipv(board, n=n_lines, depth=depth)
             if not lines:
-                return "bon", 0, None, None, None
+                return "bon", 0, None, None, None, []
 
             best_cp, best_mate = lines[0]["cp"], lines[0]["mate"]
             best_move_uci = lines[0]["move"]
@@ -164,7 +174,7 @@ class EngineAnalysisMixin:
                 # coup), pas un calcul séparé plus rapide/moins profond.
                 with self._lock_eval:
                     if not self._engine_eval:
-                        return "bon", 0, None, None, None
+                        return "bon", 0, None, None, None, lines
                     try:
                         info = self._engine_eval.analyse(
                             board, chess.engine.Limit(depth=depth),
@@ -185,11 +195,11 @@ class EngineAnalysisMixin:
             best = best_move_uci if best_move_uci != move.uci() else None
             delta_cp = _delta_cp_affichage(best_cp, best_mate, played_cp, played_mate)
 
-            return qualite, delta_cp, best, played_cp, played_mate
+            return qualite, delta_cp, best, played_cp, played_mate, lines
 
         except Exception as e:
             logger.error(f"Erreur evaluate_move : {e}")
-            return "bon", 0, None, None, None
+            return "bon", 0, None, None, None, []
 
     def get_punishment_line(self, board: chess.Board, move: chess.Move,
                              depth: int = 12, max_moves: int = 3) -> list[str]:
@@ -260,19 +270,29 @@ class EngineAnalysisMixin:
                         seq_moves: int = 3,
                         should_continue=None) -> list[dict]:
         """
-        Analyse une liste de coups UCI.
+        Analyse une liste de coups UCI, en deux passes (issue #423).
 
         Paramètres :
           moves_uci       : liste de coups UCI
-          callback        : fonction(idx, total, résultat) appelée après chaque coup
+          callback        : fonction(idx, total, résultat) appelée après
+                            chaque coup, pour la passe 1 ET pour la passe 2
+                            (résultat alors marqué `"pass": 2`, avec en plus
+                            `refine_index`/`refine_total` — progression
+                            dédiée à l'approfondissement, voir
+                            server.py::on_analyser_pgn)
           seq_moves       : nombre de coups de la séquence punitive (3-5)
           should_continue : fonction() -> bool, vérifiée avant chaque coup
-                            (issue #342) ; un retour False arrête l'analyse
-                            avant le coup courant (partie incomplète, jamais
-                            marquée comme terminée par l'appelant) — permet
-                            d'arrêter proprement une analyse automatique
-                            quand l'utilisateur change de partie ou quitte
-                            l'écran, sans attendre la fin complète.
+                            des DEUX passes (issue #342/#423) ; un retour
+                            False arrête l'analyse avant le coup courant —
+                            permet d'arrêter proprement une analyse
+                            automatique (changement de partie, retour menu)
+                            sans attendre la fin complète. Une passe 1
+                            interrompue n'est jamais marquée comme terminée
+                            par l'appelant et la passe 2 n'est alors pas
+                            lancée ; une passe 2 interrompue en cours de
+                            route laisse simplement les coups pas encore
+                            approfondis avec leurs résultats de la passe 1,
+                            sans erreur.
 
         Retourne une liste de dict :
           [{"qualite": str, "delta_cp": int, "best_move": str | None,
@@ -287,8 +307,10 @@ class EngineAnalysisMixin:
         """
         board     = chess.Board()
         resultats = []
+        moves     = []
         total     = len(moves_uci)
 
+        # ── Passe 1 : toute la partie à REVIEW_DEPTH (18) ───────────────────
         for idx, uci in enumerate(moves_uci):
             if should_continue is not None and not should_continue():
                 break
@@ -300,7 +322,7 @@ class EngineAnalysisMixin:
                 # — c'est cette analyse qui alimente les marques ?!/?/?? de
                 # l'écran d'analyse après partie, affichées en même temps
                 # que les flèches/la barre d'évaluation (review_multipv.py).
-                qualite, delta, best, played_cp, played_mate = self._evaluate_move_full(
+                qualite, delta, best, played_cp, played_mate, _lines = self._evaluate_move_full(
                     board, move, depth=REVIEW_DEPTH,
                 )
                 eval_cp = played_cp if (played_cp is None or mover_is_white) else -played_cp
@@ -319,8 +341,10 @@ class EngineAnalysisMixin:
                     "fen_avant_coup":   fen_avant,
                     "eval_cp":          eval_cp,
                     "eval_mate":        eval_mate,
+                    "pass":             1,
                 }
                 board.push(move)
+                moves.append(move)
             except Exception as e:
                 logger.warning(f"analyser_partie: coup #{idx} ({uci}) non évaluable, classé 'bon' par défaut : {e}")
                 res = {
@@ -331,11 +355,73 @@ class EngineAnalysisMixin:
                     "fen_avant_coup":  board.fen(),
                     "eval_cp":         None,
                     "eval_mate":       None,
+                    "pass":            1,
                 }
+                moves.append(None)
 
             resultats.append(res)
             if callback:
                 callback(idx, total, res)
+
+        # ── Passe 2 : approfondissement des coups qui perdent au moins
+        # REVIEW_PASS2_SEUIL_CP (#423) — seulement si la passe 1 est allée
+        # jusqu'au bout (jamais sur une partie partiellement analysée).
+        if len(resultats) == total:
+            a_approfondir = [
+                idx for idx, res in enumerate(resultats)
+                if moves[idx] is not None and res["delta_cp"] >= REVIEW_PASS2_SEUIL_CP
+            ]
+            refine_total = len(a_approfondir)
+            for refine_index, idx in enumerate(a_approfondir):
+                if should_continue is not None and not should_continue():
+                    break
+                try:
+                    fen_avant = resultats[idx]["fen_avant_coup"]
+                    board_avant = chess.Board(fen_avant)
+                    move = moves[idx]
+                    mover_is_white = board_avant.turn == chess.WHITE
+                    qualite, delta, best, played_cp, played_mate, lines = self._evaluate_move_full(
+                        board_avant, move, depth=REVIEW_DEPTH_PASS2, n_lines=REVIEW_N_LINES,
+                    )
+                    eval_cp = played_cp if (played_cp is None or mover_is_white) else -played_cp
+                    eval_mate = played_mate if (played_mate is None or mover_is_white) else -played_mate
+                    punishment_line = []
+                    if qualite != "bon" and best:
+                        punishment_line = self.get_punishment_line(
+                            board_avant, move, depth=REVIEW_DEPTH_PASS2, max_moves=seq_moves,
+                        )
+                    res2 = {
+                        "qualite":          qualite,
+                        "delta_cp":         delta,
+                        "best_move":        best,
+                        "punishment_line":  punishment_line,
+                        "fen_avant_coup":   fen_avant,
+                        "eval_cp":          eval_cp,
+                        "eval_mate":        eval_mate,
+                        "pass":             2,
+                        "refine_index":     refine_index,
+                        "refine_total":     refine_total,
+                        # Lignes brutes de CETTE même recherche (non
+                        # formatées) — permet à l'appelant (server.py) de
+                        # les injecter dans ReviewMultiPVService.seed() pour
+                        # que les flèches de ce coup, si l'utilisateur y
+                        # navigue ensuite, viennent de la MÊME recherche que
+                        # la marque (règle #352), jamais de REVIEW_DEPTH.
+                        "lines":            lines,
+                    }
+                except Exception as e:
+                    logger.warning(
+                        f"analyser_partie: approfondissement du coup #{idx} échoué, "
+                        f"résultats de la passe 1 conservés : {e}"
+                    )
+                    continue
+                # Remplacement intégral (jamais un mélange de profondeurs
+                # sur un même coup, règle #352) : marque, éval, perte,
+                # flèches et ligne punitive viennent tous de cette même
+                # recherche plus profonde.
+                resultats[idx] = res2
+                if callback:
+                    callback(idx, total, res2)
 
         return resultats
 

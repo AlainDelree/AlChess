@@ -138,6 +138,7 @@
   "game.legende.fleche_contour": "Orangener Rahmen: gespielter Zug",
   "game.label.fleches_afficher": "Pfeile anzeigen",
   "game.label.calcul_en_cours": "Berechnung…",
+  "game.review.approfondissement_pct": "🔎 Vertiefung... {pct}%",
   "game.label.fleches_indisponibles": "Linien nicht verfügbar (Engine nicht gefunden?)",
   "game.label.fleches_mat": "Schachmatt",
   "game.label.fleches_pat": "Patt",

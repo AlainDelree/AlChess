@@ -24,6 +24,15 @@ barre (`bar_fraction`, 0..1, part des Blancs) à partir de la meilleure
 ligne. Position terminale (mat/pat/nulle automatique) : détectée via
 `board.outcome()` avant tout appel moteur — jamais un calcul moteur pour
 une position sans coup légal.
+
+Issue #423 — `seed()` : la passe 2 de l'analyse automatique (approfondit à
+depth=22 les coups qui perdent au moins un pion, voir
+EngineAnalysisMixin.analyser_partie) alimente directement le cache de ce
+service avec son propre résultat, pour qu'une position déjà approfondie
+ne soit jamais recalculée à DEPTH (18, plus faible) par une demande
+ultérieure de flèches sur cette même position — même règle #352 qu'entre
+marques et flèches : jamais deux profondeurs différentes pour un même
+coup.
 """
 
 import logging
@@ -254,6 +263,17 @@ class ReviewMultiPVService:
         except Exception as e:
             logger.error(f"Erreur get_multipv (review_multipv) : {e}")
             return {**empty_no_bar, "error": str(e)}
+        return self._format_lines(board, fen, lines)
+
+    def _format_lines(self, board, fen, lines):
+        """Formate des lignes brutes déjà renvoyées par get_multipv() (même
+        forme : [{"move","cp","mate"}, ...], point de vue du camp au
+        trait) en résultat affichable — écart commun (#352), SAN,
+        conversion point de vue Blancs, barre d'évaluation. Factorisé hors
+        de `_compute()` pour être réutilisé par `seed()` (positions déjà
+        approfondies à une profondeur différente par la passe 2 de
+        l'analyse automatique, issue #423) sans dupliquer cette logique."""
+        empty_no_bar = {"lines": [], "terminal": None, "bar_fraction": None, "bar_text": None}
         # Garde-fou (issue #338) : si un coup renvoyé par le moteur n'est
         # pas jouable par le camp au trait dans la position affichée (FEN
         # erroné en amont, position voisine mélangée...), ne tracer AUCUNE
@@ -307,6 +327,33 @@ class ReviewMultiPVService:
             "lines": lines, "error": None, "terminal": None,
             "bar_fraction": bar_fraction, "bar_text": bar_text,
         }
+
+    def seed(self, fen, board, lines):
+        """Insère directement en cache un résultat déjà calculé ailleurs, à
+        une profondeur différente de DEPTH (issue #423 : passe 2 de
+        l'analyse automatique, profondeur 22 pour les coups qui perdent au
+        moins un pion) — pour qu'une position déjà approfondie ne soit
+        jamais recalculée à DEPTH (plus faible) par une demande ultérieure
+        de flèches sur cette même position (règle #352 : jamais deux
+        profondeurs différentes pour un même coup). `lines` : même forme
+        brute que get_multipv() (non formatée). Ignoré si `lines` est vide
+        (position terminale ou échec amont — garder le comportement normal
+        de `_compute()` pour cette position plutôt qu'un cache incorrect).
+        Limite connue : si cette position est déjà en cours de calcul par
+        le fil interne au moment de l'appel, son résultat (à DEPTH) peut
+        encore écraser celui-ci juste après — fenêtre de course rare et
+        sans conséquence fonctionnelle grave (juste une incohérence
+        temporaire, résolue à la prochaine navigation)."""
+        if not lines:
+            return
+        result = self._format_lines(board, fen, lines)
+        with self._cv:
+            self._cache[fen] = result
+            try:
+                self._queue.remove(fen)
+            except ValueError:
+                pass
+            self._queued.discard(fen)
 
     def _ensure_engine(self):
         if self._engine is None:
