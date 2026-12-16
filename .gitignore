@@ -28,6 +28,9 @@ engines/rodent-iv/
 # Log applicatif généré par les scripts de lancement Windows (2-Lancer_AlChess.bat, start_alchess.ps1, install_alchess.ps1)
 alchess_log.txt
 
+# Marqueur local : présence = mises à jour automatiques désactivées (NO_UPDATE_FILE, nicsoft/web/server.py)
+no-update.txt
+
 # --- Données personnelles (ne jamais publier) ---
 games/
 
