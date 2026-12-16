@@ -896,8 +896,19 @@ def on_analyser_pgn(data):
                     # alors browsé de position pendant cette analyse).
                     if _review_multipv_service is not None and res.get("lines"):
                         try:
+                            # Copie : ReviewMultiPVService.seed() convertit
+                            # cp/mate en point de vue Blancs EN PLACE dans
+                            # les dicts qu'on lui passe (_format_lines) — lui
+                            # donner res["lines"] directement les mutait
+                            # avant l'émission ci-dessous, qui doit rester au
+                            # point de vue du camp au trait (reconverti plus
+                            # tard par build_review_pgn) : une position des
+                            # Noirs se retrouvait reconvertie deux fois, donc
+                            # avec un signe inversé dans le PGN téléchargé
+                            # (issue #426).
                             _review_multipv_service.seed(
-                                res["fen_avant_coup"], chess.Board(res["fen_avant_coup"]), res["lines"],
+                                res["fen_avant_coup"], chess.Board(res["fen_avant_coup"]),
+                                [dict(line) for line in res["lines"]],
                             )
                         except Exception as e:
                             logger.debug(f"[ANALYSE] seed review_multipv échoué (coup {idx}) : {e}")

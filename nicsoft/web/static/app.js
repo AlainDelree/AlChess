@@ -3538,6 +3538,19 @@ function _lichessRatingSuffix(rating, provisional) {
   return ` (${rating}${provisional ? "?" : ""})`;
 }
 
+// Issue #426 : inverse de _lichessRatingSuffix ci-dessus — le nom affiché
+// à l'écran (player-top-name/player-bottom-name, lu par
+// _reviewWhiteBlackFromTopBottom) inclut la cote entre parenthèses, mais ni
+// l'en-tête White/Black ni le nom de fichier du PGN d'analyse téléchargé
+// (telechargerPgn) ou sauvegardé dans la bibliothèque NicLink
+// (sauvegarderNicLink) ne doivent la contenir — seuls WhiteElo/BlackElo la
+// portent. Ne retire que le même suffixe EXACT produit ci-dessus (nombre
+// entier, "?" optionnel) : un nom déjà sans cote (pas de parenthèses
+// finales à ce format) ressort inchangé.
+function _stripRatingSuffix(name) {
+  return (name || "").replace(/ \(\d+\??\)$/, "");
+}
+
 function _lichessFormatClock(ms) {
   const totalSeconds = Math.max(0, Math.round((ms || 0) / 1000));
   const mm = Math.floor(totalSeconds / 60);
@@ -4650,7 +4663,13 @@ function _buildMoveComment(m) {
 function telechargerPgn() {
   // Issue #345 : Blancs/Noirs lus selon l'orientation réelle de
   // l'échiquier (haut/bas ne correspond pas toujours à Noir/Blanc).
-  const { white, black } = _reviewWhiteBlackFromTopBottom();
+  // Issue #426 : le nom affiché à l'écran inclut la cote entre
+  // parenthèses — ni l'en-tête White/Black ni le nom de fichier ne
+  // doivent la contenir (seuls WhiteElo/BlackElo, dans _reviewPgnHeaders,
+  // la portent).
+  const raw = _reviewWhiteBlackFromTopBottom();
+  const white = _stripRatingSuffix(raw.white);
+  const black = _stripRatingSuffix(raw.black);
   const result = document.getElementById("gameover-result").textContent.trim() || "*";
   const payload = {
     white, black, result,
@@ -4688,7 +4707,12 @@ function telechargerPgn() {
 }
 function sauvegarderNicLink() {
   // Issue #345 : Blancs/Noirs lus selon l'orientation réelle de l'échiquier.
-  const { white, black } = _reviewWhiteBlackFromTopBottom();
+  // Issue #426 : même défaut que telechargerPgn() — le nom affiché inclut
+  // la cote entre parenthèses, à retirer avant de l'utiliser comme
+  // en-tête White/Black et nom de fichier de la bibliothèque NicLink.
+  const raw = _reviewWhiteBlackFromTopBottom();
+  const white = _stripRatingSuffix(raw.white);
+  const black = _stripRatingSuffix(raw.black);
   const result = document.getElementById("gameover-result").textContent.trim() || "*";
   // Reconstruire le PGN enrichi
   let moves_pgn = "";
