@@ -56,6 +56,16 @@ logger = logging.getLogger("niclink.lichess")
 # problèmes.
 MOVE_STABLE_DELAY_S = 0.35
 
+# Issue #429 : durée (s) de confirmation visible avant l'envoi AUTOMATIQUE
+# d'une promotion dont la pièce a été reconnue sur l'échiquier physique —
+# s'ajoute à MOVE_STABLE_DELAY_S ci-dessus (stabilité de lecture de la
+# pièce posée), jamais à la place : un coup envoyé à Lichess ne se reprend
+# pas, d'où cette fenêtre supplémentaire pour corriger un choix (clic sur
+# une autre pièce, ou remplacement physique qui relance le compte à
+# rebours — voir LichessGame._check_promotion_progress).
+PROMOTION_CONFIRM_DELAY_S = 3.0
+
+
 def _move_refused_payload(message: str) -> dict:
     """Charge utile de l'évènement "lichess_move_refused" (issue #393,
     point 2) — `message` reste le texte BRUT de Lichess (jamais affiché
@@ -228,8 +238,13 @@ def pending_promotion_move(board: chess.Board, hardware_board_fen: str):
     """Retourne (from_square, to_square) si la position physique correspond
     à une promotion en attente de choix de pièce : toutes les cases hors
     départ/arrivée correspondent, le départ est vide côté physique, et
-    l'arrivée porte n'importe quelle pièce du bon camp (le plateau physique
-    ne permet pas de distinguer la pièce choisie — on la demande à l'écran).
+    l'arrivée porte n'importe quelle pièce du bon camp. Cette détection
+    initiale ignore volontairement le TYPE de la pièce posée (n'importe
+    quelle pièce du bon camp suffit à déclencher l'attente) : le type réel
+    est lui bien lisible dans le FEN physique (contrairement à ce
+    qu'affirmait l'ancienne version de ce commentaire) — voir issue #429,
+    LichessGame._check_promotion_progress, qui le lit pour reconnaître la
+    pièce posée pendant que cette promotion reste en attente.
     None si aucune promotion en attente."""
     try:
         hw = chess.Board(hardware_board_fen + " w - - 0 1")
@@ -556,6 +571,20 @@ class LichessGame(threading.Thread):
         # et doit en plus le rouvrir en cas de succès (voir _start_unclear_end_retry_loop).
         self._unclear_end_retry_active = False
         self._pending_promotion = None
+        # Issue #429 : pièce actuellement reconnue sur la case d'arrivée
+        # pendant une promotion en attente (lettre uci "q"/"r"/"b"/"n", ou
+        # None si le pion est encore là/la case est vide/une autre pièce
+        # comme le roi s'y trouve) + horodatage monotone du début de cette
+        # lecture ininterrompue (_check_promotion_progress) — distinct de
+        # _pending_move_fen/_pending_move_since ci-dessous, réservés aux
+        # coups normaux hors promotion. _pending_promotion_confirm_active/
+        # _since pilotent la fenêtre de confirmation visible de
+        # PROMOTION_CONFIRM_DELAY_S qui suit la stabilité de
+        # MOVE_STABLE_DELAY_S, avant l'envoi automatique.
+        self._pending_promotion_candidate = None
+        self._pending_promotion_candidate_since = 0.0
+        self._pending_promotion_confirm_active = False
+        self._pending_promotion_confirm_since = 0.0
         self._last_position_error_ts = 0.0
         self._last_illegal_fen = None
         self._illegal_stable_count = 0
@@ -2223,6 +2252,11 @@ class LichessGame(threading.Thread):
             self._check_piece_reset(hardware_fen)
             return
         if self._pending_promotion is not None:
+            # Issue #429 : contrairement à l'ancien comportement (plus
+            # aucune lecture tant que l'utilisateur n'avait pas cliqué à
+            # l'écran), on continue à lire l'échiquier pour reconnaître la
+            # pièce posée — voir _check_promotion_progress.
+            self._check_promotion_progress(hardware_fen)
             return
         user_is_white = self.user_color == "white"
         if self.board.turn != (chess.WHITE if user_is_white else chess.BLACK):
@@ -2300,12 +2334,27 @@ class LichessGame(threading.Thread):
             self._clear_illegal_position()
             self._pending_move_fen = None
             self._pending_promotion = promo
+            self._pending_promotion_candidate = None
+            self._pending_promotion_candidate_since = time.monotonic()
+            self._pending_promotion_confirm_active = False
+            self._pending_promotion_confirm_since = 0.0
             self._game_log.board_change(
                 f"promotion détectée {chess.square_name(promo[0])}{chess.square_name(promo[1])} — "
                 f"décision : choix de la pièce demandé à l'utilisateur."
             )
             send_event("lichess_promotion_needed", {
                 "from": chess.square_name(promo[0]), "to": chess.square_name(promo[1]),
+            })
+            # Issue #429 : signal audible unique (jamais soumis à la case
+            # « Bip quand l'adversaire joue », comme _signal_game_start/
+            # _signal_game_end_beep) + texte explicite des deux façons de
+            # répondre — l'utilisateur, occupé à jouer sur l'échiquier
+            # physique, ne regarde pas forcément l'écran à cet instant
+            # (incident réel du 17/12/2026, partie o0C24Rra : 45s sans
+            # signal, coup fini depuis le site Lichess).
+            self._hardware_beep("promotion détectée — choix de pièce demandé")
+            send_event("lichess_toast", {
+                "message_key": "lichess.promotion_explication", "type": "info", "persistent": True,
             })
             return
         move = legal_move_for_hardware(self.board, hardware_fen)
@@ -2343,6 +2392,111 @@ class LichessGame(threading.Thread):
             return False
         return now - self._pending_move_since >= MOVE_STABLE_DELAY_S
 
+    # Lettres uci (python-chess) des quatre pièces de promotion valides,
+    # dans l'ordre où elles apparaissent sur le bandeau (dame/tour/fou/
+    # cavalier) — issue #429.
+    _PROMOTION_PIECE_TYPES = {
+        chess.QUEEN: "q", chess.ROOK: "r", chess.BISHOP: "b", chess.KNIGHT: "n",
+    }
+
+    def _check_promotion_progress(self, hardware_fen: str) -> None:
+        """Issue #429 : tant qu'une promotion reste en attente de choix de
+        pièce, continue à lire l'échiquier physique pour reconnaître la
+        pièce posée — contrairement à l'ancien commentaire de
+        pending_promotion_move(), le type de la pièce EST lisible dans le
+        FEN physique (Q/R/B/N), confirmé par le journal de l'incident réel
+        du 17/12/2026 (partie o0C24Rra).
+
+        Règles (voir issue, corps de la tâche) :
+        (a) tant que la case d'arrivée porte encore le pion, est vide, ou
+            porte une pièce qui n'est ni une dame/tour/fou/cavalier du bon
+            camp (ex. roi, (c)) — rien n'est envoyé, la promotion reste en
+            attente sans décompte ;
+        (b) si la position physique entière redevient celle d'AVANT le
+            coup (pion remis à sa case de départ), la promotion est
+            annulée ;
+        (e) une prise en promotion suit exactement la même logique : seule
+            la pièce qui finit par apparaître sur la case d'arrivée compte,
+            qu'elle y ait remplacé un pion ou une pièce adverse capturée.
+        (d) le clic sur le bandeau (_submit_promotion, appelé directement
+            par on_action) reste possible et prioritaire à tout moment —
+            cette méthode ne fait jamais qu'attendre/confirmer/envoyer en
+            son ABSENCE.
+
+        Une fois la pièce stable MOVE_STABLE_DELAY_S (même délai que pour
+        un coup normal), une confirmation visible s'affiche
+        (lichess_promotion_confirm) ; l'envoi n'a lieu qu'après
+        PROMOTION_CONFIRM_DELAY_S supplémentaires de cette même pièce,
+        sans quoi un coup déjà irréversible pourrait partir sur une lecture
+        fugace (pièce de remplacement mal reconnue, main qui passe
+        dessus...). Un changement de pièce pendant cette attente relance
+        tout depuis zéro (nouvelle lecture ininterrompue, nouvelle
+        confirmation)."""
+        from_sq, to_sq = self._pending_promotion
+        if hardware_fen == self.board.board_fen():
+            self._cancel_pending_promotion(from_sq, to_sq, "pion remis à sa case de départ")
+            return
+        try:
+            hw = chess.Board(hardware_fen + " w - - 0 1")
+        except ValueError:
+            hw = None
+        candidate = None
+        if hw is not None:
+            piece = hw.piece_at(to_sq)
+            mover_color = self.board.piece_at(from_sq).color
+            if piece is not None and piece.color == mover_color:
+                candidate = self._PROMOTION_PIECE_TYPES.get(piece.piece_type)
+        now = time.monotonic()
+        if candidate != self._pending_promotion_candidate:
+            self._pending_promotion_candidate = candidate
+            self._pending_promotion_candidate_since = now
+            self._cancel_promotion_confirm_banner()
+            return
+        if candidate is None:
+            return
+        if now - self._pending_promotion_candidate_since < MOVE_STABLE_DELAY_S:
+            return
+        if not self._pending_promotion_confirm_active:
+            self._pending_promotion_confirm_active = True
+            self._pending_promotion_confirm_since = now
+            self._game_log.board_change(
+                f"promotion {chess.square_name(from_sq)}{chess.square_name(to_sq)} — "
+                f"pièce reconnue sur l'échiquier = {candidate} — "
+                f"décision : confirmation affichée, envoi dans {PROMOTION_CONFIRM_DELAY_S:g}s sauf changement."
+            )
+            send_event("lichess_promotion_confirm", {"piece": candidate, "active": True})
+            return
+        if now - self._pending_promotion_confirm_since < PROMOTION_CONFIRM_DELAY_S:
+            return
+        self._game_log.board_change(
+            f"promotion {chess.square_name(from_sq)}{chess.square_name(to_sq)} — "
+            f"décision : promotion envoyée avec {candidate} (pièce reconnue sur l'échiquier)."
+        )
+        self._submit_promotion(candidate)
+
+    def _cancel_promotion_confirm_banner(self) -> None:
+        if self._pending_promotion_confirm_active:
+            self._pending_promotion_confirm_active = False
+            self._pending_promotion_confirm_since = 0.0
+            send_event("lichess_promotion_confirm", {"active": False})
+
+    def _cancel_pending_promotion(self, from_sq, to_sq, reason: str) -> None:
+        """Issue #429, règle (b) : annule une promotion en attente sans
+        jamais envoyer de coup — retirer le pion seul (case d'arrivée vide
+        ou toujours occupée par le pion) ne déclenche JAMAIS cette
+        annulation (voir _check_promotion_progress, appelant unique) : il
+        faut que la position physique ENTIÈRE redevienne celle d'avant ce
+        coup."""
+        self._pending_promotion = None
+        self._pending_promotion_candidate = None
+        self._pending_promotion_candidate_since = 0.0
+        self._cancel_promotion_confirm_banner()
+        self._game_log.board_change(
+            f"promotion {chess.square_name(from_sq)}{chess.square_name(to_sq)} annulée — "
+            f"{reason} — décision : promotion abandonnée, aucun coup envoyé."
+        )
+        send_event("lichess_promotion_resolved", {})
+
     def _activate_illegal_position(self, hardware_fen: str, expected_fen: str) -> None:
         """Position physique ni attendue ni un coup légal pendant le tour de
         l'utilisateur — jamais le même message que l'attente de réplication
@@ -2378,10 +2532,22 @@ class LichessGame(threading.Thread):
             send_event("lichess_illegal_position", {"active": False})
 
     def _submit_promotion(self, piece_letter: str) -> None:
+        """Appelée soit par un clic sur le bandeau (on_action, prioritaire
+        à tout moment — règle (d), issue #429), soit automatiquement par
+        _check_promotion_progress une fois la pièce reconnue et confirmée
+        — dans les deux cas, l'état d'attente/de confirmation est
+        intégralement réinitialisé ici (un clic en cours de confirmation
+        ne doit jamais laisser une confirmation fantôme pour la promotion
+        suivante)."""
         from_sq, to_sq = self._pending_promotion
         piece_letter = piece_letter if piece_letter in ("q", "r", "b", "n") else "q"
         uci = chess.square_name(from_sq) + chess.square_name(to_sq) + piece_letter
         self._pending_promotion = None
+        self._pending_promotion_candidate = None
+        self._pending_promotion_candidate_since = 0.0
+        self._pending_promotion_confirm_active = False
+        self._pending_promotion_confirm_since = 0.0
+        send_event("lichess_promotion_resolved", {})
         self._submit_move(uci)
 
     def _submit_move(self, uci: str) -> None:

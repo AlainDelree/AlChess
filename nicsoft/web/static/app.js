@@ -3564,7 +3564,22 @@ function _lichessShowBanner(id, show) {
 function lichessSubmitPromotion(piece) {
   sendAction({ type: "lichess_promotion_choice", piece: piece || "q" });
   _lichessShowBanner("lichess-promotion-row", false);
+  _lichessPromotionSetText(t("lichess.choisir_promotion"));
 }
+
+// Issue #429 : texte du bandeau de promotion — par défaut ("choisissez la
+// pièce"), ou la confirmation "Promotion en <pièce> — envoi dans 3
+// secondes" pendant qu'une pièce reconnue sur l'échiquier physique est en
+// cours de confirmation (lichess_promotion_confirm ci-dessous).
+function _lichessPromotionSetText(text) {
+  const el = document.getElementById("lichess-promotion-text");
+  if (el) el.textContent = text;
+}
+
+const LICHESS_PROMOTION_PIECE_LABEL_KEYS = {
+  q: "lichess.promotion.dame", r: "lichess.promotion.tour",
+  b: "lichess.promotion.fou", n: "lichess.promotion.cavalier",
+};
 
 // Issue #349, partie 1, point 1 : format de cote commun à l'adversaire et
 // à l'utilisateur — "" si inconnue (jamais "0" ni une valeur devinée),
@@ -3865,7 +3880,39 @@ socket.on("lichess_draw_offered", (data) => {
 });
 
 socket.on("lichess_promotion_needed", () => {
+  // Issue #429 : l'échiquier reste lu pendant toute la promotion (voir
+  // LichessGame._check_promotion_progress) — ce bandeau n'affiche donc
+  // plus seulement "cliquez" mais explique aussi qu'on peut poser la
+  // pièce choisie directement sur l'échiquier (texte par défaut, repris
+  // par lichess_promotion_resolved et par lichess_promotion_confirm à
+  // {active:false}).
+  _lichessPromotionSetText(t("lichess.choisir_promotion"));
   _lichessShowBanner("lichess-promotion-row", true);
+});
+
+// Issue #429 : pièce reconnue sur l'échiquier physique, stable depuis
+// MOVE_STABLE_DELAY_S — confirmation visible avant l'envoi automatique
+// (PROMOTION_CONFIRM_DELAY_S, game.py), avec les mêmes boutons de pièce
+// pour changer d'avis. {active:false} : la pièce posée a changé (ou a
+// disparu) avant la fin de la confirmation précédente — retour au texte
+// par défaut, la promotion reste en attente (jamais annulée par ce seul
+// événement, voir lichess_promotion_resolved).
+socket.on("lichess_promotion_confirm", (data) => {
+  if (data && data.active && data.piece) {
+    const pieceLabel = t(LICHESS_PROMOTION_PIECE_LABEL_KEYS[data.piece] || "lichess.promotion.dame");
+    _lichessPromotionSetText(t("lichess.promotion_confirmation", { piece: pieceLabel }));
+  } else {
+    _lichessPromotionSetText(t("lichess.choisir_promotion"));
+  }
+});
+
+// Issue #429 : la promotion en attente est résolue côté serveur — soit
+// envoyée (choix reconnu sur l'échiquier ou clic, déjà masqué localement
+// par lichessSubmitPromotion dans ce dernier cas), soit annulée (pion
+// remis à sa case de départ) — masque le bandeau dans tous les cas.
+socket.on("lichess_promotion_resolved", () => {
+  _lichessShowBanner("lichess-promotion-row", false);
+  _lichessPromotionSetText(t("lichess.choisir_promotion"));
 });
 
 socket.on("lichess_move_refused", (data) => {

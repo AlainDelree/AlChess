@@ -1053,8 +1053,8 @@
           <button class="btn btn-warning" id="btn-lichess-claim-draw" data-action="lichess_claim_draw" disabled data-i18n="lichess.reclamer_nulle">Réclamer la nulle</button>
           <button class="btn btn-reprendre" data-action="lichess_opponent_gone_ack" data-i18n="lichess.eteindre_leds" data-i18n-title="lichess.eteindre_leds_title" title="Éteint uniquement le signal LED/bip ; les boutons de réclamation restent disponibles.">Éteindre les LED</button>
         </div>
-        <div id="lichess-promotion-row" class="lichess-promotion-row" style="display:none;">
-          <span data-i18n="lichess.choisir_promotion">Promotion — choisissez la pièce :</span>
+        <div id="lichess-promotion-row" class="lichess-promotion-row lichess-info-banner lichess-banner-warning" style="display:none;">
+          <span id="lichess-promotion-text" data-i18n="lichess.choisir_promotion">Promotion — choisissez la pièce :</span>
           <button class="btn btn-reprendre" data-action="lichess_promotion" data-piece="q" data-i18n="lichess.promotion.dame">Dame</button>
           <button class="btn" data-action="lichess_promotion" data-piece="r" data-i18n="lichess.promotion.tour">Tour</button>
           <button class="btn" data-action="lichess_promotion" data-piece="b" data-i18n="lichess.promotion.fou">Fou</button>

@@ -804,6 +804,8 @@
   "lichess.promotion.tour": "Tour",
   "lichess.promotion.fou": "Fou",
   "lichess.promotion.cavalier": "Cavalier",
+  "lichess.promotion_explication": "Promotion : posez la pièce choisie sur l'échiquier, ou cliquez sur un des boutons ci-dessous.",
+  "lichess.promotion_confirmation": "Promotion en {piece} — envoi dans 3 secondes.",
   "lichess.proposer_nulle_titre": "Proposer la nulle à l'IA de Lichess ?",
   "lichess.menu_verrouille": "Partie Lichess en cours — terminez-la avant de changer de mode.",
   "lichess.erreur_reseau": "Connexion à Lichess impossible pour le moment.",

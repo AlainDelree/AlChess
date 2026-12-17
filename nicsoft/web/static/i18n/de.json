@@ -804,6 +804,8 @@
   "lichess.promotion.tour": "Turm",
   "lichess.promotion.fou": "Läufer",
   "lichess.promotion.cavalier": "Springer",
+  "lichess.promotion_explication": "Umwandlung: legen Sie die gewählte Figur auf das Feld, oder klicken Sie auf eine der Schaltflächen unten.",
+  "lichess.promotion_confirmation": "Umwandlung in {piece} — Versand in 3 Sekunden.",
   "lichess.proposer_nulle_titre": "Der Lichess-KI ein Remis anbieten?",
   "lichess.menu_verrouille": "Lichess-Partie läuft — beenden Sie sie, bevor Sie den Modus wechseln.",
   "lichess.erreur_reseau": "Verbindung zu Lichess derzeit nicht möglich.",
