@@ -797,6 +797,20 @@
     <label class="cfg-label" data-i18n="retrans.label.evenement">Événement</label>
     <input id="retrans-event" class="cfg-input" type="text" data-i18n-placeholder="retrans.placeholder.evenement" placeholder="Tournoi, club...">
 
+    <label class="cfg-label" data-i18n="retrans.label.cadence">Cadence (facultatif)</label>
+    <input id="retrans-cadence" class="cfg-input" type="text" data-i18n-placeholder="retrans.placeholder.cadence" placeholder="ex. 30 min, 90+30, 1800+0">
+
+    <div class="retrans-cotes-row">
+      <div class="retrans-cotes-col">
+        <label class="cfg-label" data-i18n="retrans.label.cote_blancs">Cote Blancs</label>
+        <input id="retrans-cote-blancs" class="cfg-input" type="number" min="0" step="1">
+      </div>
+      <div class="retrans-cotes-col">
+        <label class="cfg-label" data-i18n="retrans.label.cote_noirs">Cote Noirs</label>
+        <input id="retrans-cote-noirs" class="cfg-input" type="number" min="0" step="1">
+      </div>
+    </div>
+
     <div class="retrans-form-actions">
       <button class="btn btn-continuer retrans-btn-flex1" data-action="back_menu" data-i18n="common.retour">← Retour</button>
       <button class="btn btn-reprendre retrans-btn-flex2" data-action="start_retranscription" data-i18n="common.demarrer">▶ Démarrer la partie</button>
@@ -836,6 +850,7 @@
     </div>
     <div class="card retrans-game-history-card">
       <h2 data-i18n="retrans.h2.coups">Coups</h2>
+      <div class="retrans-game-history-hint" data-i18n="retrans.clk.hint">⏱ Cliquez sur l'icône d'un coup pour noter le temps restant</div>
       <div id="retrans-history" class="retrans-game-history"></div>
     </div>
   </div>

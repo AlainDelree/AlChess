@@ -47,6 +47,78 @@ def _sanitize_filename(name: str) -> str:
     return cleaned.strip().strip('. ')
 
 
+# ── Cadence / cotes / temps restants (issue #428) ──────────────────────────────
+# Champs facultatifs du formulaire "Partie" : convertis en en-têtes PGN
+# TimeControl/WhiteElo/BlackElo, jamais bloquants (une saisie illisible est
+# simplement ignorée, avec un avertissement côté client — voir
+# retranscription_init, clé "cadence_error").
+
+_CADENCE_RE = re.compile(r'^\s*(\d+)\s*(?:min|m)?\s*(?:\+\s*(\d+))?\s*$', re.IGNORECASE)
+
+
+def parse_cadence(raw: str) -> tuple[str | None, str | None]:
+    """Convertit une cadence saisie en valeur d'en-tête PGN TimeControl
+    ("base+incrément", toujours en secondes). Accepte le format PGN direct
+    ("1800+0"), une durée en minutes ("30 min", "30m") ou un raccourci
+    "minutes+incrément en secondes" ("30+0", "90+30") : la base est
+    interprétée comme des minutes en dessous de 180 (aucune cadence de club
+    n'a une base de quelques secondes), comme des secondes déjà au-dessus
+    (ex. 1800+0 reste 1800+0). Retourne (valeur_pgn, None), (None, None) si
+    `raw` est vide (facultatif, pas d'erreur), ou (None, "illisible") sinon
+    — jamais bloquant, l'appelant se contente alors d'omettre l'en-tête."""
+    if not raw or not raw.strip():
+        return None, None
+    m = _CADENCE_RE.match(raw)
+    if not m:
+        return None, "illisible"
+    base = int(m.group(1))
+    incr = int(m.group(2)) if m.group(2) else 0
+    if base <= 0:
+        return None, "illisible"
+    base_seconds = base * 60 if base < 180 else base
+    return f"{base_seconds}+{incr}", None
+
+
+def _parse_elo(raw) -> str | None:
+    """Cote (ELO) facultative : nombre entier positif, sinon ignorée
+    silencieusement (en-tête WhiteElo/BlackElo simplement omis)."""
+    if raw is None or raw == "":
+        return None
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return str(n) if n > 0 else None
+
+
+_CLOCK_RE = re.compile(r'^(\d+)[:.](\d{1,2})(?:[:.](\d{1,2}))?$')
+
+
+def parse_clock_time(raw: str) -> tuple[str | None, str | None]:
+    """Convertit un temps restant saisi en "H:MM:SS" (convention PGN
+    [%clk ...], temps restant du joueur APRÈS le coup — convention
+    Lichess). Formats acceptés : "H:MM:SS" ("1:12:30"), "MM:SS" ("12:30"),
+    "MM.SS" (le point se lit comme ":" en 2 parties, "12.30"). Retourne
+    (valeur, None), (None, None) si `raw` est vide (temps inconnu, rien à
+    écrire — JAMAIS deviné), ou (None, "illisible"/"invalide") sinon :
+    "illisible" si la syntaxe ne correspond à aucun format reconnu (inclut
+    les valeurs négatives, qu'aucun des formats ci-dessus ne peut
+    produire), "invalide" si les minutes ou secondes dépassent 59."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None, None
+    m = _CLOCK_RE.match(raw)
+    if not m:
+        return None, "illisible"
+    if m.group(3) is not None:
+        h, mm, ss = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else:
+        h, mm, ss = 0, int(m.group(1)), int(m.group(2))
+    if mm > 59 or ss > 59:
+        return None, "invalide"
+    return f"{h}:{mm:02d}:{ss:02d}", None
+
+
 def _display_dir(filepath) -> str:
     """Dossier d'un fichier sauvegardé, lisible pour l'écran de fin (issue
     #406) : relatif à APP_DIR (ex. "games/Transcription"), jamais le chemin
@@ -173,10 +245,16 @@ def preview_path_exercice(nom: str) -> str:
 def export_partie(moves_uci: list, white: str, black: str,
                   date: str, event: str, result: str,
                   start_fen: str | None = None,
-                  clocks: list | None = None) -> str:
+                  clocks: list | None = None,
+                  time_control: str | None = None,
+                  white_elo: str | None = None,
+                  black_elo: str | None = None) -> str:
     """Sauvegarde une partie de club. Retourne le chemin du fichier.
 
-    clocks : voir `_build_pgn` — provision issue #424, point 2."""
+    clocks : voir `_build_pgn` — provision issue #424, point 2.
+    time_control/white_elo/black_elo (issue #428) : en-têtes TimeControl/
+    WhiteElo/BlackElo, ajoutés seulement s'ils sont fournis (jamais devinés
+    — voir parse_cadence()/_parse_elo() côté appelant)."""
     GAMES_DIR.mkdir(parents=True, exist_ok=True)
     base = _safe(event) if event and event != "?" else _safe(f"{white}_vs_{black}")
     if not base:
@@ -189,6 +267,12 @@ def export_partie(moves_uci: list, white: str, black: str,
         "Black":  black,
         "Result": result,
     }
+    if time_control:
+        headers["TimeControl"] = time_control
+    if white_elo:
+        headers["WhiteElo"] = white_elo
+    if black_elo:
+        headers["BlackElo"] = black_elo
     filepath.write_text(_build_pgn(moves_uci, headers, start_fen, clocks), encoding="utf-8")
     if DEBUG_MODE: print(f"[RETRANSCRIPTION] Partie sauvegardée : {filepath}")
     return str(filepath)
@@ -268,6 +352,11 @@ def run_retranscription(config: dict,
     result = config.get("result", "*")
     nom    = config.get("nom", "")
     camp   = config.get("camp_suggere", "white")
+    # Champs facultatifs (issue #428) : cadence (texte brut, converti par
+    # parse_cadence() au moment de l'export) et cotes ELO des deux joueurs.
+    cadence     = config.get("cadence", "")
+    cote_blancs = config.get("cote_blancs")
+    cote_noirs  = config.get("cote_noirs")
     # Position de départ (issue #401, point 2) : initiale (défaut, inchangé),
     # FEN collé, composée avec l'éditeur, ou lue sur l'échiquier physique —
     # le choix est déjà résolu en un FEN unique côté frontend/menu avant
@@ -276,18 +365,22 @@ def run_retranscription(config: dict,
 
     # Reprendre une session en cours si demandé
     moves_uci = []
+    move_clocks = {}  # {str(index_demi_coup): "H:MM:SS"} — jamais deviné (issue #428, point 2)
     if config.get("resume"):
         saved = load_session()
         if saved:
-            white     = saved.get("white", white)
-            black     = saved.get("black", black)
-            date      = saved.get("date", date)
-            event     = saved.get("event", event)
-            result    = saved.get("result", result)
-            nom       = saved.get("nom", nom)
-            camp      = saved.get("camp_suggere", camp)
-            mode      = saved.get("mode", mode)
-            start_fen = saved.get("start_fen", start_fen)
+            white       = saved.get("white", white)
+            black       = saved.get("black", black)
+            date        = saved.get("date", date)
+            event       = saved.get("event", event)
+            result      = saved.get("result", result)
+            nom         = saved.get("nom", nom)
+            camp        = saved.get("camp_suggere", camp)
+            mode        = saved.get("mode", mode)
+            start_fen   = saved.get("start_fen", start_fen)
+            cadence     = saved.get("cadence", cadence)
+            cote_blancs = saved.get("cote_blancs", cote_blancs)
+            cote_noirs  = saved.get("cote_noirs", cote_noirs)
 
     start_board = chess.Board(start_fen) if start_fen else chess.Board()
     board = start_board.copy()
@@ -300,6 +393,16 @@ def run_retranscription(config: dict,
                 logger.warning(f"load_session : coup sauvegardé invalide ({uci}), reprise arrêtée après {len(moves_uci)} coups : {e}")
                 break
         if DEBUG_MODE: print(f"[RETRANSCRIPTION] Session reprise — {len(moves_uci)} coups")
+        # Temps restants déjà saisis — ignore toute entrée orpheline au-delà
+        # des coups effectivement rejoués (reprise interrompue ci-dessus).
+        move_clocks = {
+            k: v for k, v in (saved.get("move_clocks") or {}).items()
+            if k.isdigit() and int(k) < len(moves_uci)
+        }
+
+    time_control, cadence_error = parse_cadence(cadence)
+    white_elo = _parse_elo(cote_blancs)
+    black_elo = _parse_elo(cote_noirs)
 
     vb = VirtualBoard()
     vb.game_board = board.copy()
@@ -310,18 +413,17 @@ def run_retranscription(config: dict,
             "mode": mode, "white": white, "black": black,
             "date": date, "event": event, "result": result,
             "nom": nom, "camp_suggere": camp, "start_fen": start_fen,
+            "cadence": cadence, "cote_blancs": cote_blancs, "cote_noirs": cote_noirs,
+            "move_clocks": move_clocks,
         })
 
     def _export(final_result, init_moves=None):
         if mode == "exercice":
             return export_exercice(moves_uci, nom, camp, init_moves or [], start_fen)
         else:
-            # Issue #424, point 2 : table de temps par coup, seulement si
-            # une future issue l'alimente un jour (`config["move_clocks"]`
-            # n'existe encore dans aucune saisie de l'écran de
-            # retranscription) — absente ici, donc aucune horloge écrite.
+            clocks = [move_clocks.get(str(i)) for i in range(len(moves_uci))]
             return export_partie(moves_uci, white, black, date, event, final_result,
-                                 start_fen, config.get("move_clocks"))
+                                 start_fen, clocks, time_control, white_elo, black_elo)
 
     # État initial → frontend — "fen" est la position de DÉPART (avant tout
     # coup, y compris ceux déjà rejoués par une reprise de session) : le
@@ -336,6 +438,8 @@ def run_retranscription(config: dict,
         "nom": nom, "camp_suggere": camp,
         "moves": moves_uci,
         "fen": start_board.fen(),
+        "move_clocks": move_clocks,
+        "cadence_error": cadence_error,
     })
 
     # Boucle principale
@@ -380,14 +484,44 @@ def run_retranscription(config: dict,
 
         if atype == "retranscription_undo":
             if moves_uci:
+                removed_idx = len(moves_uci) - 1
                 moves_uci.pop()
+                move_clocks.pop(str(removed_idx), None)
                 board.pop()
                 vb.game_board = board.copy()
                 _save()
                 send_event("retranscription_undo", {
                     "fen": board.fen(),
                     "moves_uci_line": " ".join(moves_uci),
+                    "cleared_move_index": removed_idx,
                 })
+
+        elif atype == "retranscription_set_clock":
+            # Temps restant d'un coup déjà joué (issue #428, point 2) —
+            # convention Lichess : temps restant du joueur APRÈS ce coup.
+            # Valeur vide -> effacement (temps inconnu, rien n'est écrit) ;
+            # jamais d'interpolation ni de valeur devinée.
+            idx = action.get("move_index")
+            raw = action.get("value", "")
+            if not isinstance(idx, int) or idx < 0 or idx >= len(moves_uci):
+                send_event("retranscription_clock_set", {
+                    "ok": False, "move_index": idx, "error": "illisible",
+                })
+            else:
+                formatted, err = parse_clock_time(raw if isinstance(raw, str) else str(raw or ""))
+                if err:
+                    send_event("retranscription_clock_set", {
+                        "ok": False, "move_index": idx, "error": err,
+                    })
+                else:
+                    if formatted is None:
+                        move_clocks.pop(str(idx), None)
+                    else:
+                        move_clocks[str(idx)] = formatted
+                    _save()
+                    send_event("retranscription_clock_set", {
+                        "ok": True, "move_index": idx, "value": formatted,
+                    })
 
         elif atype == "retranscription_save_continue":
             final_result = action.get("result", "*")
@@ -424,6 +558,7 @@ def run_retranscription(config: dict,
                 "dir_display": _display_dir(filepath),
                 "white": white, "black": black, "date": date, "event": event,
                 "nom": nom, "camp_suggere": camp,
+                "cadence": cadence, "cote_blancs": cote_blancs, "cote_noirs": cote_noirs,
             })
             running = False
 

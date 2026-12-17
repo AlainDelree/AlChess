@@ -246,6 +246,9 @@ document.addEventListener("click", (e) => {
     case "retrans_undo":
       sendAction({ type: "retranscription_undo" });
       break;
+    case "retrans_clk_toggle":
+      _retransClkToggle(el.dataset.idx);
+      break;
     case "retrans_flip":
       retransFlip();
       break;
@@ -549,6 +552,24 @@ document.addEventListener("click", (e) => {
       outilsWikiUpdate();
       break;
   }
+});
+
+// Champ "temps restant" par coup de la retranscription (issue #428, point
+// 2) : même délégation que ci-dessus, mais sur "keydown"/"focusout" (pas
+// "click") puisque l'entrée se fait au clavier — le champ est recréé à
+// chaque rendu de _retransRenderHistory(), d'où la délégation plutôt qu'un
+// addEventListener posé une fois sur l'élément (qui disparaîtrait au
+// prochain rendu).
+document.addEventListener("keydown", (e) => {
+  const inp = e.target.closest(".retrans-clk-input");
+  if (!inp) return;
+  if (e.key === "Enter") { e.preventDefault(); _retransClkCommit(inp.dataset.idx, inp.value); }
+  else if (e.key === "Escape") { e.preventDefault(); _retransClkCancel(); }
+});
+document.addEventListener("focusout", (e) => {
+  const inp = e.target.closest(".retrans-clk-input");
+  if (!inp) return;
+  _retransClkCommit(inp.dataset.idx, inp.value);
 });
 
 // ── MODE TEST ALÉATOIRE ───────────────────────────────────
@@ -2212,10 +2233,16 @@ socket.on("app_state", (data) => {
         const bEl = document.getElementById("retrans-black");
         const dEl = document.getElementById("retrans-date");
         const eEl = document.getElementById("retrans-event");
+        const cadEl = document.getElementById("retrans-cadence");
+        const cwEl  = document.getElementById("retrans-cote-blancs");
+        const cbEl  = document.getElementById("retrans-cote-noirs");
         if (wEl) wEl.value = c.white || "";
         if (bEl) bEl.value = c.black || "";
         if (dEl) dEl.value = c.date  || "";
         if (eEl) eEl.value = c.event || "";
+        if (cadEl) cadEl.value = c.cadence || "";
+        if (cwEl)  cwEl.value  = c.cote_blancs || "";
+        if (cbEl)  cbEl.value  = c.cote_noirs  || "";
       }
     }
   }
@@ -2587,9 +2614,19 @@ socket.on("app_state", (data) => {
       const bEl = document.getElementById("retrans-black");
       const dEl = document.getElementById("retrans-date");
       const eEl = document.getElementById("retrans-event");
+      // Champs facultatifs (issue #428) : eux aussi repartent vides à
+      // chaque VRAI premier lancement — sinon une cadence/cote saisie lors
+      // d'une session précédente resterait affichée (et donc renvoyée)
+      // pour une partie suivante qui n'en a jamais parlé.
+      const cadEl = document.getElementById("retrans-cadence");
+      const cwEl  = document.getElementById("retrans-cote-blancs");
+      const cbEl  = document.getElementById("retrans-cote-noirs");
       if (wEl) wEl.value = t("config.blancs");
       if (bEl) bEl.value = t("config.noirs");
       if (eEl) eEl.value = "";
+      if (cadEl) cadEl.value = "";
+      if (cwEl)  cwEl.value  = "";
+      if (cbEl)  cbEl.value  = "";
       if (dEl) {
         const now = new Date();
         const pad = n => String(n).padStart(2, "0");
@@ -9688,6 +9725,16 @@ let _retransTab     = "partie";
 let _retransCamp       = "white";
 let _retransPlayerData = null;  // {mode, camp_suggere, black, white} pour re-rendre au changement de langue
 
+// Temps restants par coup (issue #428, point 2) — convention Lichess :
+// temps restant du joueur APRÈS ce coup. _retransClockValues : {str(idx
+// de demi-coup): "H:MM:SS"}, uniquement les coups réellement saisis
+// (jamais d'interpolation). _retransClkOpenIdx : index du champ en édition
+// (un seul à la fois), ou null. _retransClkError : {idx, message} pour le
+// champ en édition seulement, ou null.
+let _retransClockValues = {};
+let _retransClkOpenIdx  = null;
+let _retransClkError    = null;
+
 // Écran de fin de retranscription (issue #406) — remplace le retour direct
 // au menu après mat/pat/nulle/fin choisie. _retransEndData porte le dernier
 // payload de "retranscription_saved" (résultat, fichier, PGN complet tel
@@ -9909,8 +9956,12 @@ function startRetranscription() {
     const black = document.getElementById("retrans-black")?.value.trim() || "Noirs";
     const date  = document.getElementById("retrans-date")?.value || "";
     const event = document.getElementById("retrans-event")?.value.trim() || "";
+    const cadence     = document.getElementById("retrans-cadence")?.value.trim() || "";
+    const cote_blancs = document.getElementById("retrans-cote-blancs")?.value || "";
+    const cote_noirs  = document.getElementById("retrans-cote-noirs")?.value || "";
     sendAction({ type: "start_retranscription", mode: "partie",
-      white, black, date, event, result: "*", resume: _retransResume, start_fen });
+      white, black, date, event, result: "*", resume: _retransResume, start_fen,
+      cadence, cote_blancs, cote_noirs });
   }
 }
 
@@ -10141,14 +10192,92 @@ function _retransRenderHistory() {
     const w = wIdx >= 0 ? (_retransMoves[wIdx] || "") : "";
     const b = bIdx >= 0 ? (_retransMoves[bIdx] || "") : "";
     html += `<tr><td style="color:#3a5a7a;text-align:right;padding-right:6px;font-size:0.75rem">${_retransStartFullmove + i}.</td>`;
-    html += w ? `<td><span class="move-chip bon">${esc(w)}</span></td>` : `<td></td>`;
-    html += b ? `<td><span class="move-chip bon">${esc(b)}</span></td>` : `<td></td>`;
+    html += wIdx >= 0 && w ? `<td>${_retransMoveClkCell(w, wIdx)}</td>` : `<td></td>`;
+    html += bIdx >= 0 && b ? `<td>${_retransMoveClkCell(b, bIdx)}</td>` : `<td></td>`;
     html += `</tr>`;
   }
   html += '</table>';
   el.innerHTML = html;
   el.scrollTop = el.scrollHeight;
+  // Le rendu reconstruit tout le HTML du tableau — si un champ était en
+  // édition, le remettre au focus après coup (sinon la frappe suivante de
+  // l'utilisateur se perdrait sur un élément déjà détruit).
+  if (_retransClkOpenIdx !== null) {
+    const openInput = el.querySelector(`.retrans-clk-input[data-idx="${_retransClkOpenIdx}"]`);
+    if (openInput) { openInput.focus(); openInput.select(); }
+  }
 }
+
+// Coup + contrôle du temps restant (issue #428, point 2) : icône discrète
+// si aucun temps n'est connu pour ce coup, pastille cliquable sinon ; un
+// clic (sur l'icône ou la pastille) ouvre un petit champ texte à la place,
+// validé par Entrée/clic ailleurs, annulé par Échap — voir
+// _retransClkToggle/_retransClkCommit/_retransClkCancel ci-dessous.
+function _retransMoveClkCell(san, idx) {
+  const known = _retransClockValues[String(idx)];
+  let html = `<span class="move-chip bon">${esc(san)}</span>`;
+  if (_retransClkOpenIdx === idx) {
+    html += `<input type="text" class="retrans-clk-input" data-idx="${idx}" value="${esc(known || "")}" placeholder="${esc(t("retrans.clk.placeholder"))}">`;
+    if (_retransClkError && _retransClkError.idx === idx) {
+      html += `<span class="retrans-clk-error">${esc(_retransClkError.message)}</span>`;
+    }
+  } else if (known) {
+    html += `<span class="retrans-clk-badge" data-action="retrans_clk_toggle" data-idx="${idx}" title="${esc(t("retrans.clk.title_modifier"))}">⏱ ${esc(known)}</span>`;
+  } else {
+    html += `<button type="button" class="retrans-clk-btn" data-action="retrans_clk_toggle" data-idx="${idx}" title="${esc(t("retrans.clk.title_ajouter"))}">⏱</button>`;
+  }
+  return html;
+}
+
+function _retransClkToggle(idxRaw) {
+  const idx = parseInt(idxRaw, 10);
+  _retransClkError = null;
+  _retransClkOpenIdx = (_retransClkOpenIdx === idx) ? null : idx;
+  _retransRenderHistory();
+}
+
+function _retransClkCommit(idxRaw, raw) {
+  const idx = parseInt(idxRaw, 10);
+  if (_retransClkOpenIdx !== idx) return; // déjà fermé/annulé entre-temps
+  sendAction({ type: "retranscription_set_clock", move_index: idx, value: raw });
+}
+
+function _retransClkCancel() {
+  _retransClkError = null;
+  _retransClkOpenIdx = null;
+  _retransRenderHistory();
+}
+
+const _RETRANS_CLK_ERR_KEYS = { illisible: "retrans.clk.err_illisible", invalide: "retrans.clk.err_invalide" };
+
+socket.on("retranscription_clock_set", (data) => {
+  const idx = data.move_index;
+  if (data.ok) {
+    if (data.value) _retransClockValues[String(idx)] = data.value;
+    else delete _retransClockValues[String(idx)];
+    _retransClkError = null;
+    _retransClkOpenIdx = null;
+    _retransRenderHistory();
+    return;
+  }
+  _retransClkError = { idx, message: t(_RETRANS_CLK_ERR_KEYS[data.error] || "retrans.clk.err_illisible") };
+  // Erreur sur le champ encore ouvert : surtout ne PAS passer par
+  // _retransRenderHistory() ici — elle détruirait/recréerait le <input>
+  // encore actif (toujours le même index), ce qui déclenche un
+  // "focusout" synthétique sur l'ancien noeud lors de son retrait et
+  // relance _retransClkCommit() une seconde fois avec la même valeur
+  // (boucle de requêtes dupliquées). Mise à jour ciblée du seul message
+  // d'erreur, à côté du champ, qui reste le même élément DOM.
+  const input = document.querySelector(`.retrans-clk-input[data-idx="${idx}"]`);
+  if (!input) { _retransRenderHistory(); return; }
+  let errEl = input.parentElement.querySelector(".retrans-clk-error");
+  if (!errEl) {
+    errEl = document.createElement("span");
+    errEl.className = "retrans-clk-error";
+    input.insertAdjacentElement("afterend", errEl);
+  }
+  errEl.textContent = _retransClkError.message;
+});
 
 function _retransUpdateTurn() {
   const el = document.getElementById("retrans-turn");
@@ -10175,6 +10304,20 @@ socket.on("retranscription_init", (data) => {
   // data.moves, sinon une reprise de session ou une finale appliquerait
   // les coups sur la mauvaise base (illégal, ou numérotation fausse).
   _retransMoves = []; _retransUciLine = "";
+  // Temps restants déjà connus (reprise de session, issue #428, point 2) —
+  // remis à zéro à chaque VRAIE nouvelle série, puis réalimentés si le
+  // serveur en renvoie (session reprise).
+  _retransClockValues = {};
+  _retransClkOpenIdx = null;
+  _retransClkError = null;
+  if (data.move_clocks) {
+    Object.keys(data.move_clocks).forEach(k => {
+      if (data.move_clocks[k]) _retransClockValues[k] = data.move_clocks[k];
+    });
+  }
+  if (data.cadence_error) {
+    afficherToast(t("retrans.cadence.err_" + data.cadence_error), "warning");
+  }
   _retransChess = data.fen ? new Chess(data.fen) : new Chess();
   const startParts = (data.fen || "").trim().split(/\s+/);
   _retransStartTurn     = startParts[1] === "b" ? "b" : "w";
@@ -10216,6 +10359,8 @@ socket.on("retranscription_move", (data) => {
 socket.on("retranscription_undo", (data) => {
   _retransMoves.pop();
   _retransUciLine = data.moves_uci_line || "";
+  if (typeof data.cleared_move_index === "number") delete _retransClockValues[String(data.cleared_move_index)];
+  _retransClkOpenIdx = null; _retransClkError = null;
   if (_retransChess) _retransChess.load(data.fen);
   retransRenderBoard(data.fen, null, null);
   _retransRenderHistory(); _retransUpdateTurn();
@@ -10350,6 +10495,8 @@ function retransEndNouvelle() {
     mode: _retransEndData.mode, white: _retransEndData.white, black: _retransEndData.black,
     date: _retransEndData.date, event: _retransEndData.event,
     nom: _retransEndData.nom, camp_suggere: _retransEndData.camp_suggere,
+    cadence: _retransEndData.cadence, cote_blancs: _retransEndData.cote_blancs,
+    cote_noirs: _retransEndData.cote_noirs,
   };
   sendAction({ type: "mode", value: "retranscription" });
 }

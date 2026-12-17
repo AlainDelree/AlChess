@@ -214,6 +214,9 @@
   "retrans.label.noirs": "Schwarz",
   "retrans.label.date": "Datum",
   "retrans.label.evenement": "Veranstaltung",
+  "retrans.label.cadence": "Bedenkzeit (optional)",
+  "retrans.label.cote_blancs": "Elo Weiß",
+  "retrans.label.cote_noirs": "Elo Schwarz",
   "retrans.label.nom_ligne": "Linienname",
   "retrans.label.camp": "Empfohlene Seite",
   "retrans.h2.coups": "Züge",
@@ -735,6 +738,7 @@
   "retrans.placeholder.blancs": "Name des weißen Spielers",
   "retrans.placeholder.noirs": "Name des schwarzen Spielers",
   "retrans.placeholder.evenement": "Turnier, Verein...",
+  "retrans.placeholder.cadence": "z. B. 30 min, 90+30, 1800+0",
   "retrans.placeholder.nom_ligne": "z. B. Tschigoring, Ruy Lopez...",
   "config.placeholder.nom": "Ihr Name",
   "config.placeholder.nom_blancs": "Name von Weiß",
@@ -1134,5 +1138,12 @@
   "lichess.net.cadence.mention_deconseille": "Ihre Verbindung wird für dieses Zeitlimit nicht empfohlen.",
   "lichess.net.cadence.mention_a_eviter": "Ihre Verbindung sollte für dieses Zeitlimit vermieden werden.",
   "lichess.net.resume_cadence_titre": "Eignung für die Zeitkontrolle:",
-  "lichess.net.resume_cadence_ligne": "{famille}: {verdict}"
+  "lichess.net.resume_cadence_ligne": "{famille}: {verdict}",
+  "retrans.clk.hint": "⏱ Klicken Sie auf das Symbol eines Zugs, um die verbleibende Zeit einzutragen",
+  "retrans.clk.placeholder": "z. B. 12:30",
+  "retrans.clk.title_ajouter": "Verbleibende Zeit nach diesem Zug eintragen",
+  "retrans.clk.title_modifier": "Diese Zeit ändern oder löschen",
+  "retrans.clk.err_illisible": "Zeit nicht lesbar — akzeptierte Formate: 12:30, 1:12:30, 12.30",
+  "retrans.clk.err_invalide": "Ungültige Zeit — Minuten/Sekunden müssen zwischen 0 und 59 liegen",
+  "retrans.cadence.err_illisible": "Bedenkzeit nicht lesbar — TimeControl-Header übersprungen"
 }

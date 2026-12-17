@@ -313,6 +313,13 @@ SAFE_IDENTIFIERS = {
     # est le numéro de coup du FEN de départ (entier, chess.js), i un index
     # de boucle — jamais du texte externe.
     "_retransStartFullmove + i",
+    # Temps restant par coup (issue #428, point 2) : _retransMoveClkCell()
+    # échappe déjà elle-même san (esc) et les textes i18n (esc(t(...))) ;
+    # son retour est donc un fragment HTML déjà sûr, comme "badge"/
+    # "miniBoard" ci-dessus. "idx" (à l'intérieur de cette même fonction)
+    # est l'index de demi-coup reçu en paramètre — toujours un entier de
+    # boucle, jamais du texte externe.
+    "_retransMoveClkCell(w, wIdx)", "_retransMoveClkCell(b, bIdx)", "idx",
 }
 
 # Préfixes d'appel équivalents à esc( : _pgnLibEsc délègue littéralement à

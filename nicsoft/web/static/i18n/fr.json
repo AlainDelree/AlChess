@@ -214,6 +214,9 @@
   "retrans.label.noirs": "Noirs",
   "retrans.label.date": "Date",
   "retrans.label.evenement": "Événement",
+  "retrans.label.cadence": "Cadence (facultatif)",
+  "retrans.label.cote_blancs": "Cote Blancs",
+  "retrans.label.cote_noirs": "Cote Noirs",
   "retrans.label.nom_ligne": "Nom de la ligne",
   "retrans.label.camp": "Camp suggéré",
   "retrans.h2.coups": "Coups",
@@ -735,6 +738,7 @@
   "retrans.placeholder.blancs": "Nom du joueur Blancs",
   "retrans.placeholder.noirs": "Nom du joueur Noirs",
   "retrans.placeholder.evenement": "Tournoi, club...",
+  "retrans.placeholder.cadence": "ex. 30 min, 90+30, 1800+0",
   "retrans.placeholder.nom_ligne": "ex: Chigorine, Ruy Lopez...",
   "config.placeholder.nom": "Votre nom",
   "config.placeholder.nom_blancs": "Nom Blancs",
@@ -1134,5 +1138,12 @@
   "lichess.net.cadence.mention_deconseille": "Votre connexion est déconseillée pour cette cadence.",
   "lichess.net.cadence.mention_a_eviter": "Votre connexion est à éviter pour cette cadence.",
   "lichess.net.resume_cadence_titre": "Adéquation à la cadence :",
-  "lichess.net.resume_cadence_ligne": "{famille} : {verdict}"
+  "lichess.net.resume_cadence_ligne": "{famille} : {verdict}",
+  "retrans.clk.hint": "⏱ Cliquez sur l'icône d'un coup pour noter le temps restant",
+  "retrans.clk.placeholder": "ex. 12:30",
+  "retrans.clk.title_ajouter": "Noter le temps restant après ce coup",
+  "retrans.clk.title_modifier": "Modifier ou effacer ce temps",
+  "retrans.clk.err_illisible": "Temps illisible — formats acceptés : 12:30, 1:12:30, 12.30",
+  "retrans.clk.err_invalide": "Temps invalide — minutes/secondes doivent être entre 0 et 59",
+  "retrans.cadence.err_illisible": "Cadence illisible — en-tête TimeControl ignoré"
 }

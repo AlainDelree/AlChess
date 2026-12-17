@@ -214,6 +214,9 @@
   "retrans.label.noirs": "Black",
   "retrans.label.date": "Date",
   "retrans.label.evenement": "Event",
+  "retrans.label.cadence": "Time control (optional)",
+  "retrans.label.cote_blancs": "White rating",
+  "retrans.label.cote_noirs": "Black rating",
   "retrans.label.nom_ligne": "Line name",
   "retrans.label.camp": "Suggested side",
   "retrans.h2.coups": "Moves",
@@ -735,6 +738,7 @@
   "retrans.placeholder.blancs": "White player's name",
   "retrans.placeholder.noirs": "Black player's name",
   "retrans.placeholder.evenement": "Tournament, club...",
+  "retrans.placeholder.cadence": "e.g. 30 min, 90+30, 1800+0",
   "retrans.placeholder.nom_ligne": "e.g. Chigorine, Ruy Lopez...",
   "config.placeholder.nom": "Your name",
   "config.placeholder.nom_blancs": "White's name",
@@ -1134,5 +1138,12 @@
   "lichess.net.cadence.mention_deconseille": "Your connection is not recommended for this time control.",
   "lichess.net.cadence.mention_a_eviter": "Your connection should be avoided for this time control.",
   "lichess.net.resume_cadence_titre": "Time control suitability:",
-  "lichess.net.resume_cadence_ligne": "{famille}: {verdict}"
+  "lichess.net.resume_cadence_ligne": "{famille}: {verdict}",
+  "retrans.clk.hint": "⏱ Click a move's icon to record the remaining time",
+  "retrans.clk.placeholder": "e.g. 12:30",
+  "retrans.clk.title_ajouter": "Record the remaining time after this move",
+  "retrans.clk.title_modifier": "Edit or clear this time",
+  "retrans.clk.err_illisible": "Unreadable time — accepted formats: 12:30, 1:12:30, 12.30",
+  "retrans.clk.err_invalide": "Invalid time — minutes/seconds must be between 0 and 59",
+  "retrans.cadence.err_illisible": "Unreadable time control — TimeControl header skipped"
 }

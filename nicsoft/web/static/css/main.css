@@ -1616,6 +1616,10 @@
 .retrans-camp-btn-white-init { background: #e8c840; border:1px solid #e8c840; color: #d8e4f0; font-weight: bold; }
 .retrans-camp-btn-black-init { background: #c2d4e8; border:1px solid #a0b8d0; color: #3a5a7a; }
 
+/* Cadence/cotes facultatives (issue #428) */
+.retrans-cotes-row { display: flex; gap: 0.5rem; }
+.retrans-cotes-col { flex: 1; min-width: 0; }
+
 /* ── Écran "Retranscription" — partie en cours (issue #231) ── */
 .retrans-game-left { width: 13.75rem; display: flex; flex-direction: column; gap: 0.625rem; }
 .retrans-game-info-card { padding: 0.875rem; }
@@ -1623,7 +1627,14 @@
 .retrans-game-turn { font-size: 0.85rem; color: #445; margin-bottom: 0.625rem; }
 .retrans-game-status { font-size: 0.82rem; color: #445; }
 .retrans-game-history-card { padding: 0.875rem; flex: 1; overflow-y: auto; }
+.retrans-game-history-hint { font-size: 0.72rem; color: #3a5a7a; margin-bottom: 0.5rem; }
 .retrans-game-history { font-size: 0.82rem; line-height: 1.8; }
+/* Temps restant par coup (issue #428, point 2) */
+.retrans-clk-btn { background: none; border: none; color: #3a5a7a; font-size: 0.72rem; cursor: pointer; padding: 0 0.1875rem; margin-left: 0.1875rem; vertical-align: middle; }
+.retrans-clk-btn:hover { color: #1a2a3a; }
+.retrans-clk-badge { color: #1a2a3a; font-size: 0.7rem; cursor: pointer; margin-left: 0.1875rem; border-bottom: 1px dotted #3a5a7a; white-space: nowrap; }
+.retrans-clk-input { width: 3.75rem; font-size: 0.7rem; padding: 0.0625rem 0.25rem; margin-left: 0.1875rem; border: 1px solid #7a9ab8; border-radius: 0.1875rem; background: #a0b8d0; color: #1a2a3a; }
+.retrans-clk-error { color: #c0392b; font-size: 0.68rem; display: block; margin-top: 0.125rem; }
 .retrans-game-center { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
 .retrans-game-player-top { font-size: 0.85rem; font-weight: 600; color: #445; padding: 0.25rem 0; text-align: center; width: 100%; }
 .retrans-game-board-wrapper { min-width: 0; display: flex; flex-direction: row; border:2px solid #a0b8d0; border-radius: 0.25rem; overflow: hidden; }
