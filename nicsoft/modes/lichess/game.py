@@ -1583,6 +1583,17 @@ class LichessGame(threading.Thread):
         self.user_rating = self_dict.get("rating")
         self.user_provisional = bool(self_dict.get("provisional"))
         self._my_username = (self_dict.get("id") or self_dict.get("name") or "").strip()
+        # Issue #431 : pseudo réel affiché/enregistré (en-têtes PGN, nom de
+        # fichier, affichage en jeu, historique, rejeu) — jamais plus un nom
+        # saisi (champ "Nom" retiré de l'écran de lancement). Précédence
+        # name puis id (comme opponent_name ci-dessus — forme affichable),
+        # contrairement à `_my_username` (id puis name, exigé par
+        # fetch_my_rating/GET /api/user/<id>, inchangé). Ne retombe jamais
+        # sur "Vous" ici si le champ manque : `self.player_name` garde alors
+        # sa valeur de construction ("Vous" par défaut, voir __init__).
+        my_display_name = (self_dict.get("name") or self_dict.get("id") or "").strip()
+        if my_display_name:
+            self.player_name = my_display_name
         # Issue #344, point 3 : `rated` vient toujours de Lichess (champ
         # requis du schéma GameFullEvent), jamais deviné localement — faux
         # pour toute partie contre l'IA (confirmé par la lecture de la doc
@@ -3305,7 +3316,6 @@ class LichessGame(threading.Thread):
                 "level": self.level,
                 "cadence": self.cadence_key,
                 "color": self.chosen_color_setting,
-                "player": self.player_name,
                 "opponent_type": "ai" if self._opponent_is_ai else "human",
                 "rated": self.rated,
             },

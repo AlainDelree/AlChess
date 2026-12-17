@@ -924,6 +924,11 @@ def on_analyser_pgn(data):
                         "refine_total":    res["refine_total"],
                         "qualite":         res["qualite"],
                         "delta_cp":        res["delta_cp"],
+                        # Issue #431 : vrai si ce coup fait perdre un mat
+                        # forcé que la position avait avant lui — le texte
+                        # de qualité écrit alors "mat perdu" plutôt qu'un
+                        # nombre (voir qualiteAnnotation(), app.js).
+                        "mate_lost":       res.get("mate_lost", False),
                         "best_move":       res["best_move"],
                         "punishment_line": res.get("punishment_line", []),
                         "fen_avant_coup":  res.get("fen_avant_coup", ""),
@@ -947,6 +952,9 @@ def on_analyser_pgn(data):
                     "total":           total,
                     "qualite":         res["qualite"],
                     "delta_cp":        res["delta_cp"],
+                    # Issue #431 : voir commentaire équivalent dans
+                    # analyse_approfondissement_coup ci-dessus.
+                    "mate_lost":       res.get("mate_lost", False),
                     "best_move":       res["best_move"],
                     "punishment_line": res.get("punishment_line", []),
                     "fen_avant_coup":  res.get("fen_avant_coup", ""),

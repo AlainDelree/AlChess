@@ -183,7 +183,6 @@ def test_config_lichess_pas_de_defilement_horizontal(at_config_lichess):
         "#cfg-lichess-white",
         "#cfg-lichess-black",
         "#cfg-lichess-random",
-        "#cfg-lichess-player",
         # Issue #325, point 2 : le formulaire de nouvelle partie (et son
         # propre bouton Retour) vit dans #lichess-new-game-form, caché tant
         # qu'une partie est en cours — #lichess-resume-banner porte

@@ -519,7 +519,11 @@ def test_menu_verrouille_pendant_la_partie(monkeypatch):
 def test_pgn_sauvegarde_avec_bons_entetes_et_pas_sur_annulation(monkeypatch, tmp_path):
     events, states, _ = _make_recorder(monkeypatch)
     saved = []
-    game, _, _ = _make_game(player_name="Alain", level=4, clock_limit_s=600, clock_increment_s=0)
+    # Issue #431 : plus de nom saisi — "Vous" est la valeur de secours tant
+    # qu'aucun gameFull n'est arrivé ; le gameFull simulé ci-dessous porte le
+    # vrai pseudo du compte ("name", forme affichable), qui doit REMPLACER
+    # ce repli dans l'en-tête White, jamais l'inverse.
+    game, _, _ = _make_game(player_name="Vous", level=4, clock_limit_s=600, clock_increment_s=0)
     monkeypatch.setattr(game_mod, "build_final_path", lambda mode, gtype, white, black: str(tmp_path / "out.pgn"))
 
     def fake_save(headers=None, moves=None, comments=None, output_path=None):
@@ -527,7 +531,7 @@ def test_pgn_sauvegarde_avec_bons_entetes_et_pas_sur_annulation(monkeypatch, tmp
     monkeypatch.setattr(game_mod, "build_and_save_pgn", fake_save)
 
     game._apply_game_full({
-        "white": {"id": "alain"}, "black": {"aiLevel": 4},
+        "white": {"id": "alain", "name": "Alain"}, "black": {"aiLevel": 4},
         "state": {"status": "started", "moves": "e2e4"},
     })
     game._status = "resign"

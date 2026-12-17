@@ -419,7 +419,6 @@ def test_html_boutons_lancement_grisables_sans_second_mecanisme():
         "cfg-lichess-opponent-human", "cfg-lichess-opponent-ai",
         "cfg-lichess-level", "cfg-lichess-cadence",
         "cfg-lichess-white", "cfg-lichess-black", "cfg-lichess-random",
-        "cfg-lichess-player",
     ]
     for ctrl_id in controles_attendus:
         m = re.search(rf'id="{ctrl_id}"[^>]*>', bloc_ecran)

@@ -97,7 +97,11 @@ def test_replay_humaine_classee_transmet_opponent_type_et_rated(capture_send_act
     assert action["rated"] is True
     assert action["cadence"] == "30+0"
     assert action["color"] == "black"
-    assert action["player"] == "Testeur e2e"
+    # Issue #431 : plus de champ "Nom" saisi — lichessAbortedReplay() ne
+    # transmet plus "player" dans l'action de rejeu (le vrai pseudo sera
+    # résolu depuis le gameFull de la nouvelle partie), jamais une valeur
+    # porteuse d'un ancien replay_settings.
+    assert "player" not in action
     assert not capture_send_action.locator("#lichess-aborted-overlay").is_visible()
 
 

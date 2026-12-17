@@ -126,14 +126,14 @@ class EngineAnalysisMixin:
                          ce nombre)
           - best_move  : meilleur coup UCI si différent du coup joué, sinon None
         """
-        qualite, delta_cp, best, _played_cp, _played_mate, _lines = self._evaluate_move_full(
+        qualite, delta_cp, best, _played_cp, _played_mate, _lines, _mate_lost = self._evaluate_move_full(
             board, move, depth=depth, n_lines=n_lines,
         )
         return qualite, delta_cp, best
 
     def _evaluate_move_full(self, board: chess.Board, move: chess.Move,
                              depth: int = 8, n_lines: int = REVIEW_N_LINES,
-                             ) -> tuple[str, int, str | None, int | None, int | None, list[dict]]:
+                             ) -> tuple[str, int, str | None, int | None, int | None, list[dict], bool]:
         """Même calcul qu'`evaluate_move` (voir sa docstring — jamais une
         profondeur ni une méthode différente), mais expose en plus
         `played_cp`/`played_mate` (point de vue du joueur qui vient de
@@ -149,15 +149,28 @@ class EngineAnalysisMixin:
         #423) pour alimenter `ReviewMultiPVService.seed()` sans second
         appel moteur, afin que les flèches affichées plus tard pour un coup
         approfondi viennent de la MÊME recherche que sa marque (règle
-        #352) plutôt que d'un recalcul à une profondeur différente."""
+        #352) plutôt que d'un recalcul à une profondeur différente.
+
+        Issue #431 : expose enfin `mate_lost` — vrai quand la position
+        avant le coup avait un mat forcé (`best_mate > 0`) et que le coup
+        joué ne le garde pas (perte totale en chances de gain, voir
+        `classifier_coup_winrate`/`perd_mat_force`), que ce mat ait été
+        manqué (un autre coup existait) ou laissé s'échapper. Dans ce cas,
+        `delta_cp` est fixé à `_MATE_CP_AFFICHAGE` (valeur conventionnelle
+        bornée, jamais calculée par soustraction de deux équivalents de
+        mat) — le calcul générique pouvait sinon rendre un delta proche de
+        0 (l'évaluation du coup joué, à profondeur limitée, restant parfois
+        aussi favorable en apparence que l'équivalent du mat perdu), ce qui
+        affichait « ?? 0cp » : un symbole de gaffe à côté d'un nombre disant
+        « aucune perte », les deux se contredisant."""
         if not self._analyse_active:
-            return "bon", 0, None, None, None, []
+            return "bon", 0, None, None, None, [], False
 
         try:
             joueur = board.turn
             lines = self.get_multipv(board, n=n_lines, depth=depth)
             if not lines:
-                return "bon", 0, None, None, None, []
+                return "bon", 0, None, None, None, [], False
 
             best_cp, best_mate = lines[0]["cp"], lines[0]["mate"]
             best_move_uci = lines[0]["move"]
@@ -174,7 +187,7 @@ class EngineAnalysisMixin:
                 # coup), pas un calcul séparé plus rapide/moins profond.
                 with self._lock_eval:
                     if not self._engine_eval:
-                        return "bon", 0, None, None, None, lines
+                        return "bon", 0, None, None, None, lines, False
                     try:
                         info = self._engine_eval.analyse(
                             board, chess.engine.Limit(depth=depth),
@@ -193,13 +206,24 @@ class EngineAnalysisMixin:
 
             qualite, _perte = classifier_coup_winrate(best_cp, best_mate, played_cp, played_mate)
             best = best_move_uci if best_move_uci != move.uci() else None
-            delta_cp = _delta_cp_affichage(best_cp, best_mate, played_cp, played_mate)
+            # Reproduit exactement la condition `perd_mat_force` interne à
+            # classifier_coup_winrate (jamais exposée telle quelle, pour ne
+            # pas changer sa signature déjà couverte par ses propres tests)
+            # — seule la combinaison qui y mène à "blunder" peut la vérifier.
+            mate_lost = (
+                qualite == "blunder" and best_mate is not None and best_mate > 0
+                and not (played_mate is not None and played_mate > 0)
+            )
+            if mate_lost:
+                delta_cp = _MATE_CP_AFFICHAGE
+            else:
+                delta_cp = _delta_cp_affichage(best_cp, best_mate, played_cp, played_mate)
 
-            return qualite, delta_cp, best, played_cp, played_mate, lines
+            return qualite, delta_cp, best, played_cp, played_mate, lines, mate_lost
 
         except Exception as e:
             logger.error(f"Erreur evaluate_move : {e}")
-            return "bon", 0, None, None, None, []
+            return "bon", 0, None, None, None, [], False
 
     def get_punishment_line(self, board: chess.Board, move: chess.Move,
                              depth: int = 12, max_moves: int = 3) -> list[str]:
@@ -302,10 +326,10 @@ class EngineAnalysisMixin:
                             sans erreur.
 
         Retourne une liste de dict :
-          [{"qualite": str, "delta_cp": int, "best_move": str | None,
-            "punishment_line": list[str], "fen_avant_coup": str,
-            "eval_cp": int | None, "eval_mate": int | None,
-            "lines": list[dict]}, ...]
+          [{"qualite": str, "delta_cp": int, "mate_lost": bool,
+            "best_move": str | None, "punishment_line": list[str],
+            "fen_avant_coup": str, "eval_cp": int | None,
+            "eval_mate": int | None, "lines": list[dict]}, ...]
           `eval_cp`/`eval_mate` (issue #421, point 3) : évaluation APRÈS ce
           coup, point de vue des BLANCS (convention Lichess "[%eval ...]")
           — dérivée de `played_cp`/`played_mate` d'`_evaluate_move_full`
@@ -318,6 +342,13 @@ class EngineAnalysisMixin:
           puisse écrire les variantes d'un coup fautif dont la passe 2 n'a
           pas (encore) tourné, sans jamais recalculer à une profondeur
           différente (règle #352).
+          `mate_lost` (issue #431) : vrai quand ce coup fait perdre un mat
+          forcé que la position avait avant lui (voir
+          `_evaluate_move_full`) — `delta_cp` vaut alors la valeur
+          conventionnelle `_MATE_CP_AFFICHAGE`, jamais un nombre proche de 0
+          qui contredirait la marque "??" ; consommé par
+          `qualiteAnnotation()` (app.js) pour écrire "mat perdu" au lieu
+          d'un nombre dans le texte de qualité du PGN d'analyse.
         """
         board     = chess.Board()
         resultats = []
@@ -336,7 +367,7 @@ class EngineAnalysisMixin:
                 # — c'est cette analyse qui alimente les marques ?!/?/?? de
                 # l'écran d'analyse après partie, affichées en même temps
                 # que les flèches/la barre d'évaluation (review_multipv.py).
-                qualite, delta, best, played_cp, played_mate, lines = self._evaluate_move_full(
+                qualite, delta, best, played_cp, played_mate, lines, mate_lost = self._evaluate_move_full(
                     board, move, depth=REVIEW_DEPTH,
                 )
                 eval_cp = played_cp if (played_cp is None or mover_is_white) else -played_cp
@@ -350,6 +381,7 @@ class EngineAnalysisMixin:
                 res = {
                     "qualite":          qualite,
                     "delta_cp":         delta,
+                    "mate_lost":        mate_lost,
                     "best_move":        best,
                     "punishment_line":  punishment_line,
                     "fen_avant_coup":   fen_avant,
@@ -365,6 +397,7 @@ class EngineAnalysisMixin:
                 res = {
                     "qualite":         "bon",
                     "delta_cp":        0,
+                    "mate_lost":       False,
                     "best_move":       None,
                     "punishment_line": [],
                     "fen_avant_coup":  board.fen(),
@@ -396,7 +429,7 @@ class EngineAnalysisMixin:
                     board_avant = chess.Board(fen_avant)
                     move = moves[idx]
                     mover_is_white = board_avant.turn == chess.WHITE
-                    qualite, delta, best, played_cp, played_mate, lines = self._evaluate_move_full(
+                    qualite, delta, best, played_cp, played_mate, lines, mate_lost = self._evaluate_move_full(
                         board_avant, move, depth=REVIEW_DEPTH_PASS2, n_lines=REVIEW_N_LINES,
                     )
                     eval_cp = played_cp if (played_cp is None or mover_is_white) else -played_cp
@@ -409,6 +442,7 @@ class EngineAnalysisMixin:
                     res2 = {
                         "qualite":          qualite,
                         "delta_cp":         delta,
+                        "mate_lost":        mate_lost,
                         "best_move":        best,
                         "punishment_line":  punishment_line,
                         "fen_avant_coup":   fen_avant,

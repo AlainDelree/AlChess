@@ -1079,10 +1079,14 @@ def launch_lichess(config: dict) -> None:
     cadence_key = config.get("cadence", DEFAULT_CLOCK_PRESET)
     clock_limit_s, clock_increment_s = CLOCK_PRESETS.get(cadence_key, CLOCK_PRESETS[DEFAULT_CLOCK_PRESET])
     chosen_color = config.get("color", "random")
-    player_name = (config.get("player") or "Vous").strip() or "Vous"
+    # Issue #431 : plus de champ "Nom" saisi — le pseudo réel du compte sera
+    # connu dès le premier gameFull (LichessGame._apply_game_full), jamais
+    # deviné localement ici ; repli "Vous" tant qu'il n'est pas encore
+    # connu (voir LichessGame.__init__).
+    player_name = ""
     logger_lichess.info(
         f"Lichess : lancement demandé — niveau={level} cadence={cadence_key} "
-        f"couleur={chosen_color} joueur={player_name}"
+        f"couleur={chosen_color}"
     )
 
     web_server._app_state = "connecting"
@@ -1717,7 +1721,9 @@ def _launch_lichess_human(config: dict, token: str) -> None:
         return
 
     chosen_color = config.get("color", "random")
-    player_name = (config.get("player") or "Vous").strip() or "Vous"
+    # Issue #431 : plus de champ "Nom" saisi — voir commentaire équivalent
+    # dans launch_lichess() ci-dessus.
+    player_name = ""
     # Issue #344, point 2 : défaut prudent à False (jamais une partie
     # classée involontaire) si le champ venait à manquer — l'écran envoie
     # toujours ce champ explicitement (case cochée par défaut côté
@@ -1725,7 +1731,7 @@ def _launch_lichess_human(config: dict, token: str) -> None:
     rated = bool(config.get("rated", False))
     logger_lichess.info(
         f"Lichess : recherche d'adversaire humain demandée — cadence={cadence_key} "
-        f"couleur={chosen_color} joueur={player_name} classée={rated}"
+        f"couleur={chosen_color} classée={rated}"
     )
 
     # Issue #410, point 2 : vérification rapide de la connexion JUSTE avant
@@ -2177,7 +2183,10 @@ def launch_lichess_resume(action: dict) -> None:
         set_app_state("menu", _menu_toast_data("toast.lichess_no_token"))
         return
 
-    player_name = (action.get("player") or "Vous").strip() or "Vous"
+    # Issue #431 : plus de champ "Nom" saisi — le pseudo réel du compte sera
+    # connu dès le premier gameFull (LichessGame._apply_game_full), comme
+    # pour un nouveau lancement.
+    player_name = ""
     # Couleur connue depuis la liste des parties en cours (issue #333,
     # point 2) — champ `color` de chaque entrée de get_ongoing_games(),
     # déjà en possession du navigateur (reçu via l'évènement
@@ -2226,7 +2235,7 @@ def _run_lichess_resume(token, game_id, player_name, known_color="", _error=None
     # une fois LichessGame construite. Jamais de jeton ni de tchat dedans
     # (GameLog, inchangé).
     game_log = GameLog(game_id)
-    game_log.state_change(f"reprise demandée depuis la liste des parties en cours (joueur={player_name}).")
+    game_log.state_change("reprise demandée depuis la liste des parties en cours.")
     try:
         client = GameClient(token)
         client.attach_game_log(game_log)
@@ -2934,13 +2943,15 @@ def launch_lichess_puzzle(config: dict) -> None:
         ))
         return
 
-    player_name = (config.get("player") or "Vous").strip() or "Vous"
     puzzle_mode = "virtual" if config.get("puzzle_mode") == "virtual" else "board"
     # Issue #390, point 1 : identifiant du compte déjà connu de test_token()
     # ci-dessus (champ "account", lecture déjà faite — aucun appel
-    # supplémentaire) — seule source d'identifiant transmise aux lanceurs
-    # pour la lecture en arrière-plan de la cote de problèmes du compte.
+    # supplémentaire) — utilisé pour la lecture en arrière-plan de la cote
+    # de problèmes du compte ET (issue #431) comme pseudo réel du joueur,
+    # aucun problème n'ayant de "partie" (white/black) pour en fournir un
+    # autre ; repli "Vous" seulement si ce champ est réellement absent.
     account = (check.get("account") or "").strip()
+    player_name = account or "Vous"
     logger_lichess.info(
         f"Lichess : lancement session de problèmes demandé — joueur={player_name} mode={puzzle_mode}."
     )

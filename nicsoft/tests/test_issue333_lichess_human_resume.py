@@ -158,7 +158,13 @@ def test_run_lichess_resume_journal_dedie_couvre_la_demande_et_la_position_cible
 def test_launch_lichess_resume_transmet_la_couleur_de_la_liste(monkeypatch):
     """Issue #333, point 2 : la couleur reçue du navigateur (déjà connue
     depuis l'évènement "lichess_resumable", voir app.js::lichessResumeGame)
-    doit atteindre _run_lichess_resume."""
+    doit atteindre _run_lichess_resume.
+
+    Issue #431 : il n'y a plus de champ "Nom" saisi — même si l'action
+    porte encore une clé "player" (ancien navigateur, ou tout autre
+    appelant), elle n'est plus lue ; `_run_lichess_resume` reçoit toujours
+    une chaîne vide, le vrai pseudo étant résolu depuis le gameFull de la
+    partie reprise (LichessGame._apply_game_full), jamais depuis l'action."""
     monkeypatch.setattr(lichess_launcher.web_server, "_app_state", "menu", raising=False)
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": "lip_x"})
     calls = []
@@ -168,7 +174,7 @@ def test_launch_lichess_resume_transmet_la_couleur_de_la_liste(monkeypatch):
 
     monkeypatch.setattr(lichess_launcher, "_run_lichess_resume", fake_run)
     lichess_launcher.launch_lichess_resume({"game_id": "gid1", "player": "Alain", "color": "black"})
-    assert calls == [("lip_x", "gid1", "Alain", "black")]
+    assert calls == [("lip_x", "gid1", "", "black")]
 
 
 # ═══════════════════════════════════════════════════════════════════════

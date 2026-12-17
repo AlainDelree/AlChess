@@ -4123,7 +4123,6 @@ function lichessAbortedReplay() {
     level: rs.level || 1,
     cadence: rs.cadence || "15+10",
     color: rs.color || "random",
-    player: rs.player || "Vous",
     opponent_type: rs.opponent_type || "ai",
     rated: !!rs.rated,
   });
@@ -4699,10 +4698,39 @@ function qualiteSymbole(qualite) {
     default:            return "";
   }
 }
-function qualiteAnnotation(qualite, delta_cp) {
+// Miroir de nicsoft/engine/move_quality.py::REVIEW_PASS2_SEUIL_CP (issue
+// #431, garde anti-dérive : test_issue431_annotations_coherentes.py) —
+// seuil déjà utilisé partout dans l'app pour qualifier une perte de
+// "notable" (~1 pion). Sert uniquement ici à détecter la "position déjà
+// décidée" ci-dessous, jamais à reclasser un coup.
+const _REVIEW_PASS2_SEUIL_CP = 100;
+
+// Issue #431 : le symbole (✓/?!/?/??) et le nombre "Ncp" ne doivent jamais
+// se contredire dans le texte de qualité du PGN d'analyse.
+//   - mate_lost (le coup fait perdre un mat forcé que la position avait
+//     avant lui, ou ne trouve pas un mat qui existait) : jamais de "0cp"
+//     trompeur — texte explicite "mat perdu", avec le nombre conventionnel
+//     borné déjà choisi côté serveur (_MATE_CP_AFFICHAGE, voir
+//     engine_analysis.py) plutôt qu'un calcul par soustraction de deux
+//     équivalents de mat (jamais démesuré même pour un mat très lointain).
+//   - "bon" avec un delta_cp déjà notable (>= _REVIEW_PASS2_SEUIL_CP) : ne
+//     peut arriver que lorsque les deux évaluations comparées sont déjà
+//     dans la zone plate de la courbe de chances de gain (position déjà
+//     décidée, voir move_quality.classifier_coup_winrate) — rendu explicite
+//     plutôt que de laisser un "✓ 2700cp" se contredire silencieusement.
+function qualiteAnnotation(qualite, delta_cp, mate_lost) {
   const sym = { "bon": "✓", "imprecision": "?!", "erreur": "?", "blunder": "??" };
   const s = sym[qualite] || "✓";
   const cp = delta_cp !== undefined ? ` ${delta_cp}cp` : "";
+  // Jamais de parenthèses ici : _stripPgnRavVariations() (issue #430) retire
+  // tout texte entre parenthèses de la partie PRINCIPALE du PGN rechargé
+  // (elle ne distingue pas un "(" de variante RAV d'un "(" à l'intérieur
+  // d'un commentaire) — des parenthèses dans ce texte disparaîtraient
+  // silencieusement au rechargement.
+  if (mate_lost) return `${s}${cp}, mat perdu`;
+  if (qualite === "bon" && delta_cp !== undefined && delta_cp >= _REVIEW_PASS2_SEUIL_CP) {
+    return `${s}${cp}, position déjà décidée`;
+  }
   return `${s}${cp}`;
 }
 
@@ -4789,7 +4817,7 @@ function _buildMoveComment(m) {
   const evalText = _formatEvalTag(m.eval_cp, m.eval_mate);
   if (evalText !== null) parts.push(`[%eval ${evalText}]`);
   if (m.clk) parts.push(`[%clk ${m.clk}]`);
-  if (m.qualite) parts.push(qualiteAnnotation(m.qualite, m.delta_cp));
+  if (m.qualite) parts.push(qualiteAnnotation(m.qualite, m.delta_cp, m.mate_lost));
   if (parts.length === 0) return "";
   return `{ ${parts.join(" ")} }`;
 }
@@ -4822,7 +4850,7 @@ function telechargerPgn() {
       eval_cp:       m.eval_cp   ?? null,
       eval_mate:     m.eval_mate ?? null,
       clk:           m.clk || null,
-      quality_text:  m.qualite ? qualiteAnnotation(m.qualite, m.delta_cp) : null,
+      quality_text:  m.qualite ? qualiteAnnotation(m.qualite, m.delta_cp, m.mate_lost) : null,
       delta_cp:      m.delta_cp ?? null,
       fen_avant_coup: m.fen_avant_coup || null,
       lines:         m.lines || null,
@@ -5519,11 +5547,10 @@ function lichessAdjustLevel(delta) {
 function startGameLichess() {
   const level   = parseInt(document.getElementById("cfg-lichess-level")?.value, 10) || 1;
   const cadence = document.getElementById("cfg-lichess-cadence")?.value || "15+10";
-  const player  = document.getElementById("cfg-lichess-player")?.value.trim() || "Vous";
   _basketSource = "Lichess";
   _gameMode = "lichess";
   sendAction({
-    type: "start_lichess", level, cadence, color: _lichessColor, player,
+    type: "start_lichess", level, cadence, color: _lichessColor,
     opponent_type: _lichessOpponentType,
     // Issue #344, point 1 : sans objet contre l'IA — toujours amicale,
     // quel que soit l'état mémorisé de la case (masquée dans ce cas).
@@ -5851,8 +5878,7 @@ function startLichessPuzzle() {
   if (_lichessPuzzleSeriesMode === "phase") lichessSavePuzzlePhase();
   _basketSource = "Lichess";
   _gameMode = "lichess_puzzle";
-  const player = document.getElementById("cfg-lichess-player")?.value.trim() || "Vous";
-  sendAction({ type: "start_lichess_puzzle", player, puzzle_mode: _lichessPuzzleMode });
+  sendAction({ type: "start_lichess_puzzle", puzzle_mode: _lichessPuzzleMode });
 }
 
 // Peint les pièces d'un FEN sur la grille construite par _buildBoardPosInit
@@ -6449,7 +6475,6 @@ socket.on("lichess_resumable", (data) => {
 function lichessResumeGame(gameId) {
   const id = gameId || (_lichessOngoingGames[0] && _lichessOngoingGames[0].game_id);
   if (!id) return;
-  const player = document.getElementById("cfg-lichess-player")?.value.trim() || "Vous";
   // Couleur connue (issue #333, point 2) — nécessaire pour reprendre une
   // partie contre un humain, où le serveur ne peut plus la déduire de la
   // présence d'une IA (voir _run_lichess_resume) ; déjà reçue avec la
@@ -6458,7 +6483,7 @@ function lichessResumeGame(gameId) {
   const color = (game && game.color) || "";
   _basketSource = "Lichess";
   _gameMode = "lichess";
-  sendAction({ type: "start_lichess_resume", game_id: id, player, color });
+  sendAction({ type: "start_lichess_resume", game_id: id, color });
 }
 
 // Abandon depuis la liste des parties en cours (issue #325, point 3) —
@@ -7404,6 +7429,9 @@ socket.on("analyse_coup", (data) => {
   if (reviewMoves[data.index]) {
     reviewMoves[data.index].qualite          = data.qualite;
     reviewMoves[data.index].delta_cp         = data.delta_cp;
+    // Issue #431 : vrai si ce coup fait perdre un mat forcé que la
+    // position avait avant lui — voir qualiteAnnotation() ci-dessous.
+    reviewMoves[data.index].mate_lost        = !!data.mate_lost;
     reviewMoves[data.index].best_move        = data.best_move;
     reviewMoves[data.index].punishment_line  = data.punishment_line || [];
     reviewMoves[data.index].fen_avant_coup   = data.fen_avant_coup  || null;
@@ -7440,6 +7468,8 @@ socket.on("analyse_approfondissement_coup", (data) => {
   if (reviewMoves[data.index]) {
     reviewMoves[data.index].qualite          = data.qualite;
     reviewMoves[data.index].delta_cp         = data.delta_cp;
+    // Issue #431 : voir commentaire équivalent dans "analyse_coup" ci-dessus.
+    reviewMoves[data.index].mate_lost        = !!data.mate_lost;
     reviewMoves[data.index].best_move        = data.best_move;
     reviewMoves[data.index].punishment_line  = data.punishment_line || [];
     reviewMoves[data.index].fen_avant_coup   = data.fen_avant_coup  || null;

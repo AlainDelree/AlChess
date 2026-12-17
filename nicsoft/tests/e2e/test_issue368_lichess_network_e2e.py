@@ -140,7 +140,7 @@ def test_reseau_absent_grise_les_boutons_de_lancement(at_config_lichess):
     assert page.locator("#cfg-lichess-puzzle-mode-virtual").is_disabled()
     assert page.locator("#cfg-lichess-opponent-ai").is_disabled()
     assert page.locator("#cfg-lichess-cadence").is_disabled()
-    assert page.locator("#cfg-lichess-player").is_disabled()
+    assert page.locator("#cfg-lichess-white").is_disabled()
 
 
 def test_reseau_absent_retour_reste_actif_et_menu_reste_accessible(at_config_lichess):
