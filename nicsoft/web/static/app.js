@@ -4722,6 +4722,64 @@ function _extractPgnTag(comment, tag) {
   return m ? m[1].trim() : null;
 }
 
+// Issue #430 : inverse de _formatEvalTag() — relit "[%eval x.xx]"/"[%eval #n]"
+// en {eval_cp, eval_mate}, jamais une estimation (absent du commentaire ->
+// les deux restent null).
+function _parseEvalTagValue(text) {
+  if (text === null) return { eval_cp: null, eval_mate: null };
+  if (text.startsWith("#")) {
+    const mate = parseInt(text.slice(1), 10);
+    return { eval_cp: null, eval_mate: Number.isNaN(mate) ? null : mate };
+  }
+  const pawns = parseFloat(text);
+  return { eval_cp: Number.isNaN(pawns) ? null : Math.round(pawns * 100), eval_mate: null };
+}
+
+// Issue #430 : relit qualite/delta_cp depuis le texte de qualité déjà écrit
+// par qualiteAnnotation()/_build_move_comment() ("?! 120cp", "✓ 0cp"...) —
+// seuls les symboles RÉELLEMENT utilisés par l'application ("?!"/"?"/"??"),
+// jamais "!"/"!!" (convention d'échecs classique, sans rapport avec les
+// symboles d'AlChess) ; l'ordre d'essai (plus spécifique d'abord) évite que
+// "??" ou "?!" soit pris pour un simple "?". Retourne {qualite, delta_cp}
+// (tous deux null si rien reconnu — jamais "bon" deviné par défaut, pour
+// que l'appelant puisse distinguer "coup bon confirmé" de "format non
+// reconnu", voir dejaAnalyse dans parsePgn()).
+const _QUALITE_SYMBOLES = [["??", "blunder"], ["?!", "imprecision"], ["?", "erreur"], ["✓", "bon"]];
+function _qualiteDeltaFromCommentText(comment) {
+  for (const [sym, qualite] of _QUALITE_SYMBOLES) {
+    const escaped = sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const m = comment.match(new RegExp(`${escaped}\\s*(-?\\d+)cp`));
+    if (m) return { qualite, delta_cp: parseInt(m[1], 10) };
+  }
+  // Repli : texte libre (PGN importé d'ailleurs, sans le format AlChess).
+  const low = comment.toLowerCase();
+  if (low.includes("blunder")) return { qualite: "blunder", delta_cp: null };
+  if (low.includes("erreur") || low.includes("mistake")) return { qualite: "erreur", delta_cp: null };
+  if (low.includes("imprecision") || low.includes("inaccuracy")) return { qualite: "imprecision", delta_cp: null };
+  return { qualite: null, delta_cp: null };
+}
+
+// Issue #430 : retire tout texte entre parenthèses (variantes PGN/RAV —
+// jusqu'à 3 par coup fautif, chacune avec son propre commentaire "[%eval]",
+// voir nicsoft/engine/pgn_manager.py::_add_fautif_variations) avant
+// d'extraire les commentaires de la ligne principale. Sans ce nettoyage,
+// les commentaires des variantes s'intercalaient dans allComments et
+// décalaient tous les commentaires suivants par rapport à history() dès le
+// premier coup fautif de la partie — cause du désaccord entre les marques
+// affichées et le PGN d'analyse téléchargé (issue #430). Gère les
+// parenthèses imbriquées (compteur de profondeur), jamais une regex non
+// gloutonne qui échouerait sur une variante dans une variante.
+function _stripPgnRavVariations(pgn) {
+  let depth = 0;
+  let out = "";
+  for (const ch of pgn) {
+    if (ch === "(") { depth++; continue; }
+    if (ch === ")") { if (depth > 0) depth--; continue; }
+    if (depth === 0) out += ch;
+  }
+  return out;
+}
+
 // Issue #421, point 3 : un seul commentaire entre accolades par coup,
 // dans l'ordre [%eval ...] puis [%clk ...] puis le texte de qualité
 // existant ("?! 120cp") — chaque étiquette absente est omise, jamais
@@ -6804,27 +6862,41 @@ function parsePgn(pgn) {
     // issue #338.
     const fens    = [chess2.fen()];
     const moves   = [];
-   // Extraire les commentaires depuis le PGN brut
+    // Extraire les commentaires de la ligne principale depuis le PGN brut —
+    // jamais ceux des variantes RAV (issue #430 : _stripPgnRavVariations
+    // retire ces dernières au préalable, sans quoi allComments se décale
+    // par rapport à history() dès le premier coup fautif commenté).
     const commentRegex = /\{([^}]*)\}/g;
     const allComments = [];
     let cm;
-    while ((cm = commentRegex.exec(pgn)) !== null) {
+    const mainlinePgn = _stripPgnRavVariations(pgn);
+    while ((cm = commentRegex.exec(mainlinePgn)) !== null) {
       allComments.push(cm[1].trim());
     }
 
     for (let i = 0; i < history.length; i++) {
       const m = history[i];
       const comment = allComments[i] || "";
-      // Lire la qualité depuis le commentaire NicLink
-      let qualite = "bon";
-      if (comment.includes("!!") || comment.toLowerCase().includes("blunder")) qualite = "blunder";
-      else if (comment.includes("!") || comment.toLowerCase().includes("erreur")) qualite = "erreur";
-      else if (comment.includes("?") || comment.toLowerCase().includes("imprecision")) qualite = "imprecision";
+      // Issue #430 : lue depuis le texte de qualité réellement écrit par
+      // AlChess ("?!"/"?"/"??"/"✓" + "Ncp"), jamais une estimation basée
+      // sur "!"/"!!" (symboles jamais utilisés ici) — voir
+      // _qualiteDeltaFromCommentText.
+      const { qualite: qualiteLue, delta_cp } = _qualiteDeltaFromCommentText(comment);
+      const qualite = qualiteLue || "bon";
       // Issue #421, point 2 : horloge déjà présente dans le PGN chargé
       // (ex. export Lichess) — conservée telle quelle, jamais recalculée
       // ni perdue à l'analyse/l'export suivants (clk=null si absente).
       const clk = _extractPgnTag(comment, "clk");
-      moves.push({ san: m.san, uci: m.from + m.to + (m.promotion || ""), color: m.color === "w" ? "white" : "black", qualite, clk });
+      // Issue #430 : évaluation déjà présente (si le PGN provient d'un
+      // export AlChess) — conservée elle aussi, pour qu'un réexport sans
+      // relance d'analyse (dejaAnalyse=true ci-dessous) n'écrive pas un
+      // PGN amputé de ses "[%eval]".
+      const { eval_cp, eval_mate } = _parseEvalTagValue(_extractPgnTag(comment, "eval"));
+      moves.push({
+        san: m.san, uci: m.from + m.to + (m.promotion || ""),
+        color: m.color === "w" ? "white" : "black",
+        qualite, delta_cp, clk, eval_cp, eval_mate,
+      });
       chess2.move(m);
       fens.push(chess2.fen());
     }
@@ -6834,11 +6906,14 @@ function parsePgn(pgn) {
     reviewIdx   = fens.length - 1;
     _basketSource = "Analyse";
     _analyseEmpty = false;
-    // Détecter si la partie est déjà analysée : au moins un coup non-"bon",
-    // OU un commentaire NicLink complet avec évaluation chiffrée sur
-    // chaque coup (cas d'une partie parfaite déjà analysée, où aucun coup
-    // n'est non-"bon" mais où relancer l'analyse serait quand même inutile).
-    const dejaAnalyse = allComments.length === history.length && allComments.some(c => c.includes("cp"));
+    // Détecter si la partie est déjà analysée, pour ne jamais relancer
+    // inutilement un calcul déjà fait (issue #342) : TOUS les coups doivent
+    // porter un texte de qualité reconnu avec sa perte chiffrée (issue
+    // #430 — un seul coup au format non reconnu, ou un comptage de
+    // commentaires qui ne correspond pas au nombre de coups, invalide toute
+    // la partie plutôt que d'afficher un mélange marques fraîches/anciennes
+    // ou mal alignées).
+    const dejaAnalyse = allComments.length === history.length && moves.every(m => m.delta_cp !== null);
     _isAnalysed = dejaAnalyse || moves.some(m => m.qualite && m.qualite !== "bon");
     // Afficher les noms (issue #345 : selon l'orientation réelle de
     // l'échiquier, pas toujours "Noir en haut" — l'orientation peut être
