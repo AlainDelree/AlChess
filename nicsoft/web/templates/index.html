@@ -1055,6 +1055,13 @@
           <button class="btn" data-action="lichess_promotion" data-piece="b" data-i18n="lichess.promotion.fou">Fou</button>
           <button class="btn" data-action="lichess_promotion" data-piece="n" data-i18n="lichess.promotion.cavalier">Cavalier</button>
         </div>
+        <!-- Issue #432 : bandeau discret et persistant tant qu'au moins une
+             pièce de remplacement est suivie (ex. une tour représentant une
+             3e dame faute de réserve) — reconstruit par app.js (socket
+             lichess_substitutes), jamais statique. -->
+        <div id="lichess-substitutes-banner" class="lichess-info-banner" style="display:none;">
+          <ul id="lichess-substitutes-list" style="margin:0; padding-left:1.2em;"></ul>
+        </div>
       </div>
       <div class="card" id="feedback-card" style="display:none">
         <h2 data-i18n="game.h2.analyse">Analyse</h2>

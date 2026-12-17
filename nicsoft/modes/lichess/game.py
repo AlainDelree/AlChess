@@ -220,18 +220,78 @@ def opponent_gone_departure_led_pattern(user_color: str) -> list:
 
 # ── Fonctions pures ──────────────────────────────────────────────────────────
 
-def legal_move_for_hardware(board: chess.Board, hardware_board_fen: str):
+def legal_move_for_hardware(board: chess.Board, hardware_board_fen: str, substitutes: dict = None):
     """Coup légal (hors promotion) dont la position d'arrivée correspond à
     `hardware_board_fen`, ou None. Les promotions sont gérées séparément
-    (choix explicite de la pièce côté navigateur — voir pending_promotion_move)."""
+    (choix explicite de la pièce côté navigateur — voir pending_promotion_move).
+
+    Issue #432, point 2 : `substitutes` (optionnel, voir
+    LichessGame._substitutes) permet de reconnaître le déplacement d'une
+    pièce de remplacement ELLE-MÊME — contrairement aux autres comparaisons
+    de ce module (qui normalisent `hardware_board_fen` à l'avance, la case
+    suivie étant alors FIXE), ici la case d'arrivée n'est pas encore connue
+    tant que le coup n'est pas identifié : chaque candidat est donc comparé
+    à `hardware_board_fen` BRUT après avoir "dénormalisé" sa position
+    virtuelle résultante (_project_substitutes_after_move +
+    denormalize_virtual_board_fen), c'est-à-dire reconverti la pièce de
+    remplacement vers son type PHYSIQUE à la case où ELLE se trouverait une
+    fois ce coup joué. Sans pièce de remplacement en cours de déplacement
+    dans ce coup, le résultat est identique à une comparaison directe."""
     for move in board.legal_moves:
         if move.promotion is not None:
             continue
         test = board.copy(stack=False)
         test.push(move)
-        if test.board_fen() == hardware_board_fen:
+        projected = _project_substitutes_after_move(substitutes, move) if substitutes else None
+        expected_fen = (
+            denormalize_virtual_board_fen(test.board_fen(), projected) if projected else test.board_fen()
+        )
+        if expected_fen == hardware_board_fen:
             return move
     return None
+
+
+def _project_substitutes_after_move(substitutes: dict, move: chess.Move) -> dict:
+    """Issue #432 : projette `substitutes` tel qu'il serait après avoir
+    RÉELLEMENT appliqué `move` — même règle que
+    LichessGame._update_substitutes_for_move (capture oubliée AVANT
+    transfert de départ) —, SANS jamais muter `substitutes` ni l'appliquer
+    réellement (le remplaçant n'est réellement déplacé qu'une fois le coup
+    confirmé par Lichess, voir _apply_new_moves). Utilisée par
+    legal_move_for_hardware() pour anticiper, candidat par candidat, la
+    lecture physique attendue si une pièce de remplacement EST la pièce qui
+    vient de bouger."""
+    if not substitutes:
+        return substitutes
+    projected = dict(substitutes)
+    projected.pop(move.to_square, None)
+    moved = projected.pop(move.from_square, None)
+    if moved is not None:
+        projected[move.to_square] = moved
+    return projected
+
+
+def denormalize_virtual_board_fen(virtual_board_fen: str, substitutes: dict) -> str:
+    """Inverse de normalize_hardware_board_fen() ci-dessous : remplace,
+    dans une position VIRTUELLE (FEN board-only, ex. self.board.board_fen()),
+    le type VIRTUEL de chaque case suivie par le type PHYSIQUE attendu.
+    Utilisée par legal_move_for_hardware() pour comparer un candidat de
+    coup à une lecture physique BRUTE sans devoir normaliser cette lecture
+    à l'avance (la case d'arrivée d'une pièce de remplacement en transit
+    n'étant pas encore connue — voir cette fonction)."""
+    if not substitutes:
+        return virtual_board_fen
+    try:
+        board = chess.Board(virtual_board_fen + " w - - 0 1")
+    except ValueError:
+        return virtual_board_fen
+    changed = False
+    for square, (color, virtual_type, physical_type) in substitutes.items():
+        piece = board.piece_at(square)
+        if piece is not None and piece.color == color and piece.piece_type == virtual_type:
+            board.set_piece_at(square, chess.Piece(physical_type, color))
+            changed = True
+    return board.board_fen() if changed else virtual_board_fen
 
 
 def pending_promotion_move(board: chess.Board, hardware_board_fen: str):
@@ -396,6 +456,37 @@ def _differing_squares(fen_a: str, fen_b: str) -> list:
     except ValueError:
         return []
     return [chess.square_name(sq) for sq in chess.SQUARES if a.piece_at(sq) != b.piece_at(sq)]
+
+
+def normalize_hardware_board_fen(hardware_board_fen: str, substitutes: dict) -> str:
+    """Issue #432 : remplace, dans une lecture physique (FEN board-only),
+    la pièce de chaque "pièce de remplacement" suivie (`substitutes` :
+    square python-chess -> (couleur, type_virtuel, type_physique), voir
+    LichessGame._substitutes) par le type VIRTUEL qu'elle représente —
+    seule la case suivie compte, jamais une recherche du type physique
+    n'importe où sur l'échiquier (qui confondrait à tort un remplaçant
+    avec une autre pièce du même type physique, ex. un vrai pion). Une
+    case suivie dont la pièce physique ne correspond plus EXACTEMENT
+    (camp + type physique attendu) est laissée TELLE QUELLE : la
+    comparaison faite par l'appelant révèle alors l'incohérence au lieu
+    d'en deviner une — voir issue, point 3 ("afficher la correction
+    habituelle plutôt que de deviner"). `hardware_board_fen` est renvoyé
+    INCHANGÉ (jamais reformaté par python-chess) si aucun remplacement ne
+    s'applique, pour ne jamais introduire de différence textuelle sans
+    rapport avec cette issue dans les comparaisons existantes."""
+    if not substitutes:
+        return hardware_board_fen
+    try:
+        board = chess.Board(hardware_board_fen + " w - - 0 1")
+    except ValueError:
+        return hardware_board_fen
+    changed = False
+    for square, (color, virtual_type, physical_type) in substitutes.items():
+        piece = board.piece_at(square)
+        if piece is not None and piece.color == color and piece.piece_type == physical_type:
+            board.set_piece_at(square, chess.Piece(virtual_type, color))
+            changed = True
+    return board.board_fen() if changed else hardware_board_fen
 
 
 def opponent_pgn_name(level: int) -> str:
@@ -570,6 +661,36 @@ class LichessGame(threading.Thread):
         # après une fermeture COMPLÈTE du flux (_resolve_unclear_stream_closure),
         # et doit en plus le rouvrir en cas de succès (voir _start_unclear_end_retry_loop).
         self._unclear_end_retry_active = False
+        # Issue #432 : "pièces de remplacement" suivies pendant la partie —
+        # square (int python-chess) -> (couleur, type_virtuel, type_physique).
+        # Une pièce de remplacement apparaît quand la promotion choisie (clic
+        # ou pièce reconnue sur l'échiquier, propre partie) ou la promotion
+        # ADVERSE répliquée physiquement ne correspond pas, sur l'échiquier
+        # physique, au type attendu (ex. une tour retournée représentant une
+        # 3e dame faute de réserve). Toute comparaison entre lecture physique
+        # et position attendue doit passer par _normalize_hardware_fen()
+        # (jamais une comparaison directe de fen bruts) — seule la CASE
+        # suivie compte, jamais le seul type physique (qui pourrait coïncider
+        # ailleurs avec une pièce normale, ex. un vrai pion). Mis à jour par
+        # _update_substitutes_for_move() à chaque coup appliqué à self.board
+        # (déplacement : la case suit la pièce ; capture : le remplaçant
+        # capturé est oublié) — jamais déduit d'une lecture physique. Perdu
+        # si AlChess redémarre ou si la partie est reprise (nouvelle instance
+        # de LichessGame) : voir docs/contexte/lichess.md.
+        self._substitutes = {}
+        # Issue #432 : promotion ADVERSE en attente de réplication physique
+        # dont le type virtuel (déjà fixé par le coup reçu de Lichess, voir
+        # _start_opponent_replication_wait) pourrait être représenté par une
+        # pièce de remplacement — (case, couleur, type_virtuel) ou None.
+        # _replication_substitute_candidate/_since suivent la stabilité
+        # (MOVE_STABLE_DELAY_S, comme un coup physique normal, #386) de la
+        # pièce physique posée avant de l'accepter : aucune confirmation
+        # visible supplémentaire n'est nécessaire ici (contrairement à la
+        # promotion de l'utilisateur, #429) puisqu'aucun choix n'est fait —
+        # le type virtuel est déjà décidé par Lichess.
+        self._replication_promotion = None
+        self._replication_substitute_candidate = None
+        self._replication_substitute_candidate_since = 0.0
         self._pending_promotion = None
         # Issue #429 : pièce actuellement reconnue sur la case d'arrivée
         # pendant une promotion en attente (lettre uci "q"/"r"/"b"/"n", ou
@@ -1786,6 +1907,12 @@ class LichessGame(threading.Thread):
                 move = chess.Move.from_uci(uci)
                 san = san_ep(self.board, move) if move in self.board.legal_moves else uci
                 self.board.push(move)
+                # Issue #432 : seul point d'application d'un coup à
+                # self.board (propre ou adverse) — tient donc aussi
+                # self._substitutes à jour ici, jamais à partir d'une
+                # lecture physique (qui pourrait confondre un remplaçant
+                # avec une autre pièce du même type physique).
+                self._update_substitutes_for_move(move)
                 # Issue #421, point 1 : horloge inconnue par défaut pour CE
                 # coup — complétée plus bas, seulement pour le DERNIER coup
                 # du lot, à partir de wtime/btime de ce même évènement (le
@@ -1992,6 +2119,143 @@ class LichessGame(threading.Thread):
         self._last_clock_log_ts = now
         self._game_log.clock(round(white_ms), round(black_ms), turn, source)
 
+    # ── Pièces de remplacement (issue #432) ──────────────────────────────
+
+    # Lettres uci (python-chess) de toute pièce susceptible d'être lue
+    # physiquement comme type d'une pièce de remplacement — superset de
+    # _PROMOTION_PIECE_TYPES ci-dessous (qui ne couvre que les 4 types
+    # virtuels valides) : une pièce de remplacement physique peut être un
+    # pion (exemple donné par l'issue).
+    _PIECE_TYPE_LETTERS = {
+        chess.PAWN: "p", chess.KNIGHT: "n", chess.BISHOP: "b",
+        chess.ROOK: "r", chess.QUEEN: "q", chess.KING: "k",
+    }
+    _PROMOTION_LETTER_TYPES = {"q": chess.QUEEN, "r": chess.ROOK, "b": chess.BISHOP, "n": chess.KNIGHT}
+
+    def _normalize_hardware_fen(self, hardware_fen):
+        """Enveloppe d'instance de normalize_hardware_board_fen() — voir
+        cette fonction pure pour la règle exacte. Tous les points de
+        comparaison entre lecture physique et position attendue (coup du
+        joueur, réplication d'un coup adverse, recalage après coup
+        refusé/reconnexion, remise en place d'une pièce à la reprise)
+        doivent passer par cette méthode plutôt que comparer `hardware_fen`
+        brut — jamais d'exception ponctuelle."""
+        if hardware_fen is None:
+            return None
+        return normalize_hardware_board_fen(hardware_fen, self._substitutes)
+
+    def _substitutes_payload(self) -> list:
+        return [
+            {
+                "square": chess.square_name(square),
+                "color": "white" if color else "black",
+                "virtual": self._PIECE_TYPE_LETTERS.get(virtual_type, "q"),
+                "physical": self._PIECE_TYPE_LETTERS.get(physical_type, "p"),
+            }
+            for square, (color, virtual_type, physical_type) in sorted(self._substitutes.items())
+        ]
+
+    def _push_substitutes_event(self) -> None:
+        send_event("lichess_substitutes", {"substitutes": self._substitutes_payload()})
+
+    def _register_substitute(self, square: int, color: bool, virtual_type: int, physical_type: int,
+                              context: str) -> None:
+        self._substitutes[square] = (color, virtual_type, physical_type)
+        self._game_log.board_change(
+            f"pièce de remplacement enregistrée en {chess.square_name(square)} ({context}) — "
+            f"{self._PIECE_TYPE_LETTERS.get(physical_type, '?').upper()} représente "
+            f"{self._PIECE_TYPE_LETTERS.get(virtual_type, '?').upper()} "
+            f"({'blancs' if color else 'noirs'})."
+        )
+        self._push_substitutes_event()
+
+    def _forget_substitute(self, square: int, reason: str) -> None:
+        if square in self._substitutes:
+            del self._substitutes[square]
+            self._game_log.board_change(
+                f"pièce de remplacement en {chess.square_name(square)} oubliée — {reason}."
+            )
+            self._push_substitutes_event()
+
+    def _update_substitutes_for_move(self, move: chess.Move) -> None:
+        """Issue #432, point 2 : tient `self._substitutes` à jour à chaque
+        coup réellement appliqué à self.board (propre OU adverse — voir
+        l'appelant unique _apply_new_moves, APPELÉE APRÈS self.board.push(move)).
+        Une case de départ qui portait un remplaçant le transfère vers la
+        case d'arrivée. Une case d'arrivée déjà suivie POUR L'AUTRE CAMP
+        est une vraie capture, oubliée AVANT ce transfert (cas d'un
+        remplaçant qui en capture un autre) — distinguée d'une case
+        d'arrivée déjà suivie pour le MÊME camp, qui n'est jamais une
+        capture (impossible aux échecs) mais la confirmation de la
+        promotion qui vient d'enregistrer ce remplaçant juste avant l'envoi
+        du coup (_maybe_register_promotion_substitute, appelée AVANT que ce
+        coup ne soit poussé ici) : dans ce cas précis, l'entrée existante
+        est conservée telle quelle, jamais effacée à tort."""
+        arriving = self.board.piece_at(move.to_square)  # self.board déjà poussé par l'appelant
+        existing = self._substitutes.get(move.to_square)
+        if existing is not None and (arriving is None or existing[0] != arriving.color):
+            self._forget_substitute(move.to_square, "capturée")
+        sub = self._substitutes.pop(move.from_square, None)
+        if sub is not None and move.from_square != move.to_square:
+            self._substitutes[move.to_square] = sub
+            self._push_substitutes_event()
+
+    def _maybe_register_promotion_substitute(self, square: int, color: bool, piece_letter: str,
+                                               context: str) -> None:
+        """Issue #432, point 1 : appelée par _submit_promotion (choix de
+        l'utilisateur, clic ou pièce reconnue) juste AVANT l'envoi du coup —
+        si la pièce physiquement posée sur `square` ne correspond pas au
+        type choisi, elle devient une pièce de remplacement pour ce type.
+        Lecture fraîche de l'échiquier (même fil que _tick_physical, voir
+        _process_browser_actions/_main_loop — jamais un second accès USB
+        concurrent)."""
+        virtual_type = self._PROMOTION_LETTER_TYPES.get(piece_letter, chess.QUEEN)
+        hardware_fen = self._read_hardware_fen()
+        if not hardware_fen:
+            return
+        try:
+            hw = chess.Board(hardware_fen + " w - - 0 1")
+        except ValueError:
+            return
+        piece = hw.piece_at(square)
+        if piece is None or piece.color != color or piece.piece_type == virtual_type:
+            return
+        self._register_substitute(square, color, virtual_type, piece.piece_type, context)
+
+    def _maybe_register_replication_substitute(self, hardware_fen: str, normalized_fen: str) -> None:
+        """Issue #432, point 1/2 : contrepartie, côté réplication d'un coup
+        ADVERSE, de _maybe_register_promotion_substitute ci-dessus — aucun
+        choix à faire ici (le type virtuel est déjà fixé par le coup reçu
+        de Lichess, voir _start_opponent_replication_wait) : après une
+        lecture stable MOVE_STABLE_DELAY_S (comme un coup physique normal,
+        #386) d'une pièce du bon camp mais d'un autre type sur la case
+        d'arrivée — ET aucune autre case différente de la cible —, elle
+        devient la pièce de remplacement."""
+        to_sq, color, virtual_type = self._replication_promotion
+        diffs = _differing_squares(self._replication_target_fen, normalized_fen)
+        if diffs != [chess.square_name(to_sq)]:
+            self._replication_substitute_candidate = None
+            self._replication_substitute_candidate_since = 0.0
+            return
+        try:
+            hw = chess.Board(hardware_fen + " w - - 0 1")
+        except ValueError:
+            return
+        piece = hw.piece_at(to_sq)
+        if piece is None or piece.color != color or piece.piece_type == virtual_type:
+            self._replication_substitute_candidate = None
+            self._replication_substitute_candidate_since = 0.0
+            return
+        now = time.monotonic()
+        if piece.piece_type != self._replication_substitute_candidate:
+            self._replication_substitute_candidate = piece.piece_type
+            self._replication_substitute_candidate_since = now
+            return
+        if now - self._replication_substitute_candidate_since < MOVE_STABLE_DELAY_S:
+            return
+        self._register_substitute(to_sq, color, virtual_type, piece.piece_type, "promotion adverse répliquée")
+        self._replication_promotion = None
+
     # ── Plateau physique ─────────────────────────────────────────────────
 
     def _read_hardware_fen(self):
@@ -2186,7 +2450,16 @@ class LichessGame(threading.Thread):
         if self._board_lost:
             return
         target_fen = self.board.board_fen()
-        if hardware_fen == target_fen:
+        # Issue #432, point 4 : une pièce de remplacement suivie depuis
+        # avant le redémarrage/la reprise n'existe plus ici (nouvelle
+        # instance de LichessGame, self._substitutes reparti à vide — voir
+        # docs/contexte/lichess.md) : la mise en place demande donc le type
+        # VIRTUEL exact (ex. la vraie dame), jamais deviné. Ce n'est jamais
+        # un blocage silencieux : la bannière/les LED ci-dessous restent
+        # affichées tant que la position ne correspond pas, exactement
+        # comme pour toute autre case mal placée.
+        normalized = self._normalize_hardware_fen(hardware_fen)
+        if normalized == target_fen:
             self._resume_pending = False
             self._resume_setup_active = False
             self._resume_led_squares = []
@@ -2221,16 +2494,20 @@ class LichessGame(threading.Thread):
         if now - self._last_position_error_ts < self.POSITION_ERROR_THROTTLE_S:
             return
         self._last_position_error_ts = now
-        self._update_resume_setup_leds(hardware_fen, target_fen)
+        self._update_resume_setup_leds(normalized, target_fen)
         send_event("lichess_resume_setup", {
+            # physical_fen reste la lecture BRUTE (vérité physique affichée
+            # à l'utilisateur) — seule la comparaison interne ci-dessus est
+            # normalisée (issue #432).
             "active": True, "expected_fen": target_fen, "physical_fen": hardware_fen,
         })
 
-    def _update_resume_setup_leds(self, hardware_fen: str, target_fen: str) -> None:
+    def _update_resume_setup_leds(self, normalized_fen: str, target_fen: str) -> None:
         """Allume les LED des cases qui diffèrent entre la position physique
-        et la cible — jamais testé sur le vrai plateau (aucun matériel
-        disponible pour cette issue), voir rapport de clôture."""
-        squares = _differing_squares(target_fen, hardware_fen)
+        (déjà normalisée par l'appelant, issue #432) et la cible — jamais
+        testé sur le vrai plateau (aucun matériel disponible pour cette
+        issue), voir rapport de clôture."""
+        squares = _differing_squares(target_fen, normalized_fen)
         if squares == self._resume_led_squares:
             return
         self._resume_led_squares = squares
@@ -2277,6 +2554,24 @@ class LichessGame(threading.Thread):
     def _start_opponent_replication_wait(self, uci: str) -> None:
         self._awaiting_physical_replication = True
         self._replication_target_fen = self.board.board_fen()
+        # Issue #432 : si ce coup adverse est une promotion, retient la
+        # case/couleur/type virtuel pour accepter une pièce de remplacement
+        # si l'utilisateur n'a pas de réserve pour la reproduire physiquement
+        # (voir _maybe_register_replication_substitute, appelée par
+        # _check_replication ci-dessous).
+        self._replication_promotion = None
+        self._replication_substitute_candidate = None
+        self._replication_substitute_candidate_since = 0.0
+        if len(uci) == 5:
+            virtual_type = self._PROMOTION_LETTER_TYPES.get(uci[4])
+            try:
+                to_sq = chess.parse_square(uci[2:4])
+            except ValueError:
+                to_sq = None
+            if to_sq is not None and virtual_type is not None:
+                piece = self.board.piece_at(to_sq)  # déjà virtuellement promu (self.board.push déjà fait)
+                if piece is not None and piece.piece_type == virtual_type:
+                    self._replication_promotion = (to_sq, piece.color, virtual_type)
         try:
             self.nl_inst.set_led(uci[:2], True)
             self.nl_inst.set_led(uci[2:4], True)
@@ -2284,25 +2579,46 @@ class LichessGame(threading.Thread):
             logger.debug("LED coup adverse (Lichess) échouée : %s", exc)
 
     def _check_replication(self, hardware_fen: str) -> None:
-        if hardware_fen == self._replication_target_fen:
-            self._awaiting_physical_replication = False
-            self._replication_target_fen = None
-            try:
-                self.nl_inst.turn_off_all_leds()
-            except Exception as exc:
-                logger.debug("Extinction LEDs (réplication) échouée : %s", exc)
-            send_event("lichess_position_ok", {})
-            # Issue #340, point 5 : le coup adverse vient de finir d'être
-            # montré (priorité au coup, voir _apply_opponent_gone_led_state)
-            # — si un signal « adversaire parti » reste dû (pas encore
-            # acquitté, adversaire toujours parti), le rétablir maintenant
-            # que turn_off_all_leds() ci-dessus vient de l'effacer.
-            self._apply_opponent_gone_led_state("coup adverse affiché — signal rétabli")
+        normalized = self._normalize_hardware_fen(hardware_fen)
+        if normalized == self._replication_target_fen:
+            self._finish_replication()
             return
+        if self._replication_promotion is not None:
+            self._maybe_register_replication_substitute(hardware_fen, normalized)
+            if self._replication_promotion is None:
+                # Issue #432 : une pièce de remplacement vient d'être
+                # enregistrée par l'appel ci-dessus — revérifie
+                # IMMÉDIATEMENT (jamais un tick d'affichage "en attente" en
+                # trop, la position physique étant déjà correcte une fois
+                # normalisée avec ce nouveau remplaçant).
+                if self._normalize_hardware_fen(hardware_fen) == self._replication_target_fen:
+                    self._finish_replication()
+                    return
         self._throttled_position_wait(hardware_fen, self._replication_target_fen)
 
+    def _finish_replication(self) -> None:
+        self._awaiting_physical_replication = False
+        self._replication_target_fen = None
+        self._replication_promotion = None
+        self._replication_substitute_candidate = None
+        self._replication_substitute_candidate_since = 0.0
+        try:
+            self.nl_inst.turn_off_all_leds()
+        except Exception as exc:
+            logger.debug("Extinction LEDs (réplication) échouée : %s", exc)
+        send_event("lichess_position_ok", {})
+        # Issue #340, point 5 : le coup adverse vient de finir d'être
+        # montré (priorité au coup, voir _apply_opponent_gone_led_state) —
+        # si un signal « adversaire parti » reste dû (pas encore acquitté,
+        # adversaire toujours parti), le rétablir maintenant que
+        # turn_off_all_leds() ci-dessus vient de l'effacer.
+        self._apply_opponent_gone_led_state("coup adverse affiché — signal rétabli")
+
     def _check_piece_reset(self, hardware_fen: str) -> None:
-        if hardware_fen == self._reset_target_fen:
+        # Issue #432 : normalisé pour qu'une pièce de remplacement déjà
+        # suivie ne bloque jamais indéfiniment un recalage (reconnexion
+        # échiquier, coup refusé) sans rapport avec elle.
+        if self._normalize_hardware_fen(hardware_fen) == self._reset_target_fen:
             self._awaiting_piece_reset = False
             self._reset_target_fen = None
             send_event("lichess_position_ok", {})
@@ -2316,8 +2632,10 @@ class LichessGame(threading.Thread):
         physique ne rejoint pas la position Lichess déjà corrigée
         (`_resync_target_fen`), jamais le texte générique « remettez la
         pièce ». Reprend normalement (position, bandeau) dès que
-        l'échiquier physique la rejoint."""
-        if hardware_fen == self._resync_target_fen:
+        l'échiquier physique la rejoint. Comparaison normalisée (issue
+        #432) : une pièce de remplacement suivie ne doit jamais empêcher
+        cette reprise."""
+        if self._normalize_hardware_fen(hardware_fen) == self._resync_target_fen:
             self._awaiting_resync_reset = False
             self._resync_target_fen = None
             self._clear_illegal_position()
@@ -2334,12 +2652,17 @@ class LichessGame(threading.Thread):
 
     def _check_user_move(self, hardware_fen: str) -> None:
         expected = self.board.board_fen()
-        if hardware_fen == expected:
+        # Issue #432 : toute comparaison/recherche ci-dessous porte sur la
+        # lecture NORMALISÉE (une pièce de remplacement déjà suivie compte
+        # pour son type virtuel) — `hardware_fen` brut n'est plus utilisé
+        # que pour l'affichage (log, cases à corriger), jamais la décision.
+        normalized = self._normalize_hardware_fen(hardware_fen)
+        if normalized == expected:
             self._illegal_stable_count = 0
             self._clear_illegal_position()
             self._pending_move_fen = None
             return
-        promo = pending_promotion_move(self.board, hardware_fen)
+        promo = pending_promotion_move(self.board, normalized)
         if promo is not None:
             self._illegal_stable_count = 0
             self._clear_illegal_position()
@@ -2368,7 +2691,11 @@ class LichessGame(threading.Thread):
                 "message_key": "lichess.promotion_explication", "type": "info", "persistent": True,
             })
             return
-        move = legal_move_for_hardware(self.board, hardware_fen)
+        # Issue #432, point 2 : recherche sur le FEN BRUT (jamais normalisé
+        # ici) + self._substitutes — la case d'arrivée d'une pièce de
+        # remplacement en cours de déplacement n'est pas encore connue tant
+        # que le coup n'est pas identifié (voir legal_move_for_hardware).
+        move = legal_move_for_hardware(self.board, hardware_fen, self._substitutes)
         if move is not None:
             self._illegal_stable_count = 0
             self._clear_illegal_position()
@@ -2381,10 +2708,10 @@ class LichessGame(threading.Thread):
             self._submit_move(move.uci())
             return
         self._pending_move_fen = None
-        if hardware_fen == self._last_illegal_fen:
+        if normalized == self._last_illegal_fen:
             self._illegal_stable_count += 1
         else:
-            self._last_illegal_fen = hardware_fen
+            self._last_illegal_fen = normalized
             self._illegal_stable_count = 1
         if self._illegal_stable_count >= self.ILLEGAL_STABLE_READS_REQUIRED:
             self._activate_illegal_position(hardware_fen, expected)
@@ -2444,7 +2771,11 @@ class LichessGame(threading.Thread):
         tout depuis zéro (nouvelle lecture ininterrompue, nouvelle
         confirmation)."""
         from_sq, to_sq = self._pending_promotion
-        if hardware_fen == self.board.board_fen():
+        # Issue #432 : normalisé pour que d'AUTRES pièces de remplacement
+        # suivies ailleurs sur l'échiquier (déjà enregistrées plus tôt dans
+        # la partie) ne fassent jamais échouer à tort ce retour à la
+        # position d'avant le coup.
+        if self._normalize_hardware_fen(hardware_fen) == self.board.board_fen():
             self._cancel_pending_promotion(from_sq, to_sq, "pion remis à sa case de départ")
             return
         try:
@@ -2549,9 +2880,15 @@ class LichessGame(threading.Thread):
         — dans les deux cas, l'état d'attente/de confirmation est
         intégralement réinitialisé ici (un clic en cours de confirmation
         ne doit jamais laisser une confirmation fantôme pour la promotion
-        suivante)."""
+        suivante). Issue #432, point 1 : avant l'envoi, si la pièce
+        physiquement posée sur la case d'arrivée ne correspond pas au type
+        choisi ici (clic ou pièce reconnue), elle devient une pièce de
+        remplacement pour ce type — le choix fait foi pour Lichess, jamais
+        changé par cette détection (voir _maybe_register_promotion_substitute)."""
         from_sq, to_sq = self._pending_promotion
         piece_letter = piece_letter if piece_letter in ("q", "r", "b", "n") else "q"
+        mover_color = self.board.piece_at(from_sq).color
+        self._maybe_register_promotion_substitute(to_sq, mover_color, piece_letter, "promotion de l'utilisateur")
         uci = chess.square_name(from_sq) + chess.square_name(to_sq) + piece_letter
         self._pending_promotion = None
         self._pending_promotion_candidate = None

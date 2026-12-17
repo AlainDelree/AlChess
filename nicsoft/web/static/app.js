@@ -3446,7 +3446,7 @@ function lichessSavePuzzleChainCounts() {
 const LICHESS_STATUS_BANNER_IDS = [
   "lichess-reconnecting-banner", "lichess-board-lost-banner",
   "lichess-draw-offer-banner", "lichess-promotion-row", "lichess-first-move-deadline",
-  "lichess-opponent-gone-banner",
+  "lichess-opponent-gone-banner", "lichess-substitutes-banner",
 ];
 
 function _lichessHideStatusBanners() {
@@ -3462,6 +3462,13 @@ function _lichessHideStatusBanners() {
   if (illegalBanner) illegalBanner.style.display = "none";
   const drawWaitMsg = document.getElementById("lichess-draw-wait-msg");
   if (drawWaitMsg) drawWaitMsg.style.display = "none";
+  // Issue #432 : vide aussi le contenu (pas seulement l'affichage) — une
+  // nouvelle partie démarre toujours sans pièce de remplacement suivie
+  // côté serveur (self._substitutes reparti à vide, voir
+  // docs/contexte/lichess.md) et n'émet alors aucun nouvel évènement tant
+  // qu'aucune n'est enregistrée.
+  const substitutesList = document.getElementById("lichess-substitutes-list");
+  if (substitutesList) substitutesList.textContent = "";
   // Issue #360 : une mise en place de reprise abandonnée (jamais de
   // lichess_resume_setup {active:false} reçu) laissait ce drapeau à true,
   // masquant à tort la bannière de décompte du premier coup de la partie
@@ -3913,6 +3920,37 @@ socket.on("lichess_promotion_confirm", (data) => {
 socket.on("lichess_promotion_resolved", () => {
   _lichessShowBanner("lichess-promotion-row", false);
   _lichessPromotionSetText(t("lichess.choisir_promotion"));
+});
+
+// Issue #432 : labels pour la pièce PHYSIQUE d'une pièce de remplacement —
+// superset de LICHESS_PROMOTION_PIECE_LABEL_KEYS (qui ne couvre que les 4
+// types virtuels valides) : un pion peut servir de remplaçant physique
+// (exemple donné par l'issue).
+const LICHESS_PIECE_LABEL_KEYS = Object.assign({ p: "lichess.piece.pion" }, LICHESS_PROMOTION_PIECE_LABEL_KEYS);
+
+// Bandeau discret et PERSISTANT (jamais un toast qui disparaît seul) tant
+// qu'au moins une pièce de remplacement est suivie côté serveur (issue
+// #432, point 3) — ex. une tour qui représente une 3e dame faute de
+// réserve. Reconstruit entièrement à chaque évènement (liste toujours
+// complète, jamais un delta) via createElement/textContent (jamais
+// innerHTML, convention XSS du projet même si ces données sont purement
+// internes).
+socket.on("lichess_substitutes", (data) => {
+  const list = document.getElementById("lichess-substitutes-list");
+  const substitutes = (data && data.substitutes) || [];
+  if (list) {
+    list.textContent = "";
+    substitutes.forEach((sub) => {
+      const li = document.createElement("li");
+      const physicalLabel = t(LICHESS_PIECE_LABEL_KEYS[sub.physical] || "lichess.piece.pion");
+      const virtualLabel = t(LICHESS_PROMOTION_PIECE_LABEL_KEYS[sub.virtual] || "lichess.promotion.dame");
+      li.textContent = t("lichess.piece_remplacement", {
+        square: sub.square, physical: physicalLabel, virtual: virtualLabel,
+      });
+      list.appendChild(li);
+    });
+  }
+  _lichessShowBanner("lichess-substitutes-banner", substitutes.length > 0);
 });
 
 socket.on("lichess_move_refused", (data) => {
