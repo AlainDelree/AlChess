@@ -603,11 +603,16 @@ def run_retranscription(config: dict,
     if bonus_move is None or bonus_minutes is None:
         bonus_move, bonus_minutes = None, None
     bonus_seconds_warning = (bonus_minutes * 60) if bonus_minutes else 0
-    time_control = build_time_control(time_control, bonus_move, bonus_minutes)
     # Temps initial/incrément (secondes) pour l'avertissement de pendule
-    # impossible (issue #433) — inconnus (None/0) si pas de cadence valide,
-    # auquel cas clock_warning() se contente d'un avertissement absent pour
-    # toute première pendule saisie (aucune base de comparaison).
+    # impossible (issue #433) — lus sur la cadence simple AVANT sa
+    # transformation en forme à étapes ci-dessous (issue #434, point 1) :
+    # build_time_control() ne change que l'étiquette PGN écrite, jamais la
+    # base de comparaison utilisée par clock_warning() (sinon lecture
+    # silencieusement en échec dès qu'un bonus est déclaré — initial_seconds
+    # resterait None et increment_seconds 0, voir issue #435). Inconnus
+    # (None/0) si pas de cadence valide, auquel cas clock_warning() se
+    # contente d'un avertissement absent pour toute première pendule saisie
+    # (aucune base de comparaison).
     initial_seconds, increment_seconds = None, 0
     if time_control:
         try:
@@ -615,6 +620,7 @@ def run_retranscription(config: dict,
             initial_seconds, increment_seconds = int(_base_s), int(_incr_s)
         except ValueError:
             pass
+    time_control = build_time_control(time_control, bonus_move, bonus_minutes)
 
     vb = VirtualBoard()
     vb.game_board = board.copy()

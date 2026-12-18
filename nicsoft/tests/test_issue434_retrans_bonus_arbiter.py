@@ -501,30 +501,130 @@ def test_resume_conserve_bonus_et_notes_arbitre(tmp_path, monkeypatch):
     assert data["bonus_minutes"] == "30"
 
 
-def test_pendule_implausible_sans_bonus_devient_plausible_avec_bonus_declare(tmp_path, monkeypatch):
-    """Point 3 de l'issue : la même pendule, qui aurait été signalée comme
-    impossible sans tenir compte du bonus après coup 40, ne l'est plus une
-    fois le bonus correctement déclaré."""
+# ── Régression #435 : la cadence simple reste la base de comparaison même
+# quand un bonus après coup transforme l'étiquette TimeControl écrite dans
+# le PGN en forme à étapes (ex. "40/5400:1800+30") — avant la correction,
+# clock_warning() lisait le temps initial/incrément sur CETTE forme (après
+# transformation), échec silencieux de parsing -> plus aucune base de
+# comparaison, donc plus aucun avertissement possible, quelle que soit la
+# pendule saisie. Le test qui suivait ("sans bonus devient plausible avec
+# bonus") passait alors à tort pour cette raison, pas pour celle testée :
+# remplacé par les quatre cas ci-dessous, qui prouvent chacun un angle du
+# comportement attendu.
+
+def test_cadence_avec_increment_et_bonus_declare_reste_la_base(tmp_path, monkeypatch):
+    """Cadence à incrément ET bonus après coup déclaré ensemble : la 2e
+    pendule des Blancs doit pouvoir monter de l'incrément ET du bonus
+    (franchi entre les deux pendules des Blancs) par rapport à la 1ère —
+    714s = 590 (pendule précédente) + 5 (incrément, 1 coup) + 120 (bonus
+    2 min, franchi au coup 2). Avant le correctif, l'incrément lu valait
+    toujours 0 (parsing silencieusement en échec sur l'étiquette déjà
+    transformée en forme à étapes) : le plafond retombait à 710s et cette
+    pendule pourtant plausible était signalée à tort."""
     import nicsoft.modes.retranscription.retranscription as retr
     monkeypatch.setattr(retr, "SAVE_PATH", tmp_path / "retranscription_en_cours.json")
     monkeypatch.setattr(retr, "GAMES_DIR", tmp_path / "games")
 
-    moves = ["e2e4"] * 1  # un seul coup suffit (bonus_move=1 pour simplifier)
     events, send_event, get_action, set_vb, web_server = _fake_queues(
-        [None,
-         {"type": "retranscription_set_clock", "move_index": 0, "value": "35:00"},
+        [None, None,  # laisse "e2e4" puis "e7e5" se jouer
+         {"type": "retranscription_set_clock", "move_index": 0, "value": "0:09:50"},
+         None,  # laisse "g1f3" (2e coup des Blancs) se jouer
+         {"type": "retranscription_set_clock", "move_index": 2, "value": "0:11:54"},
          {"type": "retranscription_end", "result": "*"}],
-        moves_to_play=moves,
+        moves_to_play=["e2e4", "e7e5", "g1f3"],
     )
     retr.run_retranscription(
         {"mode": "partie", "white": "Alice", "black": "Bob",
-         "cadence": "30 min", "bonus_move": "1", "bonus_minutes": "5"},
+         "cadence": "10+5", "bonus_move": "2", "bonus_minutes": "2"},
         send_event, get_action, set_vb, web_server,
     )
     clk_events = [d for (n, d) in events if n == "retranscription_clock_set"]
-    # 35:00 dépasse 30:00 (cadence seule) mais pas 30:00+5:00 (avec bonus
-    # déjà atteint dès le 1er coup déclaré).
+    assert clk_events[0]["warning"] is None  # 590s <= 600s (1ère pendule, temps initial)
+    assert clk_events[1]["warning"] is None  # 714s <= 590 + 5 + 120 = 715s
+    _, game = _saved_pgn(events)
+    assert game.headers["TimeControl"] == "2/600:120+5"
+
+
+def test_pendule_qui_remonte_du_seul_increment_pas_signalee(tmp_path, monkeypatch):
+    """Une pendule qui remonte légitimement du seul incrément de la
+    cadence n'est pas signalée, même avec un bonus après coup déclaré
+    (coup 40, pas encore franchi ici) — c'est la présence même d'un
+    bonus déclaré qui déclenchait le bug de lecture de la cadence."""
+    import nicsoft.modes.retranscription.retranscription as retr
+    monkeypatch.setattr(retr, "SAVE_PATH", tmp_path / "retranscription_en_cours.json")
+    monkeypatch.setattr(retr, "GAMES_DIR", tmp_path / "games")
+
+    events, send_event, get_action, set_vb, web_server = _fake_queues(
+        [None, None,  # laisse "e2e4" puis "e7e5" se jouer
+         {"type": "retranscription_set_clock", "move_index": 0, "value": "0:09:55"},
+         None,  # laisse "g1f3" (2e coup des Blancs) se jouer
+         {"type": "retranscription_set_clock", "move_index": 2, "value": "0:10:00"},
+         {"type": "retranscription_end", "result": "*"}],
+        moves_to_play=["e2e4", "e7e5", "g1f3"],
+    )
+    retr.run_retranscription(
+        {"mode": "partie", "white": "Alice", "black": "Bob",
+         "cadence": "10+5", "bonus_move": "40", "bonus_minutes": "5"},
+        send_event, get_action, set_vb, web_server,
+    )
+    clk_events = [d for (n, d) in events if n == "retranscription_clock_set"]
     assert clk_events[0]["warning"] is None
+    # 595s (pendule précédente des Blancs) + 5s (1 coup, incrément) = 600s
+    # -> toujours plausible, malgré la hausse. Avant le correctif,
+    # l'incrément valait 0 -> plafond retombé à 595s -> signalée à tort.
+    assert clk_events[1]["warning"] is None
+
+
+def test_pendule_au_dela_de_cadence_increment_et_bonus_signalee(tmp_path, monkeypatch):
+    """Une pendule au-dessus de ce que permettent le temps initial,
+    l'incrément ET le bonus déclaré reste signalée — le plafond demeure
+    strict, il n'est pas simplement désactivé."""
+    import nicsoft.modes.retranscription.retranscription as retr
+    monkeypatch.setattr(retr, "SAVE_PATH", tmp_path / "retranscription_en_cours.json")
+    monkeypatch.setattr(retr, "GAMES_DIR", tmp_path / "games")
+
+    events, send_event, get_action, set_vb, web_server = _fake_queues(
+        [None,
+         {"type": "retranscription_set_clock", "move_index": 0, "value": "0:12:06"},
+         {"type": "retranscription_end", "result": "*"}],
+        moves_to_play=["e2e4"],
+    )
+    retr.run_retranscription(
+        {"mode": "partie", "white": "Alice", "black": "Bob",
+         "cadence": "10+5", "bonus_move": "1", "bonus_minutes": "2"},
+        send_event, get_action, set_vb, web_server,
+    )
+    clk_events = [d for (n, d) in events if n == "retranscription_clock_set"]
+    # Plafond : 600 + 5 + 120 = 725s = 0:12:05 ; 0:12:06 le dépasse.
+    assert clk_events[0]["warning"] == "implausible"
+
+
+def test_premiere_pendule_comparee_au_temps_initial_malgre_bonus_declare(tmp_path, monkeypatch):
+    """La première pendule d'un joueur reste comparée au temps initial de
+    la cadence, même quand un bonus après coup est déclaré (pas encore
+    franchi ici) — c'est exactement la lecture que le bug #435 cassait
+    silencieusement dès qu'un bonus transformait l'étiquette TimeControl."""
+    import nicsoft.modes.retranscription.retranscription as retr
+    monkeypatch.setattr(retr, "SAVE_PATH", tmp_path / "retranscription_en_cours.json")
+    monkeypatch.setattr(retr, "GAMES_DIR", tmp_path / "games")
+
+    events, send_event, get_action, set_vb, web_server = _fake_queues(
+        [None,
+         {"type": "retranscription_set_clock", "move_index": 0, "value": "0:10:01"},
+         {"type": "retranscription_end", "result": "*"}],
+        moves_to_play=["e2e4"],
+    )
+    retr.run_retranscription(
+        {"mode": "partie", "white": "Alice", "black": "Bob",
+         "cadence": "10+0", "bonus_move": "40", "bonus_minutes": "5"},
+        send_event, get_action, set_vb, web_server,
+    )
+    clk_events = [d for (n, d) in events if n == "retranscription_clock_set"]
+    # Bonus pas encore franchi (coup 40 non atteint) -> plafond = 600s
+    # (temps initial seul) ; 601s (0:10:01) le dépasse -> signalé. Avant le
+    # correctif, initial_seconds valait toujours None dès qu'un bonus était
+    # déclaré -> aucune base -> jamais signalé, quelle que soit la pendule.
+    assert clk_events[0]["warning"] == "implausible"
 
 
 def test_pendule_implausible_sans_note_arbitre_devient_plausible_avec_note(tmp_path, monkeypatch):

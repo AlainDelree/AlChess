@@ -10763,8 +10763,10 @@ socket.on("retranscription_undo", (data) => {
   if (typeof data.cleared_move_index === "number") {
     delete _retransClockValues[String(data.cleared_move_index)];
     delete _retransClockWarnings[String(data.cleared_move_index)];
+    delete _retransArbValues[String(data.cleared_move_index)];
   }
   _retransClkOpenIdx = null; _retransClkError = null;
+  _retransArbOpenIdx = null; _retransArbError = null;
   if (_retransChess) _retransChess.load(data.fen);
   retransRenderBoard(data.fen, null, null);
   _retransRenderHistory(); _retransUpdateTurn();

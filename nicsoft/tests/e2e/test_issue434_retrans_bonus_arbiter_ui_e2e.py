@@ -162,3 +162,37 @@ def test_note_arbitre_minutes_illisibles_message_et_champ_reste_ouvert(retrans_b
 
     page.press(".retrans-arb-input[data-idx='0']", "Escape")
     page.wait_for_function("() => _retransArbOpenIdx === null", timeout=5000)
+
+
+def test_undo_efface_la_note_arbitre_a_l_ecran_issue435(retrans_bonus_state):
+    """Issue #435, défaut 2 : l'annulation d'un coup efface déjà côté
+    serveur la note d'arbitre de ce coup (voir
+    test_undo_efface_la_note_arbitre_du_coup_annule,
+    test_issue434_retrans_bonus_arbiter.py) — mais l'écran n'effaçait que
+    la pendule, pas la note : rejouer un autre coup à la même place
+    faisait réapparaître l'ancien badge, alors que le PGN ne la contient
+    plus. Preuve ici que l'écran l'efface aussi."""
+    page = retrans_bonus_state
+    page.click("[data-action='start_retranscription']")
+    page.wait_for_selector("#screen-retrans-game", state="visible", timeout=5000)
+    _jouer_coup(page, "e2e4", 1)
+    _jouer_coup(page, "e7e5", 2)
+
+    # Note d'arbitre sur le dernier coup joué (idx=1, Noirs).
+    page.click("[data-action='retrans_arb_toggle'][data-idx='1']")
+    page.wait_for_selector(".retrans-arb-input[data-idx='1']", timeout=5000)
+    page.fill(".retrans-arb-input[data-idx='1']", "5")
+    page.press(".retrans-arb-input[data-idx='1']", "Enter")
+    page.wait_for_selector(".retrans-arb-badge[data-idx='1']", timeout=5000)
+
+    # Annulation du coup noté : la pendule ET la note doivent disparaître.
+    page.click("[data-action='retrans_undo']")
+    page.wait_for_function("() => _retransMoves.length === 1", timeout=5000)
+    assert page.evaluate("() => _retransArbValues['1']") is None
+    assert page.locator(".retrans-arb-badge[data-idx='1']").count() == 0
+
+    # Un autre coup joué à la même place (idx=1) : aucun badge résiduel —
+    # c'est bien le bouton "ajouter" qui s'affiche, pas l'ancienne pastille.
+    _jouer_coup(page, "e7e6", 2)
+    assert page.locator(".retrans-arb-badge[data-idx='1']").count() == 0
+    assert page.locator("[data-action='retrans_arb_toggle'][data-idx='1']").count() == 1
