@@ -795,6 +795,21 @@
     <label class="cfg-label" data-i18n="retrans.label.cadence">Cadence (facultatif)</label>
     <input id="retrans-cadence" class="cfg-input" type="text" data-i18n-placeholder="retrans.placeholder.cadence" placeholder="ex. 30 min, 90+30, 1800+0">
 
+    <label class="retrans-bonus-toggle-label">
+      <input type="checkbox" id="retrans-bonus-enabled">
+      <span data-i18n="retrans.label.bonus_enabled">Temps ajouté après un coup</span>
+    </label>
+    <div id="retrans-bonus-row" class="retrans-cotes-row retrans-bonus-row-hidden-init">
+      <div class="retrans-cotes-col">
+        <label class="cfg-label" data-i18n="retrans.label.bonus_move">Coup n°</label>
+        <input id="retrans-bonus-move" class="cfg-input" type="number" min="1" step="1" value="40">
+      </div>
+      <div class="retrans-cotes-col">
+        <label class="cfg-label" data-i18n="retrans.label.bonus_minutes">Minutes ajoutées</label>
+        <input id="retrans-bonus-minutes" class="cfg-input" type="number" min="1" step="1">
+      </div>
+    </div>
+
     <div class="retrans-cotes-row">
       <div class="retrans-cotes-col">
         <label class="cfg-label" data-i18n="retrans.label.cote_blancs">Cote Blancs</label>

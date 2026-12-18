@@ -240,10 +240,14 @@ def _format_eval_tag(eval_cp: int | None, eval_mate: int | None) -> str | None:
 
 
 def _build_move_comment(eval_cp: int | None, eval_mate: int | None,
-                        clk: str | None, quality_text: str | None) -> str:
+                        clk: str | None, quality_text: str | None,
+                        arbiter_text: str | None = None) -> str:
     """Un seul commentaire par coup, ordre [%eval ...] puis [%clk ...] puis
-    le texte de qualité existant — chaque étiquette absente est omise
-    (jamais devinée), voir docs/contexte/analyse_post_partie.md."""
+    le texte de qualité existant puis, en dernier, le texte éventuel de
+    minutes ajoutées par un arbitre (issue #434, point 2 — déjà mis en
+    forme par format_arbiter_note(), nicsoft/modes/retranscription/
+    retranscription.py, jamais de parenthèses) — chaque étiquette absente
+    est omise (jamais devinée), voir docs/contexte/analyse_post_partie.md."""
     parts = []
     eval_text = _format_eval_tag(eval_cp, eval_mate)
     if eval_text is not None:
@@ -252,6 +256,8 @@ def _build_move_comment(eval_cp: int | None, eval_mate: int | None,
         parts.append(f"[%clk {clk}]")
     if quality_text:
         parts.append(quality_text)
+    if arbiter_text:
+        parts.append(arbiter_text)
     return " ".join(parts)
 
 
@@ -328,7 +334,8 @@ def build_review_pgn(headers: dict, moves: list[dict], result: str,
        "quality_text": str | None,                       # "?! 120cp" ou None
        "delta_cp": int | None,                           # perte du joueur qui a joué
        "fen_avant_coup": str | None,
-       "lines": list[dict] | None}                       # brut de get_multipv()
+       "lines": list[dict] | None,                       # brut de get_multipv()
+       "arbiter_text": str | None}                       # "Arbitre +N min Camp" ou None (#434)
     result : "1-0" / "0-1" / "1/2-1/2" / "*"
     """
     game = chess.pgn.Game()
@@ -350,7 +357,7 @@ def build_review_pgn(headers: dict, moves: list[dict], result: str,
 
         comment = _build_move_comment(
             mv.get("eval_cp"), mv.get("eval_mate"),
-            mv.get("clk"), mv.get("quality_text"),
+            mv.get("clk"), mv.get("quality_text"), mv.get("arbiter_text"),
         )
         if comment:
             node.comment = comment

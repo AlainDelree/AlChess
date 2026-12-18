@@ -249,6 +249,12 @@ document.addEventListener("click", (e) => {
     case "retrans_clk_toggle":
       _retransClkToggle(el.dataset.idx);
       break;
+    case "retrans_arb_toggle":
+      _retransArbToggle(el.dataset.idx);
+      break;
+    case "retrans_arb_color":
+      _retransArbSetColor(el.dataset.idx, el.dataset.color);
+      break;
     case "retrans_flip":
       retransFlip();
       break;
@@ -570,6 +576,42 @@ document.addEventListener("focusout", (e) => {
   const inp = e.target.closest(".retrans-clk-input");
   if (!inp) return;
   _retransClkCommit(inp.dataset.idx, inp.value);
+});
+
+// Minutes ajoutées par un arbitre, par coup (issue #434, point 2) — même
+// délégation que le champ "temps restant" ci-dessus, pour la même raison
+// (champ recréé à chaque rendu de _retransRenderHistory()).
+document.addEventListener("keydown", (e) => {
+  const inp = e.target.closest(".retrans-arb-input");
+  if (!inp) return;
+  if (e.key === "Enter") { e.preventDefault(); _retransArbCommit(inp.dataset.idx, inp.value); }
+  else if (e.key === "Escape") { e.preventDefault(); _retransArbCancel(); }
+});
+document.addEventListener("focusout", (e) => {
+  const inp = e.target.closest(".retrans-arb-input");
+  if (!inp) return;
+  // Un clic sur le sélecteur de couleur du MÊME formulaire déclenche aussi
+  // "focusout" sur ce champ (perte de focus avant que le clic ne soit
+  // traité) — jamais un commit/une fermeture dans ce cas précis, sinon la
+  // valeur en cours de saisie serait effacée au moment même où l'on choisit
+  // la couleur. Un clic ailleurs (hors formulaire) reste un vrai commit.
+  if (e.relatedTarget && e.relatedTarget.closest(".retrans-arb-form")) return;
+  _retransArbCommit(inp.dataset.idx, inp.value);
+});
+
+// Case "Temps ajouté après un coup" (issue #434, point 1) : affiche/masque
+// les deux champs Coup n°/Minutes, sans alourdir l'écran par défaut — champ
+// statique du formulaire (jamais recréé), un addEventListener posé une
+// fois suffit (pas de délégation nécessaire, contrairement aux cellules
+// ci-dessus qui sont reconstruites à chaque rendu de l'historique).
+document.addEventListener("DOMContentLoaded", () => {
+  const chk = document.getElementById("retrans-bonus-enabled");
+  const row = document.getElementById("retrans-bonus-row");
+  if (chk && row) {
+    chk.addEventListener("change", () => {
+      row.classList.toggle("retrans-bonus-row-hidden-init", !chk.checked);
+    });
+  }
 });
 
 // ── MODE TEST ALÉATOIRE ───────────────────────────────────
@@ -2236,6 +2278,10 @@ socket.on("app_state", (data) => {
         const cadEl = document.getElementById("retrans-cadence");
         const cwEl  = document.getElementById("retrans-cote-blancs");
         const cbEl  = document.getElementById("retrans-cote-noirs");
+        const bEnEl = document.getElementById("retrans-bonus-enabled");
+        const bMvEl = document.getElementById("retrans-bonus-move");
+        const bMnEl = document.getElementById("retrans-bonus-minutes");
+        const bRowEl = document.getElementById("retrans-bonus-row");
         if (wEl) wEl.value = c.white || "";
         if (bEl) bEl.value = c.black || "";
         if (dEl) dEl.value = c.date  || "";
@@ -2243,6 +2289,13 @@ socket.on("app_state", (data) => {
         if (cadEl) cadEl.value = c.cadence || "";
         if (cwEl)  cwEl.value  = c.cote_blancs || "";
         if (cbEl)  cbEl.value  = c.cote_noirs  || "";
+        // Temps ajouté après un coup donné (issue #434, point 1) : reprise
+        // ne réaffiche le bloc que si les deux valeurs étaient renseignées.
+        const bonusPresent = !!(c.bonus_move && c.bonus_minutes);
+        if (bEnEl) bEnEl.checked = bonusPresent;
+        if (bMvEl) bMvEl.value = c.bonus_move || "40";
+        if (bMnEl) bMnEl.value = c.bonus_minutes || "";
+        if (bRowEl) bRowEl.classList.toggle("retrans-bonus-row-hidden-init", !bonusPresent);
       }
     }
   }
@@ -4825,6 +4878,19 @@ function _qualiteDeltaFromCommentText(comment) {
   return { qualite: null, delta_cp: null };
 }
 
+// Issue #434, point 2 : minutes ajoutées par un arbitre, notées dans le
+// commentaire du coup concerné (voir format_arbiter_note(), nicsoft/modes/
+// retranscription/retranscription.py — texte fixe, jamais traduit via t(),
+// pour rester reconnu quelle que soit la langue de l'interface). Jamais de
+// parenthèses dans ce texte (_stripPgnRavVariations() les prendrait pour
+// une variante RAV). Cohabite sans conflit avec _qualiteDeltaFromCommentText
+// ci-dessus : ni chiffre suivi de "cp" ni les mots-clés de son repli.
+const _ARBITER_NOTE_RE = /Arbitre \+\d+ min (?:Blancs|Noirs)/;
+function _extractArbiterNoteText(comment) {
+  const m = comment.match(_ARBITER_NOTE_RE);
+  return m ? m[0] : null;
+}
+
 // Issue #430 : retire tout texte entre parenthèses (variantes PGN/RAV —
 // jusqu'à 3 par coup fautif, chacune avec son propre commentaire "[%eval]",
 // voir nicsoft/engine/pgn_manager.py::_add_fautif_variations) avant
@@ -4848,7 +4914,8 @@ function _stripPgnRavVariations(pgn) {
 
 // Issue #421, point 3 : un seul commentaire entre accolades par coup,
 // dans l'ordre [%eval ...] puis [%clk ...] puis le texte de qualité
-// existant ("?! 120cp") — chaque étiquette absente est omise, jamais
+// existant ("?! 120cp") puis, en dernier, la note arbitre éventuelle
+// (issue #434, point 2) — chaque étiquette absente est omise, jamais
 // devinée. Retourne "" si rien à écrire (aucun commentaire pour ce coup).
 function _buildMoveComment(m) {
   const parts = [];
@@ -4856,6 +4923,7 @@ function _buildMoveComment(m) {
   if (evalText !== null) parts.push(`[%eval ${evalText}]`);
   if (m.clk) parts.push(`[%clk ${m.clk}]`);
   if (m.qualite) parts.push(qualiteAnnotation(m.qualite, m.delta_cp, m.mate_lost));
+  if (m.arbiter_text) parts.push(m.arbiter_text);
   if (parts.length === 0) return "";
   return `{ ${parts.join(" ")} }`;
 }
@@ -4892,6 +4960,7 @@ function telechargerPgn() {
       delta_cp:      m.delta_cp ?? null,
       fen_avant_coup: m.fen_avant_coup || null,
       lines:         m.lines || null,
+      arbiter_text:  m.arbiter_text || null,
     })),
   };
   return new Promise((resolve) => {
@@ -6955,10 +7024,15 @@ function parsePgn(pgn) {
       // relance d'analyse (dejaAnalyse=true ci-dessous) n'écrive pas un
       // PGN amputé de ses "[%eval]".
       const { eval_cp, eval_mate } = _parseEvalTagValue(_extractPgnTag(comment, "eval"));
+      // Issue #434, point 2 : note arbitre déjà présente (ré-ouverture
+      // d'un PGN déjà annoté) — conservée telle quelle, sans jamais
+      // perturber la détection ci-dessus (delta_cp reste lu indépendamment
+      // de ce texte, voir _qualiteDeltaFromCommentText).
+      const arbiter_text = _extractArbiterNoteText(comment);
       moves.push({
         san: m.san, uci: m.from + m.to + (m.promotion || ""),
         color: m.color === "w" ? "white" : "black",
-        qualite, delta_cp, clk, eval_cp, eval_mate,
+        qualite, delta_cp, clk, eval_cp, eval_mate, arbiter_text,
       });
       chess2.move(m);
       fens.push(chess2.fen());
@@ -9929,6 +10003,19 @@ let _retransClkOpenIdx  = null;
 let _retransClkError    = null;
 let _retransClockWarnings = {};
 
+// Minutes ajoutées par un arbitre, sur un coup donné et pour le joueur
+// concerné (issue #434, point 2) — même motif que les pendules ci-dessus.
+// _retransArbValues : {str(idx de demi-coup): {color: "white"/"black",
+// minutes: int}}, uniquement les coups réellement annotés.
+// _retransArbOpenIdx : index du mini-formulaire ouvert (un seul à la
+// fois), ou null. _retransArbColor : couleur sélectionnée dans le
+// formulaire encore ouvert (par défaut la couleur du coup lui-même).
+// _retransArbError : {idx, message} pour le champ en édition seulement.
+let _retransArbValues  = {};
+let _retransArbOpenIdx = null;
+let _retransArbColor   = "white";
+let _retransArbError   = null;
+
 // Écran de fin de retranscription (issue #406) — remplace le retour direct
 // au menu après mat/pat/nulle/fin choisie. _retransEndData porte le dernier
 // payload de "retranscription_saved" (résultat, fichier, PGN complet tel
@@ -10153,9 +10240,16 @@ function startRetranscription() {
     const cadence     = document.getElementById("retrans-cadence")?.value.trim() || "";
     const cote_blancs = document.getElementById("retrans-cote-blancs")?.value || "";
     const cote_noirs  = document.getElementById("retrans-cote-noirs")?.value || "";
+    // Temps ajouté après un coup donné (issue #434, point 1) : les deux
+    // champs ne sont envoyés que si la case est cochée — décochée, le
+    // bloc reste absent (aucun TimeControl à étapes), jamais à moitié
+    // renseigné.
+    const bonusEnabled = document.getElementById("retrans-bonus-enabled")?.checked;
+    const bonus_move    = bonusEnabled ? (document.getElementById("retrans-bonus-move")?.value.trim() || "") : "";
+    const bonus_minutes = bonusEnabled ? (document.getElementById("retrans-bonus-minutes")?.value.trim() || "") : "";
     sendAction({ type: "start_retranscription", mode: "partie",
       white, black, date, event, result: "*", resume: _retransResume, start_fen,
-      cadence, cote_blancs, cote_noirs });
+      cadence, cote_blancs, cote_noirs, bonus_move, bonus_minutes });
   }
 }
 
@@ -10386,8 +10480,8 @@ function _retransRenderHistory() {
     const w = wIdx >= 0 ? (_retransMoves[wIdx] || "") : "";
     const b = bIdx >= 0 ? (_retransMoves[bIdx] || "") : "";
     html += `<tr><td style="color:#3a5a7a;text-align:right;padding-right:6px;font-size:0.75rem">${_retransStartFullmove + i}.</td>`;
-    html += wIdx >= 0 && w ? `<td>${_retransMoveClkCell(w, wIdx)}</td>` : `<td></td>`;
-    html += bIdx >= 0 && b ? `<td>${_retransMoveClkCell(b, bIdx)}</td>` : `<td></td>`;
+    html += wIdx >= 0 && w ? `<td>${_retransMoveClkCell(w, wIdx)}${_retransMoveArbCell(wIdx)}</td>` : `<td></td>`;
+    html += bIdx >= 0 && b ? `<td>${_retransMoveClkCell(b, bIdx)}${_retransMoveArbCell(bIdx)}</td>` : `<td></td>`;
     html += `</tr>`;
   }
   html += '</table>';
@@ -10398,6 +10492,10 @@ function _retransRenderHistory() {
   // l'utilisateur se perdrait sur un élément déjà détruit).
   if (_retransClkOpenIdx !== null) {
     const openInput = el.querySelector(`.retrans-clk-input[data-idx="${_retransClkOpenIdx}"]`);
+    if (openInput) { openInput.focus(); openInput.select(); }
+  }
+  if (_retransArbOpenIdx !== null) {
+    const openInput = el.querySelector(`.retrans-arb-input[data-idx="${_retransArbOpenIdx}"]`);
     if (openInput) { openInput.focus(); openInput.select(); }
   }
 }
@@ -10480,6 +10578,93 @@ socket.on("retranscription_clock_set", (data) => {
   errEl.textContent = _retransClkError.message;
 });
 
+// Coup + contrôle des minutes ajoutées par un arbitre (issue #434, point
+// 2) : même motif que _retransMoveClkCell() ci-dessus — icône discrète si
+// rien n'est noté, pastille cliquable sinon (affiche la couleur et les
+// minutes) ; un clic ouvre un petit formulaire (couleur + minutes), validé
+// par Entrée/clic ailleurs sur le champ minutes, annulé par Échap.
+function _retransMoveArbCell(idx) {
+  const known = _retransArbValues[String(idx)];
+  if (_retransArbOpenIdx === idx) {
+    const sel = known ? known.color : _retransArbColor;
+    let html = '<span class="retrans-arb-form">';
+    html += `<button type="button" class="retrans-arb-color${sel === "white" ? " retrans-arb-color-active" : ""}" data-action="retrans_arb_color" data-idx="${idx}" data-color="white" title="${esc(t("config.blancs"))}">♔</button>`;
+    html += `<button type="button" class="retrans-arb-color${sel === "black" ? " retrans-arb-color-active" : ""}" data-action="retrans_arb_color" data-idx="${idx}" data-color="black" title="${esc(t("config.noirs"))}">♚</button>`;
+    html += `<input type="text" class="retrans-arb-input" data-idx="${idx}" value="${esc(known ? String(known.minutes) : "")}" placeholder="${esc(t("retrans.arb.placeholder"))}">`;
+    if (_retransArbError && _retransArbError.idx === idx) {
+      html += `<span class="retrans-arb-error">${esc(_retransArbError.message)}</span>`;
+    }
+    html += '</span>';
+    return html;
+  }
+  if (known) {
+    const sym = known.color === "white" ? "♔" : "♚";
+    return `<span class="retrans-arb-badge" data-action="retrans_arb_toggle" data-idx="${idx}" title="${esc(t("retrans.arb.title_modifier"))}">⚖ +${known.minutes}' ${sym}</span>`;
+  }
+  return `<button type="button" class="retrans-arb-btn" data-action="retrans_arb_toggle" data-idx="${idx}" title="${esc(t("retrans.arb.title_ajouter"))}">⚖</button>`;
+}
+
+function _retransArbToggle(idxRaw) {
+  const idx = parseInt(idxRaw, 10);
+  _retransArbError = null;
+  if (_retransArbOpenIdx === idx) {
+    _retransArbOpenIdx = null;
+  } else {
+    _retransArbOpenIdx = idx;
+    // Couleur de départ du formulaire : celle déjà notée pour ce coup, ou
+    // par défaut celle du joueur venant de jouer ce demi-coup (idx pair =
+    // Blancs) — reste librement modifiable avant validation.
+    const known = _retransArbValues[String(idx)];
+    _retransArbColor = known ? known.color : (idx % 2 === 0 ? "white" : "black");
+  }
+  _retransRenderHistory();
+}
+
+function _retransArbSetColor(idxRaw, color) {
+  const idx = parseInt(idxRaw, 10);
+  if (_retransArbOpenIdx !== idx) return;
+  _retransArbColor = color;
+  _retransRenderHistory();
+}
+
+function _retransArbCommit(idxRaw, raw) {
+  const idx = parseInt(idxRaw, 10);
+  if (_retransArbOpenIdx !== idx) return; // déjà fermé/annulé entre-temps
+  sendAction({ type: "retranscription_set_arbiter", move_index: idx, color: _retransArbColor, value: raw });
+}
+
+function _retransArbCancel() {
+  _retransArbError = null;
+  _retransArbOpenIdx = null;
+  _retransRenderHistory();
+}
+
+const _RETRANS_ARB_ERR_KEYS = { illisible: "retrans.arb.err_illisible" };
+
+socket.on("retranscription_arbiter_set", (data) => {
+  const idx = data.move_index;
+  if (data.ok) {
+    if (data.value) _retransArbValues[String(idx)] = { color: data.color, minutes: data.value };
+    else delete _retransArbValues[String(idx)];
+    _retransArbError = null;
+    _retransArbOpenIdx = null;
+    _retransRenderHistory();
+    return;
+  }
+  _retransArbError = { idx, message: t(_RETRANS_ARB_ERR_KEYS[data.error] || "retrans.arb.err_illisible") };
+  // Même précaution que socket.on("retranscription_clock_set") ci-dessus :
+  // ne pas détruire le champ encore actif via _retransRenderHistory().
+  const input = document.querySelector(`.retrans-arb-input[data-idx="${idx}"]`);
+  if (!input) { _retransRenderHistory(); return; }
+  let errEl = input.parentElement.querySelector(".retrans-arb-error");
+  if (!errEl) {
+    errEl = document.createElement("span");
+    errEl.className = "retrans-arb-error";
+    input.insertAdjacentElement("afterend", errEl);
+  }
+  errEl.textContent = _retransArbError.message;
+});
+
 function _retransUpdateTurn() {
   const el = document.getElementById("retrans-turn");
   if (!el || !_retransChess) return;
@@ -10517,8 +10702,22 @@ socket.on("retranscription_init", (data) => {
       if (data.move_clocks[k]) _retransClockValues[k] = data.move_clocks[k];
     });
   }
+  // Minutes ajoutées par un arbitre déjà connues (reprise de session,
+  // issue #434, point 2) — même motif que les pendules ci-dessus.
+  _retransArbValues = {};
+  _retransArbOpenIdx = null;
+  _retransArbError = null;
+  if (data.arbiter_additions) {
+    Object.keys(data.arbiter_additions).forEach(k => {
+      const a = data.arbiter_additions[k];
+      if (a) _retransArbValues[k] = { color: a.color, minutes: a.minutes };
+    });
+  }
   if (data.cadence_error) {
     afficherToast(t("retrans.cadence.err_" + data.cadence_error), "warning");
+  }
+  if (data.bonus_error) {
+    afficherToast(t("retrans.bonus.err_" + data.bonus_error), "warning");
   }
   _retransChess = data.fen ? new Chess(data.fen) : new Chess();
   const startParts = (data.fen || "").trim().split(/\s+/);
@@ -10702,6 +10901,7 @@ function retransEndNouvelle() {
     nom: _retransEndData.nom, camp_suggere: _retransEndData.camp_suggere,
     cadence: _retransEndData.cadence, cote_blancs: _retransEndData.cote_blancs,
     cote_noirs: _retransEndData.cote_noirs,
+    bonus_move: _retransEndData.bonus_move, bonus_minutes: _retransEndData.bonus_minutes,
   };
   sendAction({ type: "mode", value: "retranscription" });
 }

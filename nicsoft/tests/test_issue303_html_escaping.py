@@ -325,6 +325,13 @@ SAFE_IDENTIFIERS = {
     # retrans-clk-badge-warn" (ternaire sur un booléen interne juste
     # au-dessus) — jamais de texte externe.
     "badgeClass",
+    # Minutes ajoutées par un arbitre, par coup (issue #434, point 2) :
+    # _retransMoveArbCell() échappe déjà elle-même ses textes i18n
+    # (esc(t(...))) ; son retour est donc un fragment HTML déjà sûr, comme
+    # _retransMoveClkCell() ci-dessus. known.minutes est l'entier déjà
+    # validé par parse_bonus_minutes() côté serveur (jamais un texte libre,
+    # voir retranscription_arbiter_set/_retransArbValues).
+    "_retransMoveArbCell(wIdx)", "_retransMoveArbCell(bIdx)", "known.minutes",
 }
 
 # Préfixes d'appel équivalents à esc( : _pgnLibEsc délègue littéralement à

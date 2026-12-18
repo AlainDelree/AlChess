@@ -1150,5 +1150,14 @@
   "retrans.clk.err_illisible": "Temps illisible — formats acceptés : 12:30, 1:12:30, 12.30",
   "retrans.clk.err_invalide": "Temps invalide — minutes/secondes doivent être entre 0 et 59",
   "retrans.clk.warn_impossible": "Pendule impossible à ce coup — valeur quand même enregistrée",
-  "retrans.cadence.err_illisible": "Cadence illisible — en-tête TimeControl ignoré"
+  "retrans.cadence.err_illisible": "Cadence illisible — en-tête TimeControl ignoré",
+  "retrans.label.bonus_enabled": "Temps ajouté après un coup",
+  "retrans.label.bonus_move": "Coup n°",
+  "retrans.label.bonus_minutes": "Minutes ajoutées",
+  "retrans.bonus.err_illisible": "Temps ajouté illisible — ignoré (TimeControl inchangé)",
+  "retrans.arb.hint": "⚖ Cliquez sur l'icône d'un coup pour noter des minutes ajoutées par l'arbitre",
+  "retrans.arb.placeholder": "min",
+  "retrans.arb.title_ajouter": "Noter des minutes ajoutées par l'arbitre à ce coup",
+  "retrans.arb.title_modifier": "Modifier ou effacer cette note d'arbitre",
+  "retrans.arb.err_illisible": "Minutes illisibles — valeur entière positive attendue"
 }

@@ -1150,5 +1150,14 @@
   "retrans.clk.err_illisible": "Unreadable time — accepted formats: 12:30, 1:12:30, 12.30",
   "retrans.clk.err_invalide": "Invalid time — minutes/seconds must be between 0 and 59",
   "retrans.clk.warn_impossible": "Implausible clock for this move — value recorded anyway",
-  "retrans.cadence.err_illisible": "Unreadable time control — TimeControl header skipped"
+  "retrans.cadence.err_illisible": "Unreadable time control — TimeControl header skipped",
+  "retrans.label.bonus_enabled": "Time added after a move",
+  "retrans.label.bonus_move": "Move no.",
+  "retrans.label.bonus_minutes": "Minutes added",
+  "retrans.bonus.err_illisible": "Unreadable added time — skipped (TimeControl unchanged)",
+  "retrans.arb.hint": "⚖ Click a move's icon to record minutes added by an arbiter",
+  "retrans.arb.placeholder": "min",
+  "retrans.arb.title_ajouter": "Record minutes added by an arbiter at this move",
+  "retrans.arb.title_modifier": "Edit or clear this arbiter note",
+  "retrans.arb.err_illisible": "Unreadable minutes — expected a positive whole number"
 }

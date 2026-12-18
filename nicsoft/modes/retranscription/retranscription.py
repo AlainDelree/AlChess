@@ -79,6 +79,85 @@ def parse_cadence(raw: str) -> tuple[str | None, str | None]:
     return f"{base_seconds}+{incr}", None
 
 
+# ── Temps ajouté après un coup donné (issue #434, point 1) ─────────────────
+# Champ facultatif supplémentaire, indépendant de la cadence ci-dessus :
+# "coup après lequel du temps est ajouté" (typiquement 40, modifiable) et
+# "minutes ajoutées" à ce moment-là. Les deux doivent être renseignés pour
+# que la fonctionnalité s'applique (l'un sans l'autre est traité comme
+# absent, jamais une moitié d'information écrite dans le PGN).
+
+def parse_bonus_move(raw) -> tuple[int | None, str | None]:
+    """Coup après lequel un temps additionnel est ajouté — entier positif,
+    facultatif (None, None) si vide. Jamais bloquant : (None, "illisible")
+    sinon, l'appelant se contente alors d'ignorer tout le bloc bonus."""
+    raw = (raw or "").strip() if isinstance(raw, str) else raw
+    if raw is None or raw == "":
+        return None, None
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        return None, "illisible"
+    if n <= 0:
+        return None, "illisible"
+    return n, None
+
+
+def parse_bonus_minutes(raw) -> tuple[int | None, str | None]:
+    """Minutes ajoutées après le coup déclaré ci-dessus — même contrat que
+    parse_bonus_move() ci-dessus."""
+    return parse_bonus_move(raw)
+
+
+def build_time_control(time_control: str | None, bonus_move: int | None,
+                        bonus_minutes: int | None) -> str | None:
+    """Combine la cadence simple (voir parse_cadence() ci-dessus) avec le
+    temps ajouté après un coup donné (issue #434, point 1) en une étiquette
+    PGN TimeControl à étapes : "<coup>/<base>:<bonus>[+<incrément>]" —
+    syntaxe standard (grammaire PDN/PGN du tag TimeControl : jetons
+    MOVES_SECONDS "coups/secondes", INCREMENTAL "secondes+incrément",
+    étapes séparées par ":"), reprenant l'exemple officiel
+    "40/7200:3600+60" (40 coups en 7200s, puis 3600s pour le reste, +60s
+    d'incrément). L'incrément ne peut PAS se combiner avec une étape
+    "coups/secondes" (le jeton MOVES_SECONDS est "[0-9]+/[0-9]+", sans
+    "+") : il ne peut donc rester que sur l'étape finale — solution la
+    plus simple et la plus compatible (c'est aussi la forme utilisée par
+    des PGN de tournois réels), python-chess ne faisant de toute façon que
+    stocker cette valeur telle quelle, sans la réinterpréter. time_control
+    inchangé (simple "base+incrément") si le bonus n'est pas renseigné (les
+    deux valeurs requises)."""
+    if not time_control or bonus_move is None or bonus_minutes is None:
+        return time_control
+    try:
+        base_seconds, incr = time_control.split("+")
+    except ValueError:
+        return time_control
+    bonus_seconds = bonus_minutes * 60
+    tail = f"{bonus_seconds}+{incr}" if incr and incr != "0" else f"{bonus_seconds}"
+    return f"{bonus_move}/{base_seconds}:{tail}"
+
+
+# ── Minutes ajoutées par un arbitre (issue #434, point 2) ──────────────────
+# Le PGN n'a pas d'étiquette standard pour ça : notée dans le commentaire du
+# coup concerné, en texte lisible, SANS AUCUNE PARENTHÈSE (une parenthèse y
+# serait effacée comme une variante RAV au rechargement côté client, voir
+# _stripPgnRavVariations() dans app.js). Format fixe (jamais traduit,
+# contrairement aux textes d'écran) pour rester reconnu tel quel par
+# _qualiteDeltaFromCommentText() (app.js) quelle que soit la langue de
+# l'interface — même convention que qualiteAnnotation() ("mat perdu",
+# "position déjà décidée"), jamais via t().
+_ARBITER_COLOR_LABELS = {"white": "Blancs", "black": "Noirs"}
+
+
+def format_arbiter_note(minutes: int, color: str) -> str:
+    """Texte lisible noté dans le commentaire du coup concerné — ex.
+    "Arbitre +5 min Noirs". Reconnu par la regex jumelle côté app.js
+    (_ARBITER_NOTE_RE) : ne JAMAIS changer ce format sans adapter les deux
+    côtés (sinon une partie déjà annotée ne serait plus reconnue au
+    rechargement, et relancerait une réanalyse complète)."""
+    label = _ARBITER_COLOR_LABELS.get(color, color)
+    return f"Arbitre +{minutes} min {label}"
+
+
 def _parse_elo(raw) -> str | None:
     """Cote (ELO) facultative : nombre entier positif, sinon ignorée
     silencieusement (en-tête WhiteElo/BlackElo simplement omis)."""
@@ -127,22 +206,25 @@ def _clock_to_seconds(formatted: str) -> int:
 
 
 def clock_plausible(new_seconds: int, base_seconds: int, increment_seconds: int,
-                     n_moves: int) -> bool:
+                     n_moves: int, bonus_seconds: int = 0) -> bool:
     """Règle de plausibilité d'une pendule saisie (issue #433), isolée et
     testable séparément : pour un joueur, une pendule ne peut dépasser
     `base_seconds` (sa pendule précédemment saisie, ou le temps initial de
     la cadence pour sa première pendule saisie) augmenté de l'incrément
-    multiplié par le nombre de coups `n_moves` qu'il a joués depuis. Une
-    pendule à 0 n'est jamais suspecte (fin de pendule). Volontairement
-    simple : une prochaine issue y ajoutera des exceptions (temps ajouté
-    par un arbitre, bonus après un certain coup) sans toucher à l'appelant."""
+    multiplié par le nombre de coups `n_moves` qu'il a joués depuis, et de
+    `bonus_seconds` (issue #434 : temps ajouté après un coup donné et/ou
+    par un arbitre, déjà agrégé par l'appelant — clock_warning() ci-dessous
+    — jamais recalculé ici). Une pendule à 0 n'est jamais suspecte (fin de
+    pendule)."""
     if new_seconds <= 0:
         return True
-    return new_seconds <= base_seconds + increment_seconds * n_moves
+    return new_seconds <= base_seconds + increment_seconds * n_moves + bonus_seconds
 
 
 def clock_warning(move_clocks: dict, idx: int, new_seconds: int,
-                   initial_seconds: int | None, increment_seconds: int) -> bool:
+                   initial_seconds: int | None, increment_seconds: int,
+                   bonus_move: int | None = None, bonus_seconds: int = 0,
+                   arbiter_additions: dict | None = None) -> bool:
     """True si la pendule `new_seconds` saisie au demi-coup `idx` (0 = 1er
     coup des Blancs) est à signaler (avertissement NON bloquant — la
     valeur reste de toute façon acceptée par l'appelant) au regard de
@@ -152,7 +234,19 @@ def clock_warning(move_clocks: dict, idx: int, new_seconds: int,
     des coups intermédiaires n'ont pas de pendule saisie (saisie éparse).
     Si aucune pendule précédente n'existe pour ce joueur ET que le temps
     initial de la cadence est inconnu, aucune base de comparaison : pas
-    d'avertissement."""
+    d'avertissement.
+
+    bonus_move/bonus_seconds (issue #434, point 1) : temps ajouté une fois
+    que le joueur a dépassé ce coup — ajouté au plafond UNE SEULE fois,
+    seulement si ce franchissement a eu lieu entre la pendule précédente
+    (ou le début de partie) et `idx` (jamais encore compté si la pendule
+    précédente était déjà au-delà de ce coup, pour ne jamais compter deux
+    fois le même bonus).
+
+    arbiter_additions (issue #434, point 2) : {str(idx_coup): {"color":
+    "white"/"black", "minutes": int}} — chaque ajout concernant CE joueur
+    et survenu strictement après la pendule précédente (ou dès le début si
+    aucune) et jusqu'à `idx` inclus s'ajoute lui aussi, une seule fois."""
     prev_idx = None
     for k in move_clocks:
         try:
@@ -169,7 +263,27 @@ def clock_warning(move_clocks: dict, idx: int, new_seconds: int,
         n_moves = idx // 2 + 1
     else:
         return False
-    return not clock_plausible(new_seconds, base_seconds, increment_seconds, n_moves)
+
+    extra_seconds = 0
+    prev_movenum = (prev_idx // 2 + 1) if prev_idx is not None else 0
+    cur_movenum = idx // 2 + 1
+    if bonus_move is not None and prev_movenum < bonus_move <= cur_movenum:
+        extra_seconds += bonus_seconds
+    if arbiter_additions:
+        color = "white" if idx % 2 == 0 else "black"
+        for k, addition in arbiter_additions.items():
+            try:
+                k_i = int(k)
+            except (TypeError, ValueError):
+                continue
+            if prev_idx is not None and k_i <= prev_idx:
+                continue
+            if k_i > idx:
+                continue
+            if addition.get("color") == color:
+                extra_seconds += int(addition.get("minutes", 0)) * 60
+
+    return not clock_plausible(new_seconds, base_seconds, increment_seconds, n_moves, extra_seconds)
 
 
 def _display_dir(filepath) -> str:
@@ -243,7 +357,7 @@ def rename_file(old_path: str, new_name: str) -> dict:
 
 
 def _build_pgn(moves_uci: list, headers: dict, start_fen: str | None = None,
-               clocks: list | None = None) -> str:
+               clocks: list | None = None, notes: list | None = None) -> str:
     """Construit le contenu PGN depuis une liste de coups UCI.
 
     start_fen absent/position initiale -> comportement inchangé (pas
@@ -252,11 +366,12 @@ def _build_pgn(moves_uci: list, headers: dict, start_fen: str | None = None,
 
     clocks (issue #424, point 2) : table optionnelle de temps par coup
     (même longueur/ordre que moves_uci, chaque élément "H:MM:SS" ou None) —
-    aucune saisie ne l'alimente encore (écran de retranscription sans
-    horloge), simple provision pour qu'une horloge par coup, une fois
-    saisie par une future issue, soit écrite en "[%clk ...]" sans autre
-    changement ici ; absente ou plus courte que moves_uci -> aucune
-    horloge écrite (jamais devinée/répartie)."""
+    écrit en "[%clk ...]". notes (issue #434, point 2) : même forme, texte
+    lisible déjà formaté (voir format_arbiter_note()) ou None — les deux
+    partagent le même commentaire quand les deux sont présents sur un même
+    coup (jamais deux blocs {}  séparés). Toute table absente ou plus
+    courte que moves_uci -> rien d'écrit pour les coups au-delà (jamais
+    deviné/réparti)."""
     import chess.pgn as _pgn
     import io
     game = _pgn.Game()
@@ -270,8 +385,14 @@ def _build_pgn(moves_uci: list, headers: dict, start_fen: str | None = None,
         move = chess.Move.from_uci(uci)
         node = node.add_variation(move)
         clk = clocks[idx] if clocks and idx < len(clocks) else None
+        note = notes[idx] if notes and idx < len(notes) else None
+        parts = []
         if clk:
-            node.comment = f"[%clk {clk}]"
+            parts.append(f"[%clk {clk}]")
+        if note:
+            parts.append(note)
+        if parts:
+            node.comment = " ".join(parts)
         b.push(move)
     buf = io.StringIO()
     print(game, file=buf)
@@ -301,13 +422,17 @@ def export_partie(moves_uci: list, white: str, black: str,
                   clocks: list | None = None,
                   time_control: str | None = None,
                   white_elo: str | None = None,
-                  black_elo: str | None = None) -> str:
+                  black_elo: str | None = None,
+                  notes: list | None = None) -> str:
     """Sauvegarde une partie de club. Retourne le chemin du fichier.
 
-    clocks : voir `_build_pgn` — provision issue #424, point 2.
-    time_control/white_elo/black_elo (issue #428) : en-têtes TimeControl/
-    WhiteElo/BlackElo, ajoutés seulement s'ils sont fournis (jamais devinés
-    — voir parse_cadence()/_parse_elo() côté appelant)."""
+    clocks/notes : voir `_build_pgn` — notes = minutes ajoutées par un
+    arbitre (issue #434, point 2), déjà mises en forme par
+    format_arbiter_note() côté appelant.
+    time_control/white_elo/black_elo (issue #428, #434) : en-têtes
+    TimeControl/WhiteElo/BlackElo, ajoutés seulement s'ils sont fournis
+    (jamais devinés — voir parse_cadence()/build_time_control()/
+    _parse_elo() côté appelant)."""
     GAMES_DIR.mkdir(parents=True, exist_ok=True)
     base = _safe(event) if event and event != "?" else _safe(f"{white}_vs_{black}")
     if not base:
@@ -326,7 +451,7 @@ def export_partie(moves_uci: list, white: str, black: str,
         headers["WhiteElo"] = white_elo
     if black_elo:
         headers["BlackElo"] = black_elo
-    filepath.write_text(_build_pgn(moves_uci, headers, start_fen, clocks), encoding="utf-8")
+    filepath.write_text(_build_pgn(moves_uci, headers, start_fen, clocks, notes), encoding="utf-8")
     if DEBUG_MODE: print(f"[RETRANSCRIPTION] Partie sauvegardée : {filepath}")
     return str(filepath)
 
@@ -410,6 +535,11 @@ def run_retranscription(config: dict,
     cadence     = config.get("cadence", "")
     cote_blancs = config.get("cote_blancs")
     cote_noirs  = config.get("cote_noirs")
+    # Temps ajouté après un coup donné (issue #434, point 1) : texte brut
+    # lui aussi (convertis par parse_bonus_move()/parse_bonus_minutes() au
+    # moment de l'export) — facultatif, indépendant de la cadence ci-dessus.
+    bonus_move_raw    = config.get("bonus_move", "")
+    bonus_minutes_raw = config.get("bonus_minutes", "")
     # Position de départ (issue #401, point 2) : initiale (défaut, inchangé),
     # FEN collé, composée avec l'éditeur, ou lue sur l'échiquier physique —
     # le choix est déjà résolu en un FEN unique côté frontend/menu avant
@@ -419,6 +549,7 @@ def run_retranscription(config: dict,
     # Reprendre une session en cours si demandé
     moves_uci = []
     move_clocks = {}  # {str(index_demi_coup): "H:MM:SS"} — jamais deviné (issue #428, point 2)
+    arbiter_additions = {}  # {str(idx): {"color": "white"/"black", "minutes": int}} (issue #434, point 2)
     if config.get("resume"):
         saved = load_session()
         if saved:
@@ -434,6 +565,8 @@ def run_retranscription(config: dict,
             cadence     = saved.get("cadence", cadence)
             cote_blancs = saved.get("cote_blancs", cote_blancs)
             cote_noirs  = saved.get("cote_noirs", cote_noirs)
+            bonus_move_raw    = saved.get("bonus_move", bonus_move_raw)
+            bonus_minutes_raw = saved.get("bonus_minutes", bonus_minutes_raw)
 
     start_board = chess.Board(start_fen) if start_fen else chess.Board()
     board = start_board.copy()
@@ -446,16 +579,31 @@ def run_retranscription(config: dict,
                 logger.warning(f"load_session : coup sauvegardé invalide ({uci}), reprise arrêtée après {len(moves_uci)} coups : {e}")
                 break
         if DEBUG_MODE: print(f"[RETRANSCRIPTION] Session reprise — {len(moves_uci)} coups")
-        # Temps restants déjà saisis — ignore toute entrée orpheline au-delà
-        # des coups effectivement rejoués (reprise interrompue ci-dessus).
+        # Temps restants/ajouts arbitre déjà saisis — ignore toute entrée
+        # orpheline au-delà des coups effectivement rejoués (reprise
+        # interrompue ci-dessus).
         move_clocks = {
             k: v for k, v in (saved.get("move_clocks") or {}).items()
+            if k.isdigit() and int(k) < len(moves_uci)
+        }
+        arbiter_additions = {
+            k: v for k, v in (saved.get("arbiter_additions") or {}).items()
             if k.isdigit() and int(k) < len(moves_uci)
         }
 
     time_control, cadence_error = parse_cadence(cadence)
     white_elo = _parse_elo(cote_blancs)
     black_elo = _parse_elo(cote_noirs)
+    # Temps ajouté après un coup donné (issue #434, point 1) : facultatif,
+    # ignoré en bloc (pas d'erreur bloquante, juste un avertissement côté
+    # client) si l'une des deux valeurs est illisible ou absente.
+    bonus_move, bonus_move_error = parse_bonus_move(bonus_move_raw)
+    bonus_minutes, bonus_minutes_error = parse_bonus_minutes(bonus_minutes_raw)
+    bonus_error = bonus_move_error or bonus_minutes_error
+    if bonus_move is None or bonus_minutes is None:
+        bonus_move, bonus_minutes = None, None
+    bonus_seconds_warning = (bonus_minutes * 60) if bonus_minutes else 0
+    time_control = build_time_control(time_control, bonus_move, bonus_minutes)
     # Temps initial/incrément (secondes) pour l'avertissement de pendule
     # impossible (issue #433) — inconnus (None/0) si pas de cadence valide,
     # auquel cas clock_warning() se contente d'un avertissement absent pour
@@ -478,7 +626,8 @@ def run_retranscription(config: dict,
             "date": date, "event": event, "result": result,
             "nom": nom, "camp_suggere": camp, "start_fen": start_fen,
             "cadence": cadence, "cote_blancs": cote_blancs, "cote_noirs": cote_noirs,
-            "move_clocks": move_clocks,
+            "bonus_move": bonus_move_raw, "bonus_minutes": bonus_minutes_raw,
+            "move_clocks": move_clocks, "arbiter_additions": arbiter_additions,
         })
 
     def _export(final_result, init_moves=None):
@@ -486,8 +635,12 @@ def run_retranscription(config: dict,
             return export_exercice(moves_uci, nom, camp, init_moves or [], start_fen)
         else:
             clocks = [move_clocks.get(str(i)) for i in range(len(moves_uci))]
+            notes = [
+                format_arbiter_note(a["minutes"], a["color"]) if (a := arbiter_additions.get(str(i))) else None
+                for i in range(len(moves_uci))
+            ]
             return export_partie(moves_uci, white, black, date, event, final_result,
-                                 start_fen, clocks, time_control, white_elo, black_elo)
+                                 start_fen, clocks, time_control, white_elo, black_elo, notes)
 
     # État initial → frontend — "fen" est la position de DÉPART (avant tout
     # coup, y compris ceux déjà rejoués par une reprise de session) : le
@@ -503,7 +656,9 @@ def run_retranscription(config: dict,
         "moves": moves_uci,
         "fen": start_board.fen(),
         "move_clocks": move_clocks,
+        "arbiter_additions": arbiter_additions,
         "cadence_error": cadence_error,
+        "bonus_error": bonus_error,
     })
 
     # Boucle principale
@@ -551,6 +706,7 @@ def run_retranscription(config: dict,
                 removed_idx = len(moves_uci) - 1
                 moves_uci.pop()
                 move_clocks.pop(str(removed_idx), None)
+                arbiter_additions.pop(str(removed_idx), None)
                 board.pop()
                 vb.game_board = board.copy()
                 _save()
@@ -583,13 +739,42 @@ def run_retranscription(config: dict,
                         move_clocks.pop(str(idx), None)
                     else:
                         if clock_warning(move_clocks, idx, _clock_to_seconds(formatted),
-                                          initial_seconds, increment_seconds):
+                                          initial_seconds, increment_seconds,
+                                          bonus_move, bonus_seconds_warning, arbiter_additions):
                             warning = "implausible"
                         move_clocks[str(idx)] = formatted
                     _save()
                     send_event("retranscription_clock_set", {
                         "ok": True, "move_index": idx, "value": formatted,
                         "warning": warning,
+                    })
+
+        elif atype == "retranscription_set_arbiter":
+            # Minutes ajoutées par un arbitre, sur un coup donné et pour le
+            # joueur concerné (issue #434, point 2) — valeur vide ->
+            # effacement ; jamais bloquant pour la partie elle-même, voir
+            # format_arbiter_note() pour le texte écrit dans le PGN.
+            idx   = action.get("move_index")
+            color = action.get("color")
+            raw   = action.get("value", "")
+            if not isinstance(idx, int) or idx < 0 or idx >= len(moves_uci) or color not in ("white", "black"):
+                send_event("retranscription_arbiter_set", {
+                    "ok": False, "move_index": idx, "error": "illisible",
+                })
+            else:
+                minutes, err = parse_bonus_minutes(raw if isinstance(raw, str) else str(raw or ""))
+                if err:
+                    send_event("retranscription_arbiter_set", {
+                        "ok": False, "move_index": idx, "error": err,
+                    })
+                else:
+                    if minutes is None:
+                        arbiter_additions.pop(str(idx), None)
+                    else:
+                        arbiter_additions[str(idx)] = {"color": color, "minutes": minutes}
+                    _save()
+                    send_event("retranscription_arbiter_set", {
+                        "ok": True, "move_index": idx, "color": color, "value": minutes,
                     })
 
         elif atype == "retranscription_save_continue":
@@ -628,6 +813,7 @@ def run_retranscription(config: dict,
                 "white": white, "black": black, "date": date, "event": event,
                 "nom": nom, "camp_suggere": camp,
                 "cadence": cadence, "cote_blancs": cote_blancs, "cote_noirs": cote_noirs,
+                "bonus_move": bonus_move_raw, "bonus_minutes": bonus_minutes_raw,
             })
             running = False
 

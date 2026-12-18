@@ -1150,5 +1150,14 @@
   "retrans.clk.err_illisible": "Zeit nicht lesbar — akzeptierte Formate: 12:30, 1:12:30, 12.30",
   "retrans.clk.err_invalide": "Ungültige Zeit — Minuten/Sekunden müssen zwischen 0 und 59 liegen",
   "retrans.clk.warn_impossible": "Unplausible Uhrzeit für diesen Zug — Wert trotzdem gespeichert",
-  "retrans.cadence.err_illisible": "Bedenkzeit nicht lesbar — TimeControl-Header übersprungen"
+  "retrans.cadence.err_illisible": "Bedenkzeit nicht lesbar — TimeControl-Header übersprungen",
+  "retrans.label.bonus_enabled": "Zeitzugabe nach einem Zug",
+  "retrans.label.bonus_move": "Zug Nr.",
+  "retrans.label.bonus_minutes": "Zugegebene Minuten",
+  "retrans.bonus.err_illisible": "Zeitzugabe nicht lesbar — übersprungen (TimeControl unverändert)",
+  "retrans.arb.hint": "⚖ Klicken Sie auf das Symbol eines Zugs, um vom Schiedsrichter zugegebene Minuten einzutragen",
+  "retrans.arb.placeholder": "Min.",
+  "retrans.arb.title_ajouter": "Vom Schiedsrichter zugegebene Minuten bei diesem Zug eintragen",
+  "retrans.arb.title_modifier": "Diese Schiedsrichter-Notiz ändern oder löschen",
+  "retrans.arb.err_illisible": "Minuten nicht lesbar — positive ganze Zahl erwartet"
 }
