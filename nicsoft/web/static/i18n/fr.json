@@ -1149,5 +1149,6 @@
   "retrans.clk.title_modifier": "Modifier ou effacer ce temps",
   "retrans.clk.err_illisible": "Temps illisible — formats acceptés : 12:30, 1:12:30, 12.30",
   "retrans.clk.err_invalide": "Temps invalide — minutes/secondes doivent être entre 0 et 59",
+  "retrans.clk.warn_impossible": "Pendule impossible à ce coup — valeur quand même enregistrée",
   "retrans.cadence.err_illisible": "Cadence illisible — en-tête TimeControl ignoré"
 }

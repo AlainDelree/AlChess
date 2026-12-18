@@ -9920,10 +9920,14 @@ let _retransPlayerData = null;  // {mode, camp_suggere, black, white} pour re-re
 // de demi-coup): "H:MM:SS"}, uniquement les coups réellement saisis
 // (jamais d'interpolation). _retransClkOpenIdx : index du champ en édition
 // (un seul à la fois), ou null. _retransClkError : {idx, message} pour le
-// champ en édition seulement, ou null.
+// champ en édition seulement, ou null. _retransClockWarnings : {str(idx):
+// true} pour les pendules acceptées mais signalées comme impossibles
+// (issue #433) — persiste après fermeture du champ, contrairement à
+// _retransClkError qui ne concerne que le champ encore ouvert.
 let _retransClockValues = {};
 let _retransClkOpenIdx  = null;
 let _retransClkError    = null;
+let _retransClockWarnings = {};
 
 // Écran de fin de retranscription (issue #406) — remplace le retour direct
 // au menu après mat/pat/nulle/fin choisie. _retransEndData porte le dernier
@@ -10412,7 +10416,12 @@ function _retransMoveClkCell(san, idx) {
       html += `<span class="retrans-clk-error">${esc(_retransClkError.message)}</span>`;
     }
   } else if (known) {
-    html += `<span class="retrans-clk-badge" data-action="retrans_clk_toggle" data-idx="${idx}" title="${esc(t("retrans.clk.title_modifier"))}">⏱ ${esc(known)}</span>`;
+    const warn = !!_retransClockWarnings[String(idx)];
+    const badgeClass = warn ? "retrans-clk-badge retrans-clk-badge-warn" : "retrans-clk-badge";
+    html += `<span class="${badgeClass}" data-action="retrans_clk_toggle" data-idx="${idx}" title="${esc(t("retrans.clk.title_modifier"))}">⏱ ${esc(known)}</span>`;
+    if (warn) {
+      html += `<span class="retrans-clk-warn">${esc(t("retrans.clk.warn_impossible"))}</span>`;
+    }
   } else {
     html += `<button type="button" class="retrans-clk-btn" data-action="retrans_clk_toggle" data-idx="${idx}" title="${esc(t("retrans.clk.title_ajouter"))}">⏱</button>`;
   }
@@ -10445,6 +10454,8 @@ socket.on("retranscription_clock_set", (data) => {
   if (data.ok) {
     if (data.value) _retransClockValues[String(idx)] = data.value;
     else delete _retransClockValues[String(idx)];
+    if (data.value && data.warning) _retransClockWarnings[String(idx)] = true;
+    else delete _retransClockWarnings[String(idx)];
     _retransClkError = null;
     _retransClkOpenIdx = null;
     _retransRenderHistory();
@@ -10498,6 +10509,7 @@ socket.on("retranscription_init", (data) => {
   // remis à zéro à chaque VRAIE nouvelle série, puis réalimentés si le
   // serveur en renvoie (session reprise).
   _retransClockValues = {};
+  _retransClockWarnings = {};
   _retransClkOpenIdx = null;
   _retransClkError = null;
   if (data.move_clocks) {
@@ -10549,7 +10561,10 @@ socket.on("retranscription_move", (data) => {
 socket.on("retranscription_undo", (data) => {
   _retransMoves.pop();
   _retransUciLine = data.moves_uci_line || "";
-  if (typeof data.cleared_move_index === "number") delete _retransClockValues[String(data.cleared_move_index)];
+  if (typeof data.cleared_move_index === "number") {
+    delete _retransClockValues[String(data.cleared_move_index)];
+    delete _retransClockWarnings[String(data.cleared_move_index)];
+  }
   _retransClkOpenIdx = null; _retransClkError = null;
   if (_retransChess) _retransChess.load(data.fen);
   retransRenderBoard(data.fen, null, null);

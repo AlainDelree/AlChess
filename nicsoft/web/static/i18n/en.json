@@ -1149,5 +1149,6 @@
   "retrans.clk.title_modifier": "Edit or clear this time",
   "retrans.clk.err_illisible": "Unreadable time — accepted formats: 12:30, 1:12:30, 12.30",
   "retrans.clk.err_invalide": "Invalid time — minutes/seconds must be between 0 and 59",
+  "retrans.clk.warn_impossible": "Implausible clock for this move — value recorded anyway",
   "retrans.cadence.err_illisible": "Unreadable time control — TimeControl header skipped"
 }

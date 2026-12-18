@@ -320,6 +320,11 @@ SAFE_IDENTIFIERS = {
     # est l'index de demi-coup reçu en paramètre — toujours un entier de
     # boucle, jamais du texte externe.
     "_retransMoveClkCell(w, wIdx)", "_retransMoveClkCell(b, bIdx)", "idx",
+    # Pendule impossible signalée (issue #433) : badgeClass vaut toujours
+    # l'un des deux littéraux fixes "retrans-clk-badge"/"retrans-clk-badge
+    # retrans-clk-badge-warn" (ternaire sur un booléen interne juste
+    # au-dessus) — jamais de texte externe.
+    "badgeClass",
 }
 
 # Préfixes d'appel équivalents à esc( : _pgnLibEsc délègue littéralement à

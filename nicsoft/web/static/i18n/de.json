@@ -1149,5 +1149,6 @@
   "retrans.clk.title_modifier": "Diese Zeit ändern oder löschen",
   "retrans.clk.err_illisible": "Zeit nicht lesbar — akzeptierte Formate: 12:30, 1:12:30, 12.30",
   "retrans.clk.err_invalide": "Ungültige Zeit — Minuten/Sekunden müssen zwischen 0 und 59 liegen",
+  "retrans.clk.warn_impossible": "Unplausible Uhrzeit für diesen Zug — Wert trotzdem gespeichert",
   "retrans.cadence.err_illisible": "Bedenkzeit nicht lesbar — TimeControl-Header übersprungen"
 }

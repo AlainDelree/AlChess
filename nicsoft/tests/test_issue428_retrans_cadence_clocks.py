@@ -237,7 +237,7 @@ def test_temps_saisi_uniquement_sur_le_coup_concerne(tmp_path, monkeypatch):
         send_event, get_action, set_vb, web_server,
     )
     clk_events = [d for (n, d) in events if n == "retranscription_clock_set"]
-    assert clk_events[0] == {"ok": True, "move_index": 0, "value": "0:12:30"}
+    assert clk_events[0] == {"ok": True, "move_index": 0, "value": "0:12:30", "warning": None}
 
     _, game = _saved_pgn(events)
     node = game.next()
@@ -284,7 +284,7 @@ def test_effacement_d_un_temps_deja_saisi(tmp_path, monkeypatch):
         send_event, get_action, set_vb, web_server,
     )
     clk_events = [d for (n, d) in events if n == "retranscription_clock_set"]
-    assert clk_events[-1] == {"ok": True, "move_index": 0, "value": None}
+    assert clk_events[-1] == {"ok": True, "move_index": 0, "value": None, "warning": None}
     _, game = _saved_pgn(events)
     assert game.next().clock() is None
 

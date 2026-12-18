@@ -119,6 +119,59 @@ def parse_clock_time(raw: str) -> tuple[str | None, str | None]:
     return f"{h}:{mm:02d}:{ss:02d}", None
 
 
+def _clock_to_seconds(formatted: str) -> int:
+    """Convertit un temps au format "H:MM:SS" (déjà validé par
+    parse_clock_time) en secondes totales."""
+    h, mm, ss = formatted.split(":")
+    return int(h) * 3600 + int(mm) * 60 + int(ss)
+
+
+def clock_plausible(new_seconds: int, base_seconds: int, increment_seconds: int,
+                     n_moves: int) -> bool:
+    """Règle de plausibilité d'une pendule saisie (issue #433), isolée et
+    testable séparément : pour un joueur, une pendule ne peut dépasser
+    `base_seconds` (sa pendule précédemment saisie, ou le temps initial de
+    la cadence pour sa première pendule saisie) augmenté de l'incrément
+    multiplié par le nombre de coups `n_moves` qu'il a joués depuis. Une
+    pendule à 0 n'est jamais suspecte (fin de pendule). Volontairement
+    simple : une prochaine issue y ajoutera des exceptions (temps ajouté
+    par un arbitre, bonus après un certain coup) sans toucher à l'appelant."""
+    if new_seconds <= 0:
+        return True
+    return new_seconds <= base_seconds + increment_seconds * n_moves
+
+
+def clock_warning(move_clocks: dict, idx: int, new_seconds: int,
+                   initial_seconds: int | None, increment_seconds: int) -> bool:
+    """True si la pendule `new_seconds` saisie au demi-coup `idx` (0 = 1er
+    coup des Blancs) est à signaler (avertissement NON bloquant — la
+    valeur reste de toute façon acceptée par l'appelant) au regard de
+    clock_plausible() ci-dessus. `move_clocks` : pendules déjà saisies
+    {str(idx): "H:MM:SS"}, SANS celle en cours de saisie. La "pendule
+    précédente" du même joueur est la dernière saisie pour lui, même si
+    des coups intermédiaires n'ont pas de pendule saisie (saisie éparse).
+    Si aucune pendule précédente n'existe pour ce joueur ET que le temps
+    initial de la cadence est inconnu, aucune base de comparaison : pas
+    d'avertissement."""
+    prev_idx = None
+    for k in move_clocks:
+        try:
+            k_i = int(k)
+        except ValueError:
+            continue
+        if k_i < idx and k_i % 2 == idx % 2 and (prev_idx is None or k_i > prev_idx):
+            prev_idx = k_i
+    if prev_idx is not None:
+        base_seconds = _clock_to_seconds(move_clocks[str(prev_idx)])
+        n_moves = (idx - prev_idx) // 2
+    elif initial_seconds is not None:
+        base_seconds = initial_seconds
+        n_moves = idx // 2 + 1
+    else:
+        return False
+    return not clock_plausible(new_seconds, base_seconds, increment_seconds, n_moves)
+
+
 def _display_dir(filepath) -> str:
     """Dossier d'un fichier sauvegardé, lisible pour l'écran de fin (issue
     #406) : relatif à APP_DIR (ex. "games/Transcription"), jamais le chemin
@@ -403,6 +456,17 @@ def run_retranscription(config: dict,
     time_control, cadence_error = parse_cadence(cadence)
     white_elo = _parse_elo(cote_blancs)
     black_elo = _parse_elo(cote_noirs)
+    # Temps initial/incrément (secondes) pour l'avertissement de pendule
+    # impossible (issue #433) — inconnus (None/0) si pas de cadence valide,
+    # auquel cas clock_warning() se contente d'un avertissement absent pour
+    # toute première pendule saisie (aucune base de comparaison).
+    initial_seconds, increment_seconds = None, 0
+    if time_control:
+        try:
+            _base_s, _incr_s = time_control.split("+")
+            initial_seconds, increment_seconds = int(_base_s), int(_incr_s)
+        except ValueError:
+            pass
 
     vb = VirtualBoard()
     vb.game_board = board.copy()
@@ -514,13 +578,18 @@ def run_retranscription(config: dict,
                         "ok": False, "move_index": idx, "error": err,
                     })
                 else:
+                    warning = None
                     if formatted is None:
                         move_clocks.pop(str(idx), None)
                     else:
+                        if clock_warning(move_clocks, idx, _clock_to_seconds(formatted),
+                                          initial_seconds, increment_seconds):
+                            warning = "implausible"
                         move_clocks[str(idx)] = formatted
                     _save()
                     send_event("retranscription_clock_set", {
                         "ok": True, "move_index": idx, "value": formatted,
+                        "warning": warning,
                     })
 
         elif atype == "retranscription_save_continue":

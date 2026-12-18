@@ -1619,6 +1619,11 @@
 /* Cadence/cotes facultatives (issue #428) */
 .retrans-cotes-row { display: flex; gap: 0.5rem; }
 .retrans-cotes-col { flex: 1; min-width: 0; }
+/* Cote Blancs/Noirs (issue #433) : pas de spinner haut/bas — une cote vaut
+   en général plus de 1000, augmenter de 1 en 1 n'a aucun intérêt. */
+.retrans-cote-input { -moz-appearance: textfield; }
+.retrans-cote-input::-webkit-outer-spin-button,
+.retrans-cote-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 
 /* ── Écran "Retranscription" — partie en cours (issue #231) ── */
 .retrans-game-left { width: 13.75rem; display: flex; flex-direction: column; gap: 0.625rem; }
@@ -1635,6 +1640,11 @@
 .retrans-clk-badge { color: #1a2a3a; font-size: 0.7rem; cursor: pointer; margin-left: 0.1875rem; border-bottom: 1px dotted #3a5a7a; white-space: nowrap; }
 .retrans-clk-input { width: 3.75rem; font-size: 0.7rem; padding: 0.0625rem 0.25rem; margin-left: 0.1875rem; border: 1px solid #7a9ab8; border-radius: 0.1875rem; background: #a0b8d0; color: #1a2a3a; }
 .retrans-clk-error { color: #c0392b; font-size: 0.68rem; display: block; margin-top: 0.125rem; }
+/* Pendule acceptée mais signalée comme impossible (issue #433) — jamais
+   bloquant, juste visuellement distinct de retrans-clk-error (rouge,
+   refus) : orange, même convention que .toast-warning. */
+.retrans-clk-badge-warn { border-bottom-color: #ff9800; }
+.retrans-clk-warn { color: #ff9800; font-size: 0.68rem; display: block; margin-top: 0.125rem; }
 .retrans-game-center { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
 .retrans-game-player-top { font-size: 0.85rem; font-weight: 600; color: #445; padding: 0.25rem 0; text-align: center; width: 100%; }
 .retrans-game-board-wrapper { min-width: 0; display: flex; flex-direction: row; border:2px solid #a0b8d0; border-radius: 0.25rem; overflow: hidden; }
