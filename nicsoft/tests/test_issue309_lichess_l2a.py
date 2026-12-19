@@ -526,7 +526,7 @@ def test_pgn_sauvegarde_avec_bons_entetes_et_pas_sur_annulation(monkeypatch, tmp
     game, _, _ = _make_game(player_name="Vous", level=4, clock_limit_s=600, clock_increment_s=0)
     monkeypatch.setattr(game_mod, "build_final_path", lambda mode, gtype, white, black: str(tmp_path / "out.pgn"))
 
-    def fake_save(headers=None, moves=None, comments=None, output_path=None):
+    def fake_save(headers=None, moves=None, comments=None, output_path=None, start_fen=None):
         saved.append((dict(headers), output_path))
     monkeypatch.setattr(game_mod, "build_and_save_pgn", fake_save)
 

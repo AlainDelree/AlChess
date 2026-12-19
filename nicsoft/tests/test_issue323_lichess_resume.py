@@ -222,18 +222,43 @@ def test_get_ongoing_games_variante_non_standard_non_reprenable(monkeypatch):
     assert result["games"][0]["unresumable_reason"] == "variant"
 
 
-def test_get_ongoing_games_ignore_la_correspondance(monkeypatch):
-    """Point 1 : seule la cadence par correspondance (délai en jours par
-    coup) est ignorée, via le champ `speed` (confirmé présent dans la
-    doc officielle lichess-org/api, schémas GameEventInfo.yaml/Speed.yaml,
-    lus le 14/11/2026) — elle durerait des jours et bloquerait AlChess
-    indéfiniment si elle comptait comme « en cours »."""
+def test_get_ongoing_games_correspondance_est_listee_et_reprenable(monkeypatch):
+    """Issue #436, point 1 : depuis cette issue, une partie `speed=
+    "correspondence"` (sans pendule, y compris contre l'IA — un essai réel
+    d'Alain l'a confirmé pour une partie IA sans pendule) N'EST PLUS
+    ignorée : avant #436, elle l'était (motif : bloquerait AlChess
+    indéfiniment si elle comptait comme « en cours ») — mais cela la
+    rendait invisible au garde-fou "une seule partie à la fois", cause
+    réelle du bug observé (nouvelle partie demandée alors qu'une partie
+    IA sans pendule restait ouverte -> Lichess a renvoyé CETTE partie
+    plutôt que d'en créer une neuve). Elle est maintenant listée et
+    reprenable (`isBoardCompatible` est vacueusement vrai sans
+    `clockConfig`, voir le commentaire de _RESUMABLE_VARIANTS, client.py)."""
     correspondence = _nowplaying_ai_standard(game_id="corr00001", speed="correspondence")
     monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({
         "nbMyTurn": 1, "nowPlaying": [correspondence],
     }))
     result = lichess_client.get_ongoing_games("lip_x")
-    assert result == {"status": "ok", "games": [], "total": 0}
+    assert result["status"] == "ok"
+    assert result["total"] == 1
+    assert result["games"][0]["speed"] == "correspondence"
+    assert result["games"][0]["resumable"] is True
+    assert result["games"][0]["unresumable_reason"] is None
+
+
+def test_get_ongoing_games_position_personnalisee_est_reprenable(monkeypatch):
+    """Issue #436, point 2 : la variante "fromPosition" (position de départ
+    personnalisée, mêmes règles que les échecs standard) est désormais
+    reprenable comme "standard" — avant #436, elle était marquée
+    "unresumable_reason: variant" à tort."""
+    from_position = _nowplaying_ai_standard(game_id="fp000001", speed="correspondence")
+    from_position["variant"] = {"key": "fromPosition", "name": "From Position"}
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({
+        "nbMyTurn": 1, "nowPlaying": [from_position],
+    }))
+    result = lichess_client.get_ongoing_games("lip_x")
+    assert result["games"][0]["resumable"] is True
+    assert result["games"][0]["unresumable_reason"] is None
 
 
 def test_get_ongoing_games_classique_90_30_compte_normalement(monkeypatch):

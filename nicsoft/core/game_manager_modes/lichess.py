@@ -2281,11 +2281,17 @@ def _run_lichess_resume(token, game_id, player_name, known_color="", _error=None
         # rouge) : ce 0 devenait la valeur de départ des pendules
         # (LichessGame.__init__) et n'était jamais corrigé si l'événement de
         # flux suivant manquait lui aussi de wtime/btime (même absence pour
-        # une correspondance). Point 1 ci-dessus exclut déjà ces parties de
-        # la liste proposée ; en défense supplémentaire, le temps RESTANT
-        # réel (state.wtime/state.btime, déjà présents dans l'aperçu
-        # gameFull) est transmis à LichessGame pour servir de valeur de
-        # départ fiable — plus jamais un 0 par défaut silencieux.
+        # une correspondance). Issue #436 : une vraie correspondance
+        # (humaine, délai en jours) n'a tout simplement pas de wtime/btime
+        # (`clock_known` reste faux, temps affiché comme inconnu — "—",
+        # inchangé) ; une partie SANS PENDULE (y compris contre l'IA,
+        # desormais elle aussi listée/reprenable, voir client.py) porte au
+        # contraire un wtime/btime réel : la sentinelle "illimité"
+        # (2147483647 ms, LICHESS_UNLIMITED_CLOCK_MS, modes/lichess/game.py)
+        # — jamais 0. En défense supplémentaire, le temps RESTANT réel
+        # (state.wtime/state.btime, déjà présents dans l'aperçu gameFull)
+        # est transmis à LichessGame pour servir de valeur de départ fiable
+        # — plus jamais un 0 par défaut silencieux.
         clock = full_event.get("clock")
         clock_limit_s = int((clock or {}).get("initial") or 0) // 1000
         clock_increment_s = int((clock or {}).get("increment") or 0) // 1000

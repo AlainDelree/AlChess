@@ -56,23 +56,44 @@ _PLAYING_TIMEOUT_S = 6
 QUICK_CHECK_TIMEOUT_S = 3
 _MAX_RESPONSE_BYTES = 65536
 
-# Issue #325, point 1 : seul le type de cadence ("speed", distinct de la
-# source ou de la variante) distingue de façon fiable une partie en temps
-# réel — même très longue (ex. classique 90+30, cadence qu'Alain veut
-# surtout jouer) — d'une partie par correspondance (délai en jours par
-# coup, qui durerait des jours et bloquerait AlChess indéfiniment si elle
-# comptait comme « en cours »). Valeurs officielles du champ `speed`
-# (doc/specs/schemas/Speed.yaml, dépôt lichess-org/api, lu le 14/11/2026via
-# `gh api search/code` + lecture du fichier) : ultraBullet, bullet, blitz,
-# rapid, classical, correspondence — seule la dernière est ignorée ici.
-_IGNORED_SPEED = "correspondence"
+# Issue #436, point 1 : une partie par correspondance (`speed`=
+# "correspondence" — doc/specs/schemas/Speed.yaml, dépôt lichess-org/api)
+# N'EST PLUS ignorée ici depuis cette issue. Avant #436, elle l'était
+# (`_IGNORED_SPEED`, retiré) au motif qu'elle durerait des jours et
+# bloquerait AlChess indéfiniment si elle comptait comme « en cours » —
+# mais cette même catégorie couvre AUSSI toute partie SANS pendule, y
+# compris contre l'IA (un essai réel d'Alain, 2026-12, l'a confirmé : une
+# partie IA niveau 1 créée depuis une position personnalisée, sans
+# pendule, portait `speed="correspondence"`). Exclue de la liste, elle
+# échappait entièrement au garde-fou "une seule partie à la fois"
+# (_refuse_create_if_games_ongoing, game_manager_modes/lichess.py) : une
+# nouvelle partie IA demandée pendant qu'elle restait ouverte a fait
+# répondre Lichess avec CETTE MÊME partie déjà entamée (plutôt qu'une
+# vraie partie neuve) — AlChess l'a alors traitée comme neuve, d'où
+# l'échiquier affiché à la position de départ standard, l'historique vide,
+# et un coup refusé par Lichess. Le risque de blocage reste couvert
+# autrement depuis #436 : la partie apparaît désormais dans la liste des
+# parties en cours avec un bouton "Terminer" (annulation/abandon, choix
+# explicite d'Alain) plutôt que d'être invisible.
+#
+# Compatibilité Board API (lu dans
+# `modules/game/src/main/Game.scala::isBoardCompatible` +
+# `modules/core/src/main/game/misc.scala`, le 14/11/2026) :
+#   game.clockConfig.forall(c => Speed(c) >= Speed.Rapid || ...)
+# — une partie SANS configuration d'horloge (clockConfig absent, le cas de
+# TOUTE partie "correspondence", pendule ou pas) satisfait ce test de façon
+# vacueuse (Option.forall sur None vaut toujours vrai en Scala) : elle est
+# donc TOUJOURS compatible Board API, quels que soient la source ou
+# l'adversaire — voir _is_board_compatible ci-dessous.
 
 # "Reprenable" (issue #325 point 3 ; étendu aux parties humaines par
-# l'issue #333, point 1) : seule la variante standard est reprise par
+# l'issue #333, point 1 ; à la position personnalisée par #436, point 2) :
+# seules les variantes "standard" et "fromPosition" (mêmes règles que les
+# échecs standard, seule la position de départ diffère) sont reprises par
 # LichessGame aujourd'hui — les autres (Chess960, Horde...) restent
 # listées (pour qu'Alain les termine) mais affichées avec l'explication
 # « variante non standard » côté interface, jamais masquées.
-_RESUMABLE_VARIANT = "standard"
+_RESUMABLE_VARIANTS = frozenset({"standard", "fromPosition"})
 
 # Compatibilité avec l'API Board (issue #333, point 1) : établie par
 # lecture du code source public de lila (dépôt GitHub lichess-org/lila,
@@ -95,15 +116,18 @@ _RESUMABLE_VARIANT = "standard"
 #     || ((game.hasAi || source == Friend || source == Api) && Speed(c) >= Speed.Blitz)
 #   )
 #
-# — une partie SANS pendule (correspondance) satisfait toujours ce test
-# (`forall` sur `None`), mais ces parties sont déjà écartées plus haut
-# (_IGNORED_SPEED) : hors sujet ici. Pour les parties à pendule restantes :
+# — une partie SANS pendule (correspondance, `speed="correspondence"`)
+# satisfait toujours ce test (`forall` sur `None`, donc vacueusement vrai —
+# issue #436, point 1 : ces parties ne sont PLUS écartées en amont depuis
+# cette issue, voir le commentaire de _RESUMABLE_VARIANTS ci-dessus) :
+# toujours board-compatible, quels que soient source/adversaire. Pour les
+# parties à pendule restantes :
 #   - rapid/classical  : toujours reprenable, quelle que soit la source ;
 #   - blitz            : reprenable seulement si créée par un défi direct
 #                         ("friend") ou via l'API ("api") — PAS depuis le
 #                         lobby/un pool/un tournoi/arena/swiss ;
 #   - bullet/ultraBullet : jamais reprenable (aucune exception, même IA).
-_BOARD_SPEEDS_ALWAYS = frozenset({"rapid", "classical"})
+_BOARD_SPEEDS_ALWAYS = frozenset({"rapid", "classical", "correspondence"})
 _BOARD_SPEED_AT_BLITZ = "blitz"
 _BOARD_SOURCES_AT_BLITZ = frozenset({"friend", "api"})
 
@@ -274,14 +298,15 @@ def get_ongoing_games(token: str) -> dict:
     board:play. Délai d'attente court (_PLAYING_TIMEOUT_S) : cet appel ne
     doit jamais retarder longtemps l'affichage de l'écran de menu.
 
-    Seules les parties par correspondance sont ignorées (_IGNORED_SPEED
-    ci-dessus) : une partie en temps réel, même très longue (classique
-    90+30, par exemple), reste une candidate normale. Toutes les autres
-    parties en cours sont retournées (contre l'IA ou contre un humain,
-    créée par AlChess ou ailleurs — lichess.org, téléphone —, variante non
-    standard...), avec un indicateur `resumable` (True pour toute partie en
-    variante standard que l'interface Board de Lichess accepterait de
-    jouer — voir `_is_board_compatible` ci-dessus, issue #333 point 1) et
+    Issue #436, point 1 : plus aucune partie n'est ignorée ici (la
+    correspondance l'était avant cette issue — voir le commentaire de
+    _RESUMABLE_VARIANTS ci-dessus) — TOUTES les parties en cours sont
+    retournées (contre l'IA ou contre un humain, créée par AlChess ou
+    ailleurs — lichess.org, téléphone —, variante non standard, avec ou
+    sans pendule...), avec un indicateur `resumable` (True pour toute
+    partie en variante standard/position personnalisée que l'interface
+    Board de Lichess accepterait de jouer — voir `_is_board_compatible`
+    ci-dessus, issue #333 point 1 ; #436 point 2) et
     `unresumable_reason` ("variant"/"speed"/None) expliquant pourquoi une
     partie non reprenable l'est : à l'appelant de les afficher toutes
     (issue #325, point 2/3) plutôt que d'en masquer certaines
@@ -329,7 +354,7 @@ def get_ongoing_games(token: str) -> dict:
 
     candidates = [
         g for g in (data.get("nowPlaying") or [])
-        if isinstance(g, dict) and g.get("gameId") and g.get("speed") != _IGNORED_SPEED
+        if isinstance(g, dict) and g.get("gameId")
     ]
     games = []
     for g in candidates:
@@ -337,7 +362,7 @@ def get_ongoing_games(token: str) -> dict:
         ai_level = opponent.get("ai")
         speed = g.get("speed", "")
         source = g.get("source", "")
-        variant_ok = (g.get("variant") or {}).get("key") == _RESUMABLE_VARIANT
+        variant_ok = (g.get("variant") or {}).get("key") in _RESUMABLE_VARIANTS
         speed_ok = _is_board_compatible(speed, source, ai_level is not None)
         # Raison exacte affichée côté interface (issue #333, point 1) —
         # la variante est vérifiée en premier : une partie en variante non

@@ -358,6 +358,19 @@ def pgn_time_control(clock_limit_s: int, clock_increment_s: int) -> str:
     return f"{clock_limit_s}+{clock_increment_s}"
 
 
+#  Issue #436, point 3 : une partie SANS pendule (correspondance, y compris
+# contre l'IA) n'est jamais absente de wtime/btime côté Lichess — elle porte
+# la sentinelle Integer.MAX_VALUE côté lila (2147483647 ms, jamais un vrai
+# temps restant), affichée telle quelle avant cette issue (ex. "35791:24").
+LICHESS_UNLIMITED_CLOCK_MS = 2147483647
+
+
+def is_unlimited_clock_ms(ms) -> bool:
+    """Vrai si `ms` est la sentinelle "illimité" ci-dessus — jamais une
+    approximation par seuil, toujours cette valeur exacte (issue #436)."""
+    return ms is not None and ms >= LICHESS_UNLIMITED_CLOCK_MS
+
+
 def format_lichess_clock_ms(remaining_ms: float) -> str:
     """Formate un temps restant (ms) en « H:MM:SS » façon Lichess
     (`[%clk ...]`), avec un chiffre décimal sous 10 secondes — forme
@@ -584,6 +597,15 @@ class LichessGame(threading.Thread):
         self.cadence_key = cadence_key
 
         self.board = chess.Board()
+        # Issue #436, point 2 : FEN de la position de DÉPART réelle (gameFull
+        # ["initialFen"], jamais "startpos") quand la partie a commencé depuis
+        # une position personnalisée — None pour une partie standard. Posée
+        # par _apply_game_full (seul endroit où self.board est reconstruit
+        # depuis zéro) ; réutilisée par _history_from_board/_save_pgn pour
+        # que l'historique/le PGN rejouent depuis la même position que
+        # self.board, jamais depuis chess.Board() standard par défaut (cause
+        # réelle de l'historique vide/coup refusé observée par Alain).
+        self._initial_board_fen = None
         # Issue #421, point 1 : horloge (temps restant du joueur qui vient
         # de jouer, convention Lichess, incrément inclus) par coup déjà
         # appliqué à self.board — même longueur que self.board.move_stack,
@@ -1743,7 +1765,21 @@ class LichessGame(threading.Thread):
         # le savoir avant un futur changement d'état réel (ex. retour de
         # l'adversaire).
         self._check_opponent_takeback(state)
-        self.board = chess.Board()
+        # Issue #436, point 2 : gameFull porte "initialFen" = "startpos" pour
+        # une partie standard, ou un FEN réel pour une partie commencée
+        # depuis une position personnalisée (variante "fromPosition" —
+        # schéma officiel GameFullEvent.yaml) — jamais ignoré : self.board
+        # repartait toujours de chess.Board() standard avant cette issue,
+        # d'où l'échiquier à la position de départ standard/l'historique
+        # vide/le coup refusé par Lichess constatés par Alain lors d'une
+        # reprise depuis une telle position.
+        initial_fen_raw = (event.get("initialFen") or "").strip()
+        if initial_fen_raw and initial_fen_raw != "startpos":
+            self.board = chess.Board(initial_fen_raw)
+            self._initial_board_fen = self.board.fen()
+        else:
+            self.board = chess.Board()
+            self._initial_board_fen = None
         self._move_clocks = []
         self._moves_applied = 0
         self._apply_new_moves(state, initial=True)
@@ -1963,7 +1999,12 @@ class LichessGame(threading.Thread):
             # peut contenir plusieurs coups anciens, wtime/btime ne
             # reflétant alors que l'instant présent, pas chaque coup).
             remaining_ms = state.get("wtime") if last_mover_color == "white" else state.get("btime")
-            if remaining_ms is not None:
+            # Issue #436, point 3 : partie sans pendule -> sentinelle
+            # "illimité" (2147483647 ms), jamais un vrai temps restant —
+            # aucune étiquette "[%clk ...]" écrite dans ce cas (None reste
+            # ignoré par build_and_save_pgn/build_review_pgn, comme une
+            # horloge inconnue).
+            if remaining_ms is not None and not is_unlimited_clock_ms(remaining_ms):
                 self._move_clocks[-1] = format_lichess_clock_ms(remaining_ms)
         if last_mover_color is None:
             return None
@@ -2083,9 +2124,16 @@ class LichessGame(threading.Thread):
             "flux Lichess (figée, avant les deux premiers coups)"
         )
         self._maybe_log_clock(white_ms, black_ms, self._clock_turn, source, force=force)
+        # Issue #436, point 3 : partie sans pendule (sentinelle "illimité",
+        # voir is_unlimited_clock_ms) -> affichage dédié ("∞", app.js), sans
+        # compte à rebours ni alerte de temps bas — jamais confondu avec
+        # `known=False` (horloge inconnue, cas différent de #325 point 7).
+        unlimited = self._clock_known and (
+            is_unlimited_clock_ms(self._clock_white_ms) or is_unlimited_clock_ms(self._clock_black_ms)
+        )
         send_event("lichess_clock", {
             "white_ms": white_ms, "black_ms": black_ms, "turn": self._clock_turn,
-            "known": self._clock_known,
+            "known": self._clock_known, "unlimited": unlimited,
         })
         if self._first_move_deadline_active:
             deadline_elapsed_s = max(0.0, now - self._first_move_expiration_ref)
@@ -3318,8 +3366,15 @@ class LichessGame(threading.Thread):
         `_move_clocks`/`format_lichess_clock_ms` — None si inconnue, jamais
         devinée) permet à l'écran d'analyse d'afficher/réexporter les
         horloges dès la fin de partie, sans repasser par le PGN enregistré
-        sur disque."""
-        b = chess.Board()
+        sur disque.
+
+        Issue #436, point 2 : rejoue depuis `self._initial_board_fen`
+        (position de départ réelle de self.board, voir _apply_game_full) —
+        jamais chess.Board() standard par défaut, sinon self.board.move_stack
+        (coups joués depuis une position personnalisée) produirait des FEN
+        incohérents, voire une exception de python-chess."""
+        initial_fen = getattr(self, "_initial_board_fen", None)
+        b = chess.Board(initial_fen) if initial_fen else chess.Board()
         fens = [b.fen()]
         moves = []
         # getattr (jamais self._move_clocks directement) : certains tests
@@ -3387,6 +3442,11 @@ class LichessGame(threading.Thread):
             build_and_save_pgn(
                 headers=headers, moves=list(self.board.move_stack), comments=comments,
                 output_path=final_path,
+                # Issue #436, point 2 : position de départ réelle (None pour
+                # une partie standard) — jamais une position standard
+                # supposée pour une partie commencée depuis une position
+                # personnalisée (voir self._initial_board_fen, _apply_game_full).
+                start_fen=self._initial_board_fen,
             )
             logger.info("Lichess : PGN enregistré (%s).", final_path)
         except Exception as exc:

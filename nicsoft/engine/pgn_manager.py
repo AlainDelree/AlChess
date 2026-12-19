@@ -200,13 +200,19 @@ def save_game(game, output_path):
 
 def build_and_save_pgn(headers=None, moves=None, comments=None,
                        base_dir=None, mode="human", prefix="game",
-                       output_path=None):
+                       output_path=None, start_fen=None):
     """
     Construit et sauvegarde un PGN.
     Rapide : pas de vérification de légalité, les coups viennent
     directement du game_board validé par python-chess.
+
+    start_fen (issue #436, point 2) : transmis tel quel à
+    build_game_from_moves (absent/position initiale -> comportement
+    inchangé) — pour qu'une partie commencée depuis une position
+    personnalisée (ex. Lichess, variante "fromPosition") s'enregistre avec
+    les en-têtes SetUp/FEN voulus, jamais une position standard supposée.
     """
-    game = build_game_from_moves(headers=headers, moves=moves, comments=comments)
+    game = build_game_from_moves(headers=headers, moves=moves, comments=comments, start_fen=start_fen)
 
     if output_path is None:
         # Fallback legacy

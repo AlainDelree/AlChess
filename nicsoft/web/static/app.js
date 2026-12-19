@@ -3877,19 +3877,23 @@ function _lichessRenderClock(data) {
   const topIsTurn = _lichessClockRowsSwapped
     ? (data.turn === currentPlayerColor)
     : (data.turn !== currentPlayerColor);
-  // Issue #325, point 7 : temps restant inconnu (champ absent côté Lichess,
-  // ex. partie par correspondance qui aurait échappé au filtre de la liste)
+  // Issue #325, point 7 : temps restant inconnu (champ absent côté Lichess)
   // → jamais un "0:00" en rouge mensonger, un tiret neutre à la place.
   const known = data.known !== false;
+  // Issue #436, point 3 : partie SANS pendule (Lichess envoie la sentinelle
+  // "illimité", voir game.py::is_unlimited_clock_ms) → "∞" pour les deux
+  // camps, jamais un compte à rebours ("35791:24" avant cette issue) ni
+  // l'alerte "is-low" (temps bas n'a aucun sens ici).
+  const unlimited = known && !!data.unlimited;
   if (clockTop) {
-    clockTop.textContent = known ? _lichessFormatClock(topMs) : "—";
+    clockTop.textContent = unlimited ? "∞" : (known ? _lichessFormatClock(topMs) : "—");
     clockTop.classList.toggle("is-turn", known && topIsTurn);
-    clockTop.classList.toggle("is-low", known && topMs < 20000);
+    clockTop.classList.toggle("is-low", known && !unlimited && topMs < 20000);
   }
   if (clockBottom) {
-    clockBottom.textContent = known ? _lichessFormatClock(bottomMs) : "—";
+    clockBottom.textContent = unlimited ? "∞" : (known ? _lichessFormatClock(bottomMs) : "—");
     clockBottom.classList.toggle("is-turn", known && !topIsTurn);
-    clockBottom.classList.toggle("is-low", known && bottomMs < 20000);
+    clockBottom.classList.toggle("is-low", known && !unlimited && bottomMs < 20000);
   }
 }
 
@@ -6497,6 +6501,12 @@ function _lichessOngoingGameCard(game) {
   const minutes = seconds !== null ? Math.max(0, Math.round(seconds / 60)) : null;
   const parts = [t(colorKey), t(speedKey), t(turnKey)];
   if (minutes !== null) parts.push(t("lichess.reprise_minutes_restantes", { minutes }));
+  // Issue #436, point 1 : nombre de coups déjà joués, quand l'information
+  // est disponible (déduite du FEN courant, comme _ply_count_from_fen côté
+  // serveur) — notamment utile pour une partie sans pendule (aucune
+  // minute restante affichée ci-dessus dans ce cas).
+  const plies = _lichessPlyCountFromFen(game.fen);
+  if (plies !== null) parts.push(t("lichess.reprise_coups_joues", { n: plies }));
   detail.textContent = parts.join(" — ") + " — ";
   const opponentSpan = document.createElement("strong");
   const opponentName = game.opponent || t("lichess.ia_niveau", { level: game.ai_level || "?" });
@@ -6593,16 +6603,39 @@ function lichessResumeGame(gameId) {
   sendAction({ type: "start_lichess_resume", game_id: id, color });
 }
 
-// Abandon depuis la liste des parties en cours (issue #325, point 3) —
-// confirmation explicite « irréversible », même modal générique que
+// Même seuil que _ply_count_from_fen/abandon_lichess_game côté serveur
+// (game_manager_modes/lichess.py) — décision RÉELLE toujours prise
+// là-bas (FEN relu au moment de l'action, toujours plus frais que celui
+// de cette liste) : ce calcul ne sert qu'à annoncer à l'avance, dans la
+// modale de confirmation, ce qui va se passer (issue #436, point 1 —
+// « le message dit ce qui va se passer : annulation ou abandon »).
+const _LICHESS_ONGOING_ABORT_MAX_PLIES = 2;
+
+function _lichessPlyCountFromFen(fen) {
+  const parts = (fen || "").split(" ");
+  if (parts.length < 6) return null;
+  const sideToMove = parts[1];
+  const fullmove = parseInt(parts[5], 10);
+  if ((sideToMove !== "w" && sideToMove !== "b") || !Number.isFinite(fullmove)) return null;
+  return 2 * (fullmove - 1) + (sideToMove === "b" ? 1 : 0);
+}
+
+// Abandon depuis la liste des parties en cours (issue #325, point 3 ;
+// message annonçant annulation/abandon par #436, point 1) — confirmation
+// explicite « irréversible », même modal générique que
 // ouvrirModalAbandonner() (modal-title/modal-confirm/modal-btns-standard).
 function ouvrirModalAbandonOngoing(gameId, opponent) {
   if (!gameId) return;
   const std  = document.getElementById("modal-btns-standard");
   const coul = document.getElementById("modal-btns-couleur");
-  document.getElementById("modal-title").textContent = t("lichess.abandon_confirmer_titre", { opponent: opponent || "?" });
+  const game = _lichessOngoingGames.find(g => g.game_id === gameId);
+  const plies = game ? _lichessPlyCountFromFen(game.fen) : null;
+  const willAbort = plies !== null && plies < _LICHESS_ONGOING_ABORT_MAX_PLIES;
+  const titleKey  = willAbort ? "lichess.annuler_confirmer_titre"  : "lichess.abandon_confirmer_titre";
+  const btnKey    = willAbort ? "lichess.annuler_confirmer_bouton" : "lichess.abandon_confirmer_bouton";
+  document.getElementById("modal-title").textContent = t(titleKey, { opponent: opponent || "?" });
   const btn = document.getElementById("modal-confirm");
-  btn.textContent = t("lichess.abandon_confirmer_bouton");
+  btn.textContent = t(btnKey);
   btn.className   = "btn btn-warning";
   btn.onclick = () => { fermerModal(); sendAction({ type: "lichess_abandon_ongoing", game_id: gameId }); };
   if (std)  std.style.display  = "flex";
