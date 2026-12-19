@@ -1072,18 +1072,30 @@ class LichessGame(threading.Thread):
                     self._game_log.state_change(f"nulle proposée par {self.player_name} — requête envoyée (draw/yes).")
                     send_event("lichess_draw_proposed", {})
             elif atype == "lichess_draw_accept":
+                # Issue #438 : le bandeau « l'adversaire propose la nulle »
+                # (lichess-draw-offer-banner) n'est masqué côté navigateur
+                # que par l'événement lichess_draw_offered(offered=False),
+                # normalement envoyé par _apply_game_state() quand
+                # l'indicateur change à la réception d'un état Lichess. Ici,
+                # l'indicateur interne passe directement à False SANS
+                # passer par un état reçu — le changement n'est donc jamais
+                # détecté là-bas, et sans cet envoi explicite ici, le
+                # bandeau restait affiché indéfiniment après la réponse.
                 self._draw_offered_by_opponent = False
                 self._user_just_accepted_draw = True
                 self._clear_opponent_alert_leds("nulle acceptée par l'utilisateur")
+                send_event("lichess_draw_offered", {"offered": False})
                 if self._safe_client_call(lambda: self.client.answer_draw(self.game_id, True)):
-                    logger.info("Lichess : nulle acceptée par %s (offre de l'adversaire).", self.player_name)
-                    self._game_log.state_change(f"nulle acceptée par {self.player_name} (offre de l'adversaire).")
+                    logger.info("Lichess : offre de nulle de l'adversaire acceptée par %s.", self.player_name)
+                    self._game_log.state_change(f"offre de nulle de l'adversaire acceptée par {self.player_name}.")
             elif atype == "lichess_draw_refuse":
+                # Même correctif que lichess_draw_accept ci-dessus (#438).
                 self._draw_offered_by_opponent = False
                 self._clear_opponent_alert_leds("nulle refusée par l'utilisateur")
+                send_event("lichess_draw_offered", {"offered": False})
                 if self._safe_client_call(lambda: self.client.answer_draw(self.game_id, False)):
-                    logger.info("Lichess : nulle refusée par %s (offre de l'adversaire).", self.player_name)
-                    self._game_log.state_change(f"nulle refusée par {self.player_name} (offre de l'adversaire).")
+                    logger.info("Lichess : offre de nulle de l'adversaire refusée par %s.", self.player_name)
+                    self._game_log.state_change(f"offre de nulle de l'adversaire refusée par {self.player_name}.")
             elif atype == "lichess_promotion_choice" and self._pending_promotion is not None:
                 self._submit_promotion(action.get("piece", "q"))
             elif atype == "lichess_claim_victory":
