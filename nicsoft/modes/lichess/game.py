@@ -713,6 +713,11 @@ class LichessGame(threading.Thread):
         self._replication_promotion = None
         self._replication_substitute_candidate = None
         self._replication_substitute_candidate_since = 0.0
+        # Issue #437 : dernière lecture physique brute déjà journalisée
+        # pendant l'attente de réplication d'un coup adverse — voir
+        # _log_replication_board_change (jamais une ligne par lecture, ~1
+        # toutes les 50ms, seulement à chaque CHANGEMENT).
+        self._replication_last_logged_fen = None
         self._pending_promotion = None
         # Issue #429 : pièce actuellement reconnue sur la case d'arrivée
         # pendant une promotion en attente (lettre uci "q"/"r"/"b"/"n", ou
@@ -2278,7 +2283,20 @@ class LichessGame(threading.Thread):
         lecture stable MOVE_STABLE_DELAY_S (comme un coup physique normal,
         #386) d'une pièce du bon camp mais d'un autre type sur la case
         d'arrivée — ET aucune autre case différente de la cible —, elle
-        devient la pièce de remplacement."""
+        devient la pièce de remplacement.
+
+        Issue #437 : un PION sur la case d'arrivée n'est jamais retenu comme
+        candidat, quelle que soit sa stabilité — c'est l'état intermédiaire
+        normal du geste naturel (pion posé sur la case de promotion, puis
+        remplacé par la pièce choisie), pas une pièce de remplacement
+        délibérée ; contrairement à _maybe_register_promotion_substitute
+        (propre promotion), aucun clic explicite ne confirme ici une
+        intention de remplacement permanent. Avant cette exclusion, un pion
+        laissé quelques instants sur la case déclenchait à tort un
+        remplaçant "pion représente la dame", terminant la réplication avant
+        que la vraie pièce ne soit posée — la case redevenait ensuite vide
+        pendant l'échange, lu comme une position illégale (cause réelle de
+        l'échec d'Alain sur une promotion adverse, partie classée, 2026-12)."""
         to_sq, color, virtual_type = self._replication_promotion
         diffs = _differing_squares(self._replication_target_fen, normalized_fen)
         if diffs != [chess.square_name(to_sq)]:
@@ -2290,7 +2308,10 @@ class LichessGame(threading.Thread):
         except ValueError:
             return
         piece = hw.piece_at(to_sq)
-        if piece is None or piece.color != color or piece.piece_type == virtual_type:
+        if (
+            piece is None or piece.color != color or piece.piece_type == virtual_type
+            or piece.piece_type == chess.PAWN
+        ):
             self._replication_substitute_candidate = None
             self._replication_substitute_candidate_since = 0.0
             return
@@ -2602,6 +2623,14 @@ class LichessGame(threading.Thread):
     def _start_opponent_replication_wait(self, uci: str) -> None:
         self._awaiting_physical_replication = True
         self._replication_target_fen = self.board.board_fen()
+        # Issue #437 : trace de suivi dédiée (coup attendu + cible) — voir
+        # _log_replication_board_change ci-dessous pour la suite, et
+        # docs/contexte/lichess.md pour le format attendu d'une séquence.
+        self._replication_last_logged_fen = None
+        self._game_log.board_change(
+            f"coup adverse {uci} reçu — décision : attente de réplication physique "
+            f"(cible {self._replication_target_fen})."
+        )
         # Issue #432 : si ce coup adverse est une promotion, retient la
         # case/couleur/type virtuel pour accepter une pièce de remplacement
         # si l'utilisateur n'a pas de réserve pour la reproduire physiquement
@@ -2626,8 +2655,25 @@ class LichessGame(threading.Thread):
         except (ValueError, IndexError) as exc:
             logger.debug("LED coup adverse (Lichess) échouée : %s", exc)
 
+    def _log_replication_board_change(self, hardware_fen: str, normalized: str) -> None:
+        """Issue #437 : une ligne par lecture physique CHANGÉE seulement
+        (jamais à chaque lecture, ~1 toutes les POLL_DELAY_S) pendant
+        l'attente de réplication d'un coup adverse — pour qu'un échec soit
+        diagnosticable depuis le journal (ce que l'écran attendait, ce qui a
+        été lu, la décision prise). Avant cette issue, cette phase ne
+        laissait AUCUNE trace."""
+        if hardware_fen == self._replication_last_logged_fen:
+            return
+        self._replication_last_logged_fen = hardware_fen
+        if normalized == self._replication_target_fen:
+            decision = "position conforme — décision : réplication acceptée."
+        else:
+            decision = f"ne correspond pas encore à la cible {self._replication_target_fen} — décision : attente."
+        self._game_log.board_change(f"réplication coup adverse — position lue {hardware_fen} — {decision}")
+
     def _check_replication(self, hardware_fen: str) -> None:
         normalized = self._normalize_hardware_fen(hardware_fen)
+        self._log_replication_board_change(hardware_fen, normalized)
         if normalized == self._replication_target_fen:
             self._finish_replication()
             return
