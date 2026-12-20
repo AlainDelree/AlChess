@@ -60,6 +60,9 @@ Les vérifications minimales avant de continuer à travailler.
 □ Chigorine ligne 1 → compléter la ligne → retour menu
 □ Retourner dans Exercices → re-cliquer Chigorine ligne 1 → réaction (BUG récent)
 □ Exercice drill → compléter → retour → même drill → réaction
+□ Mes lignes → replier un groupe (clic en-tête/flèche) → cartes masquées, case du groupe fonctionne toujours
+□ Mes lignes → replier un groupe → changer d'onglet puis revenir → reste replié
+□ Mes lignes → replier un groupe → retour menu → rouvrir Exercices → reste replié
 ```
 
 ### Retranscription

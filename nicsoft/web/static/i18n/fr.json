@@ -439,6 +439,8 @@
   "exercices.jouer_noirs": "♚ Noirs",
   "exercices.drill_selection": "{sel} / {total} lignes sélectionnées",
   "exercices.desc_importee": "Importé depuis {source}",
+  "exercices.replier_groupe": "Replier le groupe",
+  "exercices.deplier_groupe": "Déplier le groupe",
   "outils.aucun_pgn": "Aucun fichier .pgn sélectionné.",
   "outils.pgn_import_ok": "✓ {n} ligne(s) importée(s) sur {total}.",
   "outils.pgn_aucune_import": "✗ Aucune ligne importée.",

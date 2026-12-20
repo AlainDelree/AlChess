@@ -439,6 +439,8 @@
   "exercices.jouer_noirs": "♚ Schwarz",
   "exercices.drill_selection": "{sel} / {total} Linien ausgewählt",
   "exercices.desc_importee": "Importiert von {source}",
+  "exercices.replier_groupe": "Gruppe einklappen",
+  "exercices.deplier_groupe": "Gruppe ausklappen",
   "outils.aucun_pgn": "Keine .pgn-Datei ausgewählt.",
   "outils.pgn_import_ok": "✓ {n} Linie(n) von {total} importiert.",
   "outils.pgn_aucune_import": "✗ Keine Linien importiert.",
