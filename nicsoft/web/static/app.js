@@ -8818,6 +8818,43 @@ function exLancer(ouvertureId) {
   });
 }
 
+// Pli/dépli des groupes d'ouverture (issue #439) — mémorisé dans
+// localStorage (même mécanisme que niclink_show_legal/niclink_lichess_
+// puzzle_mode, voir plus haut dans ce fichier), donc conservé en changeant
+// d'onglet, en revenant au menu et après un redémarrage du programme —
+// jamais côté serveur. Clé de la map = groupId (slug restreint à
+// [a-zA-Z0-9_-], voir exRenderMesLignes), JAMAIS le nom brut de
+// l'ouverture : il sert aussi d'id DOM/argument JS inline, donc l'échapper
+// à ce niveau suit la même règle que pour ces usages. Groupe absent de la
+// map (première fois, ou nouvelle ouverture importée) = déplié par défaut.
+let _exMeslCollapsed = {};
+try {
+  _exMeslCollapsed = JSON.parse(localStorage.getItem("niclink_ex_meslignes_collapsed") || "{}") || {};
+} catch (e) {
+  _exMeslCollapsed = {};
+}
+
+function _exMeslSaveCollapsed() {
+  localStorage.setItem("niclink_ex_meslignes_collapsed", JSON.stringify(_exMeslCollapsed));
+}
+
+// Clic sur l'en-tête (ou la flèche) d'un groupe : replie/déplie ses cartes,
+// sans toucher à la case à cocher du groupe (stoppée en amont par son
+// propre onclick, voir exRenderMesLignes) — les deux actions restent
+// séparées, comme demandé par l'issue #439.
+function exToggleGroupCollapse(groupId) {
+  const collapsed = !_exMeslCollapsed[groupId];
+  _exMeslCollapsed[groupId] = collapsed;
+  _exMeslSaveCollapsed();
+  const cards = document.getElementById(`${groupId}-cards`);
+  const arrow = document.getElementById(`${groupId}-arrow`);
+  if (cards) cards.style.display = collapsed ? "none" : "";
+  if (arrow) {
+    arrow.textContent = collapsed ? "▸" : "▾";
+    arrow.title = collapsed ? t("exercices.deplier_groupe") : t("exercices.replier_groupe");
+  }
+}
+
 function exRenderMesLignes(lignes) {
   _exMesLignes = lignes;
   const list = document.getElementById("ex-ouvertures-list");
@@ -8843,18 +8880,26 @@ function exRenderMesLignes(lignes) {
     // (onchange="...('${groupId}')") — un remplacement qui ne retirerait que
     // les espaces laisserait passer un nom de ligne contenant un guillemet.
     const groupId = `drill-group-${group.replace(/[^a-zA-Z0-9_-]+/g, '_')}`;
+    const collapsed = !!_exMeslCollapsed[groupId];
     const section = document.createElement("div");
     section.style.cssText = "margin-bottom:12px;";
     const header = document.createElement("div");
-    header.style.cssText = "display:flex; align-items:center; gap:8px; padding:6px 0 4px; border-bottom:1px solid #0f3460; margin-bottom:6px;";
+    header.style.cssText = "display:flex; align-items:center; gap:8px; padding:6px 0 4px; border-bottom:1px solid #0f3460; margin-bottom:6px; cursor:pointer;";
+    header.title = collapsed ? t("exercices.deplier_groupe") : t("exercices.replier_groupe");
+    header.onclick = () => exToggleGroupCollapse(groupId);
     header.innerHTML = `
       <input type="checkbox" id="${groupId}" class="ex-drill-group-check"
         style="accent-color:#e94560; width:16px; height:16px; cursor:pointer;"
+        onclick="event.stopPropagation()"
         onchange="exDrillToggleGroup('${groupId}', this.checked)">
-      <label for="${groupId}" style="font-size:0.85rem; font-weight:700; color:#e94560; letter-spacing:1px; text-transform:uppercase; cursor:pointer;">
+      <span id="${groupId}-arrow" style="color:#778; font-size:0.7rem; width:0.9em; display:inline-block; text-align:center;">${collapsed ? "▸" : "▾"}</span>
+      <span style="font-size:0.85rem; font-weight:700; color:#e94560; letter-spacing:1px; text-transform:uppercase;">
         ${esc(group)} <span style="color:#556; font-weight:400; font-size:0.75rem;">(${t("exercices.n_lignes", {n: items.length})})</span>
-      </label>`;
+      </span>`;
     section.appendChild(header);
+    const cardsWrap = document.createElement("div");
+    cardsWrap.id = `${groupId}-cards`;
+    cardsWrap.style.display = collapsed ? "none" : "";
     items.forEach((o, idx) => {
       const card = document.createElement("div");
       card.style.cssText = "background:#16213e; border:1px solid #0f3460; border-radius:8px; padding:12px 14px; margin-bottom:8px; transition:border-color 0.2s;";
@@ -8881,8 +8926,9 @@ function exRenderMesLignes(lignes) {
           <button class="btn btn-continuer" style="flex:1; margin-bottom:0; padding:6px; font-size:0.82rem;"
             onclick="event.stopPropagation(); _exColor='black'; exLancer('${o.id}')">${t("exercices.jouer_noirs")}</button>
         </div>`;
-      section.appendChild(card);
+      cardsWrap.appendChild(card);
     });
+    section.appendChild(cardsWrap);
     list.appendChild(section);
   });
   exDrillUpdateCount();

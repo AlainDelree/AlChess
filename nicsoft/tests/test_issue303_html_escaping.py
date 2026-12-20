@@ -253,6 +253,9 @@ SAFE_IDENTIFIERS = {
     # Glyphes/flags internes (toujours une valeur d'un ensemble fixe)
     "sym", "star", "side", "isOpen ? \"▲\" : \"▼\"",
     "isVariant ? \"#1a2a3a\" : \"#e0e0e0\"", "isVariant ? \"cc\" : \"88\"",
+    # Flèche plier/déplier d'un groupe « Mes lignes » (issue #439) : booléen
+    # interne (_exMeslCollapsed[groupId], jamais du texte externe).
+    "collapsed ? \"▸\" : \"▾\"",
     "m.star?700:400", "campIcon", "disabled", "r.doublon ? \"\" : \"\"",
     # Fragments HTML déjà construits en amont à partir de sources sûres
     "badge", "miniBoard", "img", "initInfo", "status", "campLabel", "label",
