@@ -1412,6 +1412,7 @@
     .toast.toast-success { border-color: #4caf50; color: #4caf50; }
     .toast.toast-warning { border-color: #ff9800; color: #ff9800; }
     .toast.toast-info    { border-color: #e94560; color: #1a2a3a; }
+    .toast.toast-error    { border-color: #c0392b; color: #c0392b; }
 
     /* ── Responsive ──
        Un seul palier de bascule (res-small, < 1024px, voir index.html) :

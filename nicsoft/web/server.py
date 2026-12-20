@@ -705,6 +705,39 @@ def on_action(data):
         # menu, config, exercices, exercice_running → boucle principale
         menu_queue.put(data)
 
+
+@socketio.on_error_default
+def _on_socketio_unexpected_error(e):
+    """Filet de sécurité générique (issue #445) — toute exception non prévue
+    levée par un gestionnaire @socketio.on(...) (ex. on_action,
+    on_analyser_pgn...) atterrit ici plutôt que de se propager en silence :
+    sans ce filet, flask_socketio.SocketIO._handle_event() ré-élève
+    l'exception telle quelle, et le logger socket.io par défaut est
+    désactivé (SocketIO(..., logger=False) implicite) — la requête
+    disparaissait donc jusqu'ici sans AUCUNE trace ni réponse au navigateur.
+    Trace complète consignée (sys.exc_info() reste valide ici : appelé par
+    flask_socketio depuis le except: qui l'a capturée) ; même message
+    générique que le filet côté page (toast.erreur_inattendue), sans
+    jamais changer _app_state ni l'écran affiché."""
+    nom_evenement = getattr(request, "event", {}).get("message", "?")
+    logger.error(
+        "[WEB] Exception non gérée dans le gestionnaire socket.io \"%s\" : %s",
+        nom_evenement, e, exc_info=True,
+    )
+    emit("unexpected_error", {"message_key": "toast.erreur_inattendue"})
+
+
+@socketio.on("client_error")
+def on_client_error(data):
+    """Reçoit une erreur JS non interceptée côté page (issue #445) et la
+    consigne — jamais de changement d'état. Le message est tronqué
+    (contenu : classe/texte d'erreur JS + fichier/ligne, jamais une donnée
+    personnelle ni un jeton — ceux-ci ne sont de toute façon jamais envoyés
+    au navigateur, voir docs/contexte/architecture.md)."""
+    detail = str((data or {}).get("detail", ""))[:500]
+    logger.error("[WEB] Erreur JS non interceptée côté page : %s", detail)
+
+
 @socketio.on("virtual_move")
 def on_virtual_move(data):
     """

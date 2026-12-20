@@ -361,6 +361,7 @@
   "toast.board_not_found": "Board connection lost.",
   "toast.position_timeout": "Initial position not reached (timeout).",
   "toast.engine_error": "Chess engine unavailable.",
+  "toast.erreur_inattendue": "An unexpected error occurred. See the log for details.",
   "toast.lichess_no_token": "No Lichess token saved — set one up in Settings.",
   "toast.lichess_invalid_token": "Lichess token rejected — check it in Settings.",
   "toast.lichess_missing_scope": "This Lichess token is not allowed to play (board:play).",

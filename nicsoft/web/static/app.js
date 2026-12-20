@@ -2184,6 +2184,58 @@ socket.on("disconnect", () => {
   _socketConnected = false;
 });
 
+// ── Filet de sécurité générique — erreur inattendue (issue #445) ───────────
+// Toute erreur JS non attrapée ou promesse rejetée affiche un simple toast
+// (jamais de changement d'écran ni d'état) et est journalisée côté serveur
+// (message tronqué — un message/fichier/ligne d'erreur JS ne contient ni
+// donnée personnelle ni jeton : ceux-ci ne sont de toute façon jamais
+// envoyés au navigateur, voir docs/contexte/architecture.md). Limité en
+// fréquence (espacement minimal entre deux toasts) et sans doublons (une
+// même erreur répétée en boucle n'est journalisée qu'une fois par fenêtre
+// de temps) — sinon une erreur JS qui se reproduit à chaque frame noierait
+// l'utilisateur de toasts et le journal de lignes identiques.
+const _UNEXPECTED_TOAST_MIN_GAP_MS = 8000;
+const _UNEXPECTED_LOG_DEDUP_MS = 30000;
+let _lastUnexpectedToastAt = 0;
+const _lastUnexpectedLogAt = new Map();  // signature -> horodatage du dernier envoi
+
+function _showUnexpectedErrorToast() {
+  const now = Date.now();
+  if (now - _lastUnexpectedToastAt < _UNEXPECTED_TOAST_MIN_GAP_MS) return;
+  _lastUnexpectedToastAt = now;
+  afficherToast(t("toast.erreur_inattendue"), "error");
+}
+
+function _reportClientError(signature, detail) {
+  const now = Date.now();
+  const last = _lastUnexpectedLogAt.get(signature) || 0;
+  if (now - last < _UNEXPECTED_LOG_DEDUP_MS) return;
+  _lastUnexpectedLogAt.set(signature, now);
+  try { socket.emit("client_error", { detail: String(detail).slice(0, 500) }); }
+  catch (e) { /* best-effort — l'absence de connexion ne doit jamais faire planter le filet lui-même */ }
+  _showUnexpectedErrorToast();
+}
+
+window.addEventListener("error", (event) => {
+  _reportClientError(
+    `${event.message}|${event.filename}:${event.lineno}`,
+    `${event.message} (${event.filename}:${event.lineno}:${event.colno})`,
+  );
+});
+
+window.addEventListener("unhandledrejection", (event) => {
+  const reason = event.reason;
+  const msg = (reason && reason.message) ? reason.message : String(reason);
+  _reportClientError(`rejection|${msg}`, `Promesse rejetée : ${msg}`);
+});
+
+// Pendant du filet ci-dessus côté serveur (server.py::_on_socketio_unexpected_error,
+// alchess.py::_thread_excepthook/_handle_menu_action) : même toast générique,
+// jamais de changement d'écran ni d'état.
+socket.on("unexpected_error", () => {
+  _showUnexpectedErrorToast();
+});
+
 socket.on("status", (data) => {
   const _stEl = document.getElementById("status-text");
   if (_stEl) _stEl.textContent = data.message_key ? t(data.message_key) : data.message;

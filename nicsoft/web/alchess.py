@@ -154,6 +154,32 @@ def _setup_logging():
         sys.__excepthook__(exc_type, exc_value, exc_tb)
     sys.excepthook = _excepthook
 
+    def _thread_excepthook(args):
+        """Filet de sécurité générique (issue #445) — dernier recours pour
+        toute exception non prévue qui s'échappe d'un fil daemon (boucle
+        d'actions d'un mode de jeu, ex. game_manager_modes/labo_session.py
+        ::_run_labo_session() dont la boucle d'actions n'a, elle, aucun
+        try/except englobant) sans avoir été interceptée par le try/except
+        de plus haut niveau de ce mode. Sans ce filet, threading.excepthook
+        par défaut l'affiche sur stderr puis laisse le fil mourir en
+        silence côté UI — l'écran reste figé sans explication. SystemExit
+        exclu : signal de contrôle de flux délibéré (driver.py, "board
+        connection error"), pas un crash — comportement par défaut de
+        threading.excepthook déjà préservé pour lui (voir
+        docs/contexte/architecture.md)."""
+        if args.exc_type is SystemExit:
+            return
+        logging.getLogger("niclink.crash").critical(
+            "Exception non gérée dans le fil \"%s\"",
+            args.thread.name if args.thread else "?",
+            exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+        )
+        try:
+            web_server.send_event("unexpected_error", {"message_key": "toast.erreur_inattendue"})
+        except Exception:
+            pass  # best-effort — ne jamais faire planter le hook lui-même
+    threading.excepthook = _thread_excepthook
+
     level = os.environ.get("NICLINK_LOG", "").upper()
     if level == "DEBUG":
         handler = logging.StreamHandler()
@@ -477,6 +503,153 @@ def _read_physical_fen_once():
                 logger.debug(f"_read_physical_fen_once : déconnexion échouée : {e}")
 
 
+def _handle_menu_action(action):
+    """Dispatche une action du menu — extrait du corps de main() (issue #445)
+    pour pouvoir l'entourer d'un seul filet de sécurité générique depuis
+    l'appelant, sans dupliquer la liste des atype."""
+    atype = action.get("type", "")
+
+    if atype == "mode" and action.get("value") == "pedagogique":
+        # Garde-fou serveur (#400) : sans échiquier réellement connecté,
+        # ignorer un virtual=False reçu du client (menu normalement
+        # verrouillé côté UI, mais page restée ouverte avant une
+        # déconnexion, ou appel direct) — jamais démarrer une partie
+        # qui attendrait un échiquier absent. Même garde déjà en place
+        # pour l'explorateur d'ouvertures (voir plus bas).
+        virtual = action.get("virtual", False) or (web_server._board_status != "ok")
+        gm.set_virtual_mode(virtual)
+        set_app_state("config")
+    elif atype == "mode" and action.get("value") == "humain":
+        set_app_state("config_humain")
+    elif atype == "mode" and action.get("value") == "lichess":
+        set_app_state("config_lichess")
+        # Détection de partie en cours (issue #323, point 1) — une
+        # seule fois à l'ouverture de ce menu, jamais en boucle ;
+        # en arrière-plan pour ne jamais retarder l'affichage.
+        threading.Thread(target=gm.check_lichess_resumable, daemon=True).start()
+        # Disponibilité du réseau (issue #368, partie 1) — vérifiée à
+        # l'ouverture de l'écran ; les revérifications suivantes
+        # (minuterie, évènements de connexion du navigateur) passent
+        # par "lichess_network_check" ci-dessous.
+        threading.Thread(target=gm.check_lichess_network_status, daemon=True).start()
+        # Tableau de bord des problèmes par thème (issue #388, point 2)
+        # — une seule fois à l'ouverture de cet écran, comme
+        # check_lichess_resumable ci-dessus, jamais en boucle.
+        threading.Thread(target=gm.check_lichess_puzzle_dashboard, daemon=True).start()
+        # Compteur du jour par type de série (issue #390, point 2) —
+        # purement local (historique local, aucun réseau) mais lancé
+        # de la même façon (fil dédié, une seule fois à l'ouverture).
+        threading.Thread(target=gm.check_lichess_puzzle_daily_counts, daemon=True).start()
+    elif atype == "lichess_menu_check":
+        # Bandeau du menu principal (issue #333, point 3) — même
+        # détection que ci-dessus, déclenchée une seule fois par le
+        # navigateur à chaque arrivée réelle sur le menu principal
+        # (pas seulement le mode Lichess) ; réutilise
+        # check_lichess_resumable() tel quel (même évènement
+        # "lichess_resumable", jamais de message si jeton absent ou
+        # réseau indisponible) — en arrière-plan, jamais bloquant
+        # pour les autres modes.
+        threading.Thread(target=gm.check_lichess_resumable, daemon=True).start()
+    elif atype == "lichess_network_check":
+        # Revérification du réseau Lichess (issue #368, partie 1) —
+        # déclenchée par le navigateur à intervalle raisonnable tant
+        # que l'écran Lichess reste ouvert, et sur les évènements
+        # online/offline du navigateur ; une seule vérification à la
+        # fois (verrou non bloquant dans check_lichess_network_status
+        # lui-même), jamais de requêtes en rafale.
+        threading.Thread(target=gm.check_lichess_network_status, daemon=True).start()
+    elif atype == "mode" and action.get("value") == "retranscription":
+        set_app_state("retranscription")
+        _check_retranscription_session()
+    elif atype == "retrans_read_physical_fen":
+        threading.Thread(target=_read_physical_fen_once, daemon=True).start()
+    elif atype == "retrans_end_rename":
+        # Renommage du fichier PGN depuis l'écran de fin (issue
+        # #408) — opération locale rapide (pas d'USB/réseau),
+        # traitée directement, sans thread dédié.
+        from nicsoft.modes.retranscription.retranscription import rename_file
+        result = rename_file(action.get("old_path", ""), action.get("name", ""))
+        send_event("retrans_end_renamed", result)
+    elif atype == "set_virtual_mode":
+        gm.set_virtual_mode(action.get("virtual", False))
+        print(f"[MENU] Mode virtuel : {gm.get_virtual_mode()}")
+        if gm.get_virtual_mode():
+            web_server._board_status = "virtual"
+            send_event("virtual_mode_active", {})
+        else:
+            threading.Thread(target=_check_board_at_startup, daemon=True).start()
+    elif atype == "mode" and action.get("value") == "analyse":
+        set_app_state("game_over", {
+            "title_key":    "analyse.titre",
+            "result_key":   "analyse.importer_pgn",
+            "history_fen":  [],
+            "history_moves": [],
+            "init":         {},
+            "mode":         "analyse",
+        })
+    elif atype == "mode" and action.get("value") == "labo":
+        # Garde-fou serveur (#400) : voir commentaire pédagogique ci-dessus.
+        virtual = action.get("virtual", False) or (web_server._board_status != "ok")
+        gm.set_virtual_mode(virtual)
+        gm.launch_labo()
+    elif atype == "mode" and action.get("value") == "exercices":
+        # Garde-fou serveur (#400) : voir commentaire pédagogique ci-dessus.
+        virtual = action.get("virtual", False) or (web_server._board_status != "ok")
+        gm.set_virtual_mode(virtual)
+        gm.launch_exercices()
+    elif atype == "mode" and action.get("value") == "ouvertures":
+        set_app_state("ouvertures")
+    elif atype == "mode" and action.get("value") == "outils_exercices":
+        set_app_state("outils_exercices")
+    elif atype == "mode" and action.get("value") == "parametres":
+        set_app_state("parametres")
+    elif atype == "mode" and action.get("value") == "opening_explorer":
+        virtual = action.get("virtual", False) or (web_server._board_status != "ok")
+        gm.set_virtual_mode(virtual)
+        set_app_state("opening_explorer")
+    elif atype == "start_exercice":
+        gm.start_exercice(action)
+    elif atype == "start_drill":
+        gm.start_drill(action)
+    elif atype in ("exercice_back",):
+        set_app_state("exercices")
+        send_event("exercice_back", {})
+    elif atype == "back":
+        set_app_state("menu")
+    elif atype == "start":
+        gm.launch_pedagogique(action)
+    elif atype == "start_humain":
+        gm.launch_humain(action)
+    elif atype == "start_lichess":
+        gm.launch_lichess(action)
+    elif atype == "start_lichess_puzzle":
+        gm.launch_lichess_puzzle(action)
+    elif atype == "start_lichess_resume":
+        gm.launch_lichess_resume(action)
+    elif atype == "lichess_abandon_ongoing":
+        # Depuis la liste des parties en cours (issue #325, point 3)
+        # — en arrière-plan, comme check_lichess_resumable ci-dessus,
+        # pour ne jamais bloquer le traitement des autres actions
+        # menu pendant l'appel réseau (abort()/resign()).
+        threading.Thread(target=gm.abandon_lichess_game, args=(action,), daemon=True).start()
+    elif atype == "start_retranscription":
+        gm.launch_retranscription(action)
+    elif atype == "back_menu":
+        set_app_state("menu")
+    elif atype == "quit":
+        print("\nAu revoir !")
+        nl = gm.get_nl_inst_ref()
+        if nl is not None:
+            try: nl.turn_off_all_leds()
+            except ValueError as e:
+                # nettoyage best-effort en fin de programme — ValueError : course possible
+                # entre ce vidage de _led_queue et le thread _led_worker_loop qui consomme
+                # la même queue (task_done() appelé en double, cf. driver.py ~l.234).
+                logger.debug("extinction des LEDs best-effort échouée : %s", e)
+        _ensure_modem_manager_restarted()
+        sys.exit(0)
+
+
 def main():
     _setup_logging()
     can_start, abort_message = single_instance.resolve_startup()
@@ -507,146 +680,14 @@ def main():
             if action is None:
                 continue
             atype = action.get("type", "")
-
-            if atype == "mode" and action.get("value") == "pedagogique":
-                # Garde-fou serveur (#400) : sans échiquier réellement connecté,
-                # ignorer un virtual=False reçu du client (menu normalement
-                # verrouillé côté UI, mais page restée ouverte avant une
-                # déconnexion, ou appel direct) — jamais démarrer une partie
-                # qui attendrait un échiquier absent. Même garde déjà en place
-                # pour l'explorateur d'ouvertures (voir plus bas).
-                virtual = action.get("virtual", False) or (web_server._board_status != "ok")
-                gm.set_virtual_mode(virtual)
-                set_app_state("config")
-            elif atype == "mode" and action.get("value") == "humain":
-                set_app_state("config_humain")
-            elif atype == "mode" and action.get("value") == "lichess":
-                set_app_state("config_lichess")
-                # Détection de partie en cours (issue #323, point 1) — une
-                # seule fois à l'ouverture de ce menu, jamais en boucle ;
-                # en arrière-plan pour ne jamais retarder l'affichage.
-                threading.Thread(target=gm.check_lichess_resumable, daemon=True).start()
-                # Disponibilité du réseau (issue #368, partie 1) — vérifiée à
-                # l'ouverture de l'écran ; les revérifications suivantes
-                # (minuterie, évènements de connexion du navigateur) passent
-                # par "lichess_network_check" ci-dessous.
-                threading.Thread(target=gm.check_lichess_network_status, daemon=True).start()
-                # Tableau de bord des problèmes par thème (issue #388, point 2)
-                # — une seule fois à l'ouverture de cet écran, comme
-                # check_lichess_resumable ci-dessus, jamais en boucle.
-                threading.Thread(target=gm.check_lichess_puzzle_dashboard, daemon=True).start()
-                # Compteur du jour par type de série (issue #390, point 2) —
-                # purement local (historique local, aucun réseau) mais lancé
-                # de la même façon (fil dédié, une seule fois à l'ouverture).
-                threading.Thread(target=gm.check_lichess_puzzle_daily_counts, daemon=True).start()
-            elif atype == "lichess_menu_check":
-                # Bandeau du menu principal (issue #333, point 3) — même
-                # détection que ci-dessus, déclenchée une seule fois par le
-                # navigateur à chaque arrivée réelle sur le menu principal
-                # (pas seulement le mode Lichess) ; réutilise
-                # check_lichess_resumable() tel quel (même évènement
-                # "lichess_resumable", jamais de message si jeton absent ou
-                # réseau indisponible) — en arrière-plan, jamais bloquant
-                # pour les autres modes.
-                threading.Thread(target=gm.check_lichess_resumable, daemon=True).start()
-            elif atype == "lichess_network_check":
-                # Revérification du réseau Lichess (issue #368, partie 1) —
-                # déclenchée par le navigateur à intervalle raisonnable tant
-                # que l'écran Lichess reste ouvert, et sur les évènements
-                # online/offline du navigateur ; une seule vérification à la
-                # fois (verrou non bloquant dans check_lichess_network_status
-                # lui-même), jamais de requêtes en rafale.
-                threading.Thread(target=gm.check_lichess_network_status, daemon=True).start()
-            elif atype == "mode" and action.get("value") == "retranscription":
-                set_app_state("retranscription")
-                _check_retranscription_session()
-            elif atype == "retrans_read_physical_fen":
-                threading.Thread(target=_read_physical_fen_once, daemon=True).start()
-            elif atype == "retrans_end_rename":
-                # Renommage du fichier PGN depuis l'écran de fin (issue
-                # #408) — opération locale rapide (pas d'USB/réseau),
-                # traitée directement, sans thread dédié.
-                from nicsoft.modes.retranscription.retranscription import rename_file
-                result = rename_file(action.get("old_path", ""), action.get("name", ""))
-                send_event("retrans_end_renamed", result)
-            elif atype == "set_virtual_mode":
-                gm.set_virtual_mode(action.get("virtual", False))
-                print(f"[MENU] Mode virtuel : {gm.get_virtual_mode()}")
-                if gm.get_virtual_mode():
-                    web_server._board_status = "virtual"
-                    send_event("virtual_mode_active", {})
-                else:
-                    threading.Thread(target=_check_board_at_startup, daemon=True).start()
-            elif atype == "mode" and action.get("value") == "analyse":
-                set_app_state("game_over", {
-                    "title_key":    "analyse.titre",
-                    "result_key":   "analyse.importer_pgn",
-                    "history_fen":  [],
-                    "history_moves": [],
-                    "init":         {},
-                    "mode":         "analyse",
-                })
-            elif atype == "mode" and action.get("value") == "labo":
-                # Garde-fou serveur (#400) : voir commentaire pédagogique ci-dessus.
-                virtual = action.get("virtual", False) or (web_server._board_status != "ok")
-                gm.set_virtual_mode(virtual)
-                gm.launch_labo()
-            elif atype == "mode" and action.get("value") == "exercices":
-                # Garde-fou serveur (#400) : voir commentaire pédagogique ci-dessus.
-                virtual = action.get("virtual", False) or (web_server._board_status != "ok")
-                gm.set_virtual_mode(virtual)
-                gm.launch_exercices()
-            elif atype == "mode" and action.get("value") == "ouvertures":
-                set_app_state("ouvertures")
-            elif atype == "mode" and action.get("value") == "outils_exercices":
-                set_app_state("outils_exercices")
-            elif atype == "mode" and action.get("value") == "parametres":
-                set_app_state("parametres")
-            elif atype == "mode" and action.get("value") == "opening_explorer":
-                virtual = action.get("virtual", False) or (web_server._board_status != "ok")
-                gm.set_virtual_mode(virtual)
-                set_app_state("opening_explorer")
-            elif atype == "start_exercice":
-                gm.start_exercice(action)
-            elif atype == "start_drill":
-                gm.start_drill(action)
-            elif atype in ("exercice_back",):
-                set_app_state("exercices")
-                send_event("exercice_back", {})
-            elif atype == "back":
-                set_app_state("menu")
-            elif atype == "start":
-                gm.launch_pedagogique(action)
-            elif atype == "start_humain":
-                gm.launch_humain(action)
-            elif atype == "start_lichess":
-                gm.launch_lichess(action)
-            elif atype == "start_lichess_puzzle":
-                gm.launch_lichess_puzzle(action)
-            elif atype == "start_lichess_resume":
-                gm.launch_lichess_resume(action)
-            elif atype == "lichess_abandon_ongoing":
-                # Depuis la liste des parties en cours (issue #325, point 3)
-                # — en arrière-plan, comme check_lichess_resumable ci-dessus,
-                # pour ne jamais bloquer le traitement des autres actions
-                # menu pendant l'appel réseau (abort()/resign()).
-                threading.Thread(target=gm.abandon_lichess_game, args=(action,), daemon=True).start()
-            elif atype == "start_retranscription":
-                gm.launch_retranscription(action)
-            elif atype == "back_menu":
-                set_app_state("menu")
-            elif atype == "quit":
-                print("\nAu revoir !")
-                nl = gm.get_nl_inst_ref()
-                if nl is not None:
-                    try: nl.turn_off_all_leds()
-                    except ValueError as e:
-                        # nettoyage best-effort en fin de programme — ValueError : course possible
-                        # entre ce vidage de _led_queue et le thread _led_worker_loop qui consomme
-                        # la même queue (task_done() appelé en double, cf. driver.py ~l.234).
-                        logger.debug("extinction des LEDs best-effort échouée : %s", e)
-                _ensure_modem_manager_restarted()
-                sys.exit(0)
+            try:
+                _handle_menu_action(action)
+            except Exception as e:
+                logger.error(
+                    "Exception non gérée dans le traitement d'une action menu (%s) : %s",
+                    atype, e, exc_info=True,
+                )
+                send_event("unexpected_error", {"message_key": "toast.erreur_inattendue"})
     except KeyboardInterrupt:
         print("\nAu revoir !")
         nl = gm.get_nl_inst_ref()

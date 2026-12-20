@@ -361,6 +361,7 @@
   "toast.board_not_found": "Verbindung zum Brett verloren.",
   "toast.position_timeout": "Startposition nicht erreicht (Zeitüberschreitung).",
   "toast.engine_error": "Schach-Engine nicht verfügbar.",
+  "toast.erreur_inattendue": "Ein unerwarteter Fehler ist aufgetreten. Details im Protokoll.",
   "toast.lichess_no_token": "Kein Lichess-Token gespeichert — richten Sie eines in den Einstellungen ein.",
   "toast.lichess_invalid_token": "Lichess-Token abgelehnt — bitte in den Einstellungen überprüfen.",
   "toast.lichess_missing_scope": "Dieses Lichess-Token darf nicht spielen (board:play).",
