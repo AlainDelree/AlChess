@@ -9032,12 +9032,14 @@ function exRenderMesLignes(lignes) {
         style="accent-color:#e94560; width:16px; height:16px; cursor:pointer;"
         onclick="event.stopPropagation()"
         onchange="exDrillToggleGroup('${groupId}', this.checked)">
-      <span id="${groupId}-arrow" style="color:#778; font-size:0.7rem; width:0.9em; display:inline-block; text-align:center;">${collapsed ? "▸" : "▾"}</span>
-      <span style="font-size:0.85rem; font-weight:700; color:#e94560; letter-spacing:1px; text-transform:uppercase; flex:1;">
-        ${esc(group)} <span style="color:#556; font-weight:400; font-size:0.75rem;">(${t("exercices.n_lignes", {n: items.length})})</span>
-        ${groupStatHtml ? `<br><span style="color:#8aa; font-weight:400; font-size:0.72rem; text-transform:none; letter-spacing:0;">${groupStatHtml}</span>` : ""}
+      <span id="${groupId}-arrow" style="color:#778; font-size:0.7rem; width:0.9em; display:inline-block; text-align:center; flex:0 0 auto;">${collapsed ? "▸" : "▾"}</span>
+      <span style="flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:baseline; column-gap:0.6em; row-gap:0;">
+        <span style="font-size:0.85rem; font-weight:700; color:#e94560; letter-spacing:1px; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:3em; flex:0 1 auto;">
+          ${esc(group)} <span style="color:#556; font-weight:400; font-size:0.75rem;">(${t("exercices.n_lignes", {n: items.length})})</span>
+        </span>
+        ${groupStatHtml ? `<span style="color:#8aa; font-weight:400; font-size:0.72rem; text-transform:none; letter-spacing:0; flex:0 1 auto;">${groupStatHtml}</span>` : ""}
       </span>
-      <button class="btn" style="margin:0; padding:4px 8px; font-size:0.72rem; background:#0f3460;"
+      <button class="btn" style="display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:auto; margin:0; padding:0.2em; font-size:0.85rem; line-height:1; background:transparent; border:none; color:#8aa;"
         onclick="event.stopPropagation(); exCopyGroupBilan('${groupId}')"
         data-i18n-title="exercices.points_faibles.copier" title="${esc(t("exercices.points_faibles.copier"))}">📋</button>`;
     section.appendChild(header);
