@@ -1,12 +1,12 @@
 # AlChess — Contexte projet
 
-Briefing CCL. Ce fichier tient entièrement dans l'injection de prompt — le détail par domaine est dans `docs/contexte/<domaine>.md`, à lire à la demande selon la nature de la tâche.
+Briefing CCL — tient dans l'injection de prompt ; détail par domaine dans `docs/contexte/<domaine>.md`, à lire selon la tâche.
 
 ## Règles
-Transverses (binaires tiers lecture seule, `ALCHESS_SKIP_BOARD`/`NO_BROWSER`, suppressions sécurité, pas de push) injectées en CONSIGNES. Archi/dépendances/conventions modifiées : mets à jour ce fichier ou le fichier de domaine, même commit — état réel, pas l'historique (→ `CHANGELOG-<N>.md`). `TACHES.md` : privé (gitignoré), ne jamais le modifier. CONTEXTE.md : reste sous 3700 car. (`wc -m`), test dédié.
+Transverses (binaires tiers lecture seule, `ALCHESS_SKIP_BOARD`/`NO_BROWSER`, suppressions sécurité, pas de push) injectées en CONSIGNES. Archi/dépendances/conventions modifiées : mets à jour ce fichier ou le fichier de domaine, même commit — état réel, pas l'historique (→ `CHANGELOG-<N>.md`). `TACHES.md` : privé (gitignoré), ne jamais le modifier. CONTEXTE.md : ≤3700 car. (`wc -m`), test dédié.
 
 ## Projet
-**AlChess** (ex-NicLink) : app Python/Flask-SocketIO reliant un échiquier Chessnut USB (ou virtuel) à une UI web pédagogique. Front vanilla JS. Ubuntu + support Windows. Local `~/NicLink/` (venv) ; GitHub public AlainDelree/AlChess. Dév : Alain (non-dev).
+**AlChess** (ex-NicLink) : app Python/Flask-SocketIO reliant un échiquier Chessnut USB (ou virtuel) à une UI web pédagogique, front vanilla JS, Ubuntu + Windows. Local `~/NicLink/` (venv) ; GitHub public AlainDelree/AlChess. Dév : Alain (non-dev).
 
 ## Architecture (`nicsoft/`)
 - `niclink/` : `hid_backend.py` (USB hidapi pur), `driver.py` (thread FEN, LEDs, bip), `virtual_board.py`, `nl_exceptions.py`.
@@ -22,15 +22,16 @@ Transverses (binaires tiers lecture seule, `ALCHESS_SKIP_BOARD`/`NO_BROWSER`, su
 Début session : `git status`, branche `master`, `TESTS.md`. Tests : `python -m pytest nicsoft/tests -m "not hardware"`.
 
 ## Index des fichiers de contexte (`docs/contexte/<domaine>.md`)
-- `architecture.md` — invariants généraux (imports, FEN/move_stack, i18n, XSS, secrets, arrêt process, instance unique). Lire avant toute tâche touchant plusieurs modes ou l'infra serveur.
+- `architecture.md` — invariants généraux (imports, FEN/move_stack, i18n, XSS, secrets, arrêt process, instance unique). Lire avant toute tâche multi-modes ou sur l'infra serveur.
 - `echiquier_usb_led.md` — accès USB, convention LED, quirk matériel. Lire avant toute tâche sur `driver.py`/`hid_backend.py`.
 - `lichess.md` — fair-play, déroulement, réseau, LED adversaire, cote, problèmes. Lire avant toute tâche sur `modes/lichess/`.
 - `analyse_post_partie.md` — calcul flèches/éval, orientation des noms. Lire avant toute tâche sur `review_multipv.py`/écran d'analyse.
+- `exercices.md` — statistiques d'essais/erreurs par ligne et par coup (Drill, lignes perso). Lire avant toute tâche sur `modes/exercices/`.
 - `moteurs.md` — détection Stockfish/Maia/Rodent. Lire avant toute tâche sur `engine_manager.py`.
 - `gros_fichiers_audit.md` — règle ARC-004 (pas de découpage pour la taille seule), `.audit.json`. Lire avant de proposer une exception d'audit.
 - `interface.md` — unité de base (rem/vw/vh), `--bd-size`, palier `res-small`. Lire avant toute tâche sur les dimensions/la disposition du frontend.
 
-Fichiers de référence (cités par section) : `TESTS.md`, `INSTALLATION_ALCHESS.md`, `I18N.md`, `THIRD_PARTY_NOTICES.md`, `CLAUDE.md` (auto-chargé).
+Fichiers de référence : `TESTS.md`, `INSTALLATION_ALCHESS.md`, `I18N.md`, `THIRD_PARTY_NOTICES.md`, `CLAUDE.md` (auto-chargé).
 
 ## État actuel
-Dernière release **v1.3.2** (18 août 2026) ; `master` en avance, sans nouvelle release. **Bugs connus** (matériel/Windows, non revérifiés) : rangement HH ignoré si déconnexion USB silencieuse `[Win]` ; race LEDs rare `[Linux]` ; WAIT_FISH lent intermittent. **À traiter** : DLL Visual C++ 2013 de `rodent-iv-win/` toujours présentes (`msvcp120.dll`/`msvcr120.dll`), à retirer avec le téléchargement et ses empreintes.
+Dernière release **v1.3.2** (18 août 2026) ; `master` en avance, sans nouvelle release. **Bugs connus** (matériel/Windows, non revérifiés) : rangement HH ignoré si déconnexion USB silencieuse `[Win]` ; race LEDs rare `[Linux]` ; WAIT_FISH lent intermittent. **À traiter** : DLL Visual C++ 2013 obsolètes dans `rodent-iv-win/` (détail → `moteurs.md`).

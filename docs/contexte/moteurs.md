@@ -8,4 +8,6 @@ Lire avant toute tâche touchant la détection ou l'exécution des moteurs UCI.
 - **Maia** : `engines/maia/lc0` et `lc0.exe` + poids `maia-*.pb.gz` (suivis par git).
 - **Rodent IV** : Linux `engines/rodent-iv/` ignoré par git (binaire compilé localement, plus un sous-module depuis #260) ; Win `engines/rodent-iv-win/` : 3 fichiers **suivis par git**, téléchargement tout-ou-rien vérifié par SHA-256 (#286). Détection = handshake UCI ; `setoption` Personality→UCI_LimitStrength→UCI_Elo.
 
+**À traiter** : `rodent-iv-win/` contient encore les DLL Visual C++ 2013 (`msvcp120.dll`/`msvcr120.dll`), à retirer avec le téléchargement et leurs empreintes SHA-256 (#286).
+
 Issue #423 — `EngineManager(..., engine_options=...)` : Threads/Hash appliqués UNIQUEMENT à `_engine_eval` (jamais `_engine_play` : force de jeu inchangée), et seulement si le moteur déclare ces options (`_apply_engine_options`, filtrage par `engine.options`) — rien envoyé à Maia/Rodent. `analysis_engine_options()` (uci_engine.py) calcule Threads = cœurs logiques − 1 (min 1) et Hash = 256 Mo (512 si ≥ 8 Go dispo, `nicsoft/platform_utils.py::available_memory_bytes()`, sans dépendance tierce). Utilisé par `server.py::on_analyser_pgn`/`_get_review_multipv_service` (instance d'analyse après partie), jamais par le moteur de jeu.
