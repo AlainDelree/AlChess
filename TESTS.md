@@ -63,6 +63,11 @@ Les vérifications minimales avant de continuer à travailler.
 □ Mes lignes → replier un groupe (clic en-tête/flèche) → cartes masquées, case du groupe fonctionne toujours
 □ Mes lignes → replier un groupe → changer d'onglet puis revenir → reste replié
 □ Mes lignes → replier un groupe → retour menu → rouvrir Exercices → reste replié
+□ Mes lignes → jouer une ligne perso avec une erreur → fin de ligne → bilan "erreurs/essais" affiché dans le cadre de fin
+□ Mes lignes → carte d'une ligne déjà jouée → indication "jouée N fois — M sans faute — durée"
+□ Mes lignes → "📉 Mes points faibles" → écran s'ouvre, positions ratées triées, mini échiquier visible
+□ Mes points faibles → "📋 Copier le bilan" → message de confirmation (ou zone de texte de secours)
+□ Mes points faibles → "🗑 Tout remettre à zéro" → confirmation → statistiques à 0, date de remise à zéro affichée
 ```
 
 ### Retranscription

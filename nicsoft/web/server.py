@@ -1458,6 +1458,39 @@ def on_explorer_get_list(_data):
     emit("explorer_list", explorer_get_list())
 
 
+@socketio.on("exercice_bilan_get")
+def on_exercice_bilan_get(data):
+    """Bilan « Mes points faibles » (issue #442) : positions les plus
+    ratées + résumé par groupe, dans la locale demandée par le client."""
+    from nicsoft.modes.exercices import stats as ex_stats
+    from nicsoft.modes.exercices.exercices import get_mes_lignes
+    locale = (data or {}).get("locale", "fr")
+    report = ex_stats.build_report(ex_stats.ExerciceStats.load(), get_mes_lignes(), locale)
+    emit("exercice_bilan_data", report)
+
+
+@socketio.on("exercice_stats_reset")
+def on_exercice_stats_reset(data):
+    """Remise à zéro des statistiques — totale (scope="all") ou d'un seul
+    groupe (scope="group", groupe=<nom>) — issue #442. Renvoie le bilan à
+    jour (même payload que exercice_bilan_get) pour rafraîchir l'écran."""
+    from nicsoft.modes.exercices import stats as ex_stats
+    from nicsoft.modes.exercices.exercices import get_mes_lignes
+    data        = data or {}
+    locale      = data.get("locale", "fr")
+    mes_lignes  = get_mes_lignes()
+    exstats     = ex_stats.ExerciceStats.load()
+    if data.get("scope") == "group":
+        groupe = data.get("groupe", "")
+        keys = {l.get("source") for l in mes_lignes
+                if l.get("source") and (l.get("nom") or "?") == groupe}
+        exstats.reset(keys)
+    else:
+        exstats.reset(None)
+    report = ex_stats.build_report(exstats, mes_lignes, locale)
+    emit("exercice_bilan_data", report)
+
+
 def _emit_explorer_explanation(sid, state, language, my_gen=0):
     """Génère l'explication LLM du coup en arrière-plan et l'émet au client concerné.
 

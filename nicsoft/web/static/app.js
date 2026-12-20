@@ -2321,10 +2321,19 @@ socket.on("app_state", (data) => {
   const parametresEl = document.getElementById("screen-parametres");
   if (parametresEl) parametresEl.style.display = data.state === "parametres" ? "flex" : "none";
 
+  // Écran "Mes points faibles" (issue #442) : purement client, jamais
+  // piloté par app_state — on le referme dès qu'on quitte Exercices pour
+  // éviter qu'il reste affiché par-dessus un autre écran.
+  if (data.state !== "exercices") {
+    const wpEl = document.getElementById("screen-ex-weakpoints");
+    if (wpEl) wpEl.style.display = "none";
+  }
+
   if (data.state === "exercices") {
     _exLaunching = false;  // reset au retour sur l'écran de sélection
     if (data.ouvertures) {
-      _exMesLignes = data.mes_lignes || [];
+      _exMesLignes  = data.mes_lignes  || [];
+      _exLigneStats = data.ligne_stats || {};
       if (_exTab === "mes-lignes") {
         exRenderMesLignes(_exMesLignes);
       } else {
@@ -8483,6 +8492,18 @@ let _exTab         = "white";   // onglet actif : white / black / mes-lignes
 let _exMesLignes   = [];        // cache mes lignes perso
 let _exOuvertures  = [];        // cache pour re-render au changement d'onglet
 
+// Statistiques Drill/lignes perso (issue #442) — map {source: résumé},
+// alimentée par socket.on("app_state") à chaque (ré)affichage de l'écran
+// Exercices ; _exBilanData = dernier bilan reçu (exercice_bilan_data) pour
+// l'écran "Mes points faibles" ; _exBilanCopie = presse-papiers déjà
+// rappelé depuis la dernière remise à zéro (pour le rappel de confirmation).
+let _exLigneStats  = {};
+let _exBilanData   = null;
+let _exBilanCopie  = false;
+// Au-delà de ce nombre de passages ratés dans la ligne, un repère visuel
+// (🔥) signale une ligne personnelle souvent ratée sur sa carte.
+const EX_LIGNE_RATEE_SEUIL = 2;
+
 // Couleurs par famille
 const _EX_FAMILY_COLORS = { e4: "#1565c0", d4: "#6a1b9a", other: "#2e7d32" };
 const _EX_FAMILY_LABELS = { e4: "1.e4", d4: "1.d4", other: "exercices.autres" };
@@ -8513,6 +8534,44 @@ function _exFamily(o) {
   if (first === "e2e4") return "e4";
   if (first === "d2d4") return "d4";
   return "other";
+}
+
+// ── Statistiques Drill/lignes perso (issue #442) ─────────────────────────────
+
+// sec=null/undefined -> "—" ; sinon "{m} min {s} s" ou "{s} s".
+function _exFormatDuree(sec) {
+  if (sec === null || sec === undefined) return t("common.duree_aucune");
+  const total = Math.round(sec);
+  const m = Math.floor(total / 60), s = total % 60;
+  if (m > 0) return t("common.duree_min_sec", {m, s: String(s).padStart(2, "0")});
+  return t("common.duree_sec", {s});
+}
+
+// Slug restreint à [a-zA-Z0-9_-] : sert d'id DOM et d'argument JS inline
+// (onchange/onclick="...('${groupId}')") — jamais le nom de groupe brut
+// (PGN utilisateur) lui-même, voir _exGroupIdToName (issue #442, cf. #439).
+function _exGroupSlug(nom) {
+  return `drill-group-${(nom || "?").replace(/[^a-zA-Z0-9_-]+/g, '_')}`;
+}
+
+// Résumé agrégé (HTML déjà échappé) affiché sur l'en-tête d'un groupe —
+// chaîne vide si aucune ligne du groupe n'a encore été jouée.
+function _exGroupStatsHtml(items) {
+  let played = 0, flawless = 0;
+  let durationSum = 0, durationWeight = 0;
+  items.forEach(o => {
+    const s = o.source ? _exLigneStats[o.source] : null;
+    if (!s) return;
+    played += s.played;
+    flawless += s.flawless;
+    if (s.avg_duration_sec !== null && s.avg_duration_sec !== undefined) {
+      durationSum += s.avg_duration_sec * s.played;
+      durationWeight += s.played;
+    }
+  });
+  if (played === 0) return "";
+  const duree = durationWeight > 0 ? durationSum / durationWeight : null;
+  return esc(t("exercices.groupe.stats", { played, flawless, duree: _exFormatDuree(duree) }));
 }
 
 function exSelectTab(tab) {
@@ -8878,8 +8937,11 @@ function exToggleGroupCollapse(groupId) {
   }
 }
 
+let _exGroupIdToName = {};  // groupId (slug) -> nom brut du groupe (issue #442)
+
 function exRenderMesLignes(lignes) {
   _exMesLignes = lignes;
+  _exGroupIdToName = {};
   const list = document.getElementById("ex-ouvertures-list");
   if (!list) return;
   list.innerHTML = "";
@@ -8899,10 +8961,7 @@ function exRenderMesLignes(lignes) {
     grouped[group].push(o);
   });
   Object.entries(grouped).forEach(([group, items]) => {
-    // Slug restreint à [a-zA-Z0-9_-] : groupId sert aussi d'argument JS inline
-    // (onchange="...('${groupId}')") — un remplacement qui ne retirerait que
-    // les espaces laisserait passer un nom de ligne contenant un guillemet.
-    const groupId = `drill-group-${group.replace(/[^a-zA-Z0-9_-]+/g, '_')}`;
+    const groupId = _exGroupSlug(group);
     const collapsed = !!_exMeslCollapsed[groupId];
     const section = document.createElement("div");
     section.style.cssText = "margin-bottom:12px;";
@@ -8910,15 +8969,24 @@ function exRenderMesLignes(lignes) {
     header.style.cssText = "display:flex; align-items:center; gap:8px; padding:6px 0 4px; border-bottom:1px solid #0f3460; margin-bottom:6px; cursor:pointer;";
     header.title = collapsed ? t("exercices.deplier_groupe") : t("exercices.replier_groupe");
     header.onclick = () => exToggleGroupCollapse(groupId);
+    // groupId (slug [a-zA-Z0-9_-]) sert de clé vers le nom brut du groupe —
+    // jamais le nom lui-même en argument JS inline (issue #442, cf. #439 :
+    // même règle que pour les autres boutons onclick="...('${groupId}')").
+    _exGroupIdToName[groupId] = group;
+    const groupStatHtml = _exGroupStatsHtml(items);
     header.innerHTML = `
       <input type="checkbox" id="${groupId}" class="ex-drill-group-check"
         style="accent-color:#e94560; width:16px; height:16px; cursor:pointer;"
         onclick="event.stopPropagation()"
         onchange="exDrillToggleGroup('${groupId}', this.checked)">
       <span id="${groupId}-arrow" style="color:#778; font-size:0.7rem; width:0.9em; display:inline-block; text-align:center;">${collapsed ? "▸" : "▾"}</span>
-      <span style="font-size:0.85rem; font-weight:700; color:#e94560; letter-spacing:1px; text-transform:uppercase;">
+      <span style="font-size:0.85rem; font-weight:700; color:#e94560; letter-spacing:1px; text-transform:uppercase; flex:1;">
         ${esc(group)} <span style="color:#556; font-weight:400; font-size:0.75rem;">(${t("exercices.n_lignes", {n: items.length})})</span>
-      </span>`;
+        ${groupStatHtml ? `<br><span style="color:#8aa; font-weight:400; font-size:0.72rem; text-transform:none; letter-spacing:0;">${groupStatHtml}</span>` : ""}
+      </span>
+      <button class="btn" style="margin:0; padding:4px 8px; font-size:0.72rem; background:#0f3460;"
+        onclick="event.stopPropagation(); exCopyGroupBilan('${groupId}')"
+        data-i18n-title="exercices.points_faibles.copier" title="${esc(t("exercices.points_faibles.copier"))}">📋</button>`;
     section.appendChild(header);
     const cardsWrap = document.createElement("div");
     cardsWrap.id = `${groupId}-cards`;
@@ -8932,6 +9000,19 @@ function exRenderMesLignes(lignes) {
       const nbInit = (o.init || []).length;
       const initInfo = nbInit ? ` (${t("exercices.depart_n", {n: nbInit})})` : "";
       const lineLabel = items.length > 1 ? `${group} — ${t("exercices.ligne_n", {n: idx + 1})}` : group;
+      // Indication « jouée N fois — M sans faute — durée en moyenne » +
+      // repère visuel 🔥 pour les lignes souvent ratées (issue #442).
+      const lstat = o.source ? _exLigneStats[o.source] : null;
+      let statLine = "";
+      if (lstat) {
+        const souventRatee = (lstat.played - lstat.flawless) >= EX_LIGNE_RATEE_SEUIL;
+        const statTxt = esc(t("exercices.carte.stats", {
+          played: lstat.played, flawless: lstat.flawless, duree: _exFormatDuree(lstat.avg_duration_sec),
+        }));
+        const badge = souventRatee
+          ? `<span title="${esc(t("exercices.carte.alerte_ratee"))}" style="margin-left:4px;">🔥</span>` : "";
+        statLine = `<div style="font-size:0.74rem; color:#8aa; margin-bottom:6px;">${statTxt}${badge}</div>`;
+      }
       card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
           <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
@@ -8943,6 +9024,7 @@ function exRenderMesLignes(lignes) {
           <span style="font-size:0.75rem; color:#556;">${t("common.n_coups", {n: nb})}${initInfo}</span>
         </div>
         <div style="font-size:0.78rem; color:#778; margin-bottom:8px;">${esc(_exLineDesc(o))}</div>
+        ${statLine}
         <div style="display:flex; gap:8px;">
           <button class="btn btn-reprendre" style="flex:1; margin-bottom:0; padding:6px; font-size:0.82rem;"
             onclick="event.stopPropagation(); _exColor='white'; exLancer('${o.id}')">${t("exercices.jouer_blancs")}</button>
@@ -8991,6 +9073,206 @@ function exLancerDrill() {
   const firstLigne = _exMesLignes.find(l => ids.includes(l.id));
   const camp = firstLigne?.camp_suggere || "white";
   sendAction({ type: "start_drill", ligne_ids: ids, human_color: camp, variete: ids.length });
+}
+
+// ── Écran "Mes points faibles" (issue #442) ──────────────────────────────────
+// Bilan des statistiques Drill/lignes perso : positions les plus ratées,
+// résumé par groupe, copie presse-papiers, remise à zéro. Écran purement
+// client (jamais piloté par app_state, voir socket.on("app_state") plus
+// haut qui le referme en quittant Exercices).
+
+let _exPendingCopyIsGroup = false;  // prochaine réponse bilan = copie d'un seul groupe
+let _exPendingResetMsg    = false;  // prochaine réponse bilan = suite d'une remise à zéro
+
+function exOpenWeakpoints() {
+  const scr = document.getElementById("screen-ex-weakpoints");
+  if (scr) scr.style.display = "flex";
+  exRefreshBilan();
+}
+
+function exCloseWeakpoints() {
+  const scr = document.getElementById("screen-ex-weakpoints");
+  if (scr) scr.style.display = "none";
+}
+
+function exRefreshBilan() {
+  socket.emit("exercice_bilan_get", { locale: i18n.locale() });
+}
+
+socket.on("exercice_bilan_data", (data) => {
+  if (_exPendingCopyIsGroup) {
+    _exPendingCopyIsGroup = false;
+    exCopyText(data.clipboard_text);
+    return;
+  }
+  _exBilanData = data;
+  exRenderBilan(data);
+  if (_exPendingResetMsg) {
+    _exPendingResetMsg = false;
+    _exWpToast(t("exercices.points_faibles.reset_ok"));
+  }
+});
+
+function exCopyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => {
+      _exBilanCopie = true;
+      _exWpToast(t("exercices.points_faibles.copie_ok"));
+    }).catch(() => _exShowCopyFallback(text));
+  } else {
+    _exShowCopyFallback(text);
+  }
+}
+
+function _exShowCopyFallback(text) {
+  const ta = document.getElementById("ex-wp-copy-fallback");
+  if (ta) {
+    ta.value = text;
+    ta.style.display = "block";
+    ta.focus();
+    ta.select();
+  }
+  _exWpToast(t("exercices.points_faibles.copie_manuelle"));
+}
+
+function _exWpToast(msg) {
+  const el = document.getElementById("ex-wp-toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.style.display = "block";
+  setTimeout(() => { el.style.display = "none"; }, 3000);
+}
+
+function exCopierBilanTotal() {
+  if (_exBilanData) {
+    exCopyText(_exBilanData.clipboard_text);
+  } else {
+    _exPendingCopyIsGroup = false;
+    exRefreshBilan();
+    // exercice_bilan_data copiera dès réception — voir le handler ci-dessus,
+    // qui appelle exRenderBilan() dans tous les cas (rien à faire de plus ici
+    // : l'utilisateur recliquera si besoin, cas très rare — écran tout juste ouvert).
+  }
+}
+
+function exCopyGroupBilan(groupId) {
+  const nom = _exGroupIdToName[groupId];
+  if (nom === undefined) return;
+  _exPendingCopyIsGroup = true;
+  socket.emit("exercice_bilan_get", { locale: i18n.locale(), groupe: nom });
+}
+
+function _exModalCustom(titre, sousTitre, labelConfirm, btnClass, onConfirm) {
+  document.getElementById("modal-title").textContent = titre;
+  const sub = document.getElementById("modal-subtitle");
+  if (sub) sub.textContent = sousTitre || "";
+  const btn = document.getElementById("modal-confirm");
+  btn.textContent = labelConfirm;
+  btn.className = "btn " + (btnClass || "btn-reprendre");
+  btn.onclick = () => { fermerModal(); onConfirm(); };
+  const std  = document.getElementById("modal-btns-standard");
+  const coul = document.getElementById("modal-btns-couleur");
+  if (std)  std.style.display  = "flex";
+  if (coul) coul.style.display = "none";
+  document.getElementById("modal-overlay").classList.add("open");
+}
+
+function exResetAllConfirm() {
+  const rappel = _exBilanCopie ? "" : t("exercices.points_faibles.reset_confirm_rappel");
+  _exModalCustom(
+    t("exercices.points_faibles.reset_confirm_titre"), rappel,
+    t("exercices.points_faibles.reset_tout"), "btn-warning",
+    () => {
+      _exPendingResetMsg = true;
+      _exBilanCopie = false;
+      socket.emit("exercice_stats_reset", { scope: "all", locale: i18n.locale() });
+    },
+  );
+}
+
+function exResetGroupConfirm(groupId) {
+  const nom = _exGroupIdToName[groupId];
+  if (nom === undefined) return;
+  const rappel = _exBilanCopie ? "" : t("exercices.points_faibles.reset_confirm_rappel");
+  _exModalCustom(
+    t("exercices.points_faibles.reset_confirm_titre"), rappel,
+    t("exercices.points_faibles.reset_groupe"), "btn-warning",
+    () => {
+      _exPendingResetMsg = true;
+      _exBilanCopie = false;
+      socket.emit("exercice_stats_reset", { scope: "group", groupe: nom, locale: i18n.locale() });
+    },
+  );
+}
+
+function _exBilanPeriodeHtml(resetAt) {
+  if (resetAt) {
+    const d = new Date(resetAt);
+    const fmt = isNaN(d) ? resetAt : d.toLocaleString(i18n.locale());
+    return esc(t("exercices.points_faibles.periode_depuis", { date: fmt }));
+  }
+  return esc(t("exercices.points_faibles.periode_jamais"));
+}
+
+function exRenderBilan(data) {
+  const periodeEl = document.getElementById("ex-wp-periode");
+  if (periodeEl) periodeEl.innerHTML = _exBilanPeriodeHtml(data.reset_at);
+
+  const groupsEl = document.getElementById("ex-wp-groups");
+  if (groupsEl) {
+    groupsEl.innerHTML = "";
+    if (!data.groups || !data.groups.length) {
+      groupsEl.innerHTML = `<div style="color:#556; font-size:0.85rem;">${esc(t("exercices.points_faibles.aucune_ligne"))}</div>`;
+    } else {
+      data.groups.forEach(g => {
+        const groupId = _exGroupSlug(g.nom);
+        _exGroupIdToName[groupId] = g.nom;
+        const groupTxt = esc(t("exercices.groupe.stats", {
+          played: g.played, flawless: g.flawless, duree: _exFormatDuree(g.avg_duration_sec),
+        }));
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid #0f3460;";
+        row.innerHTML = `
+          <span style="color:#e0e0e0; font-size:0.85rem;"><b>${esc(g.nom)}</b> — ${groupTxt}</span>
+          <span style="display:flex; gap:6px; flex-shrink:0;">
+            <button class="btn" style="margin:0; padding:4px 8px; font-size:0.72rem; background:#0f3460;"
+              onclick="exCopyGroupBilan('${groupId}')" data-i18n-title="exercices.points_faibles.copier"
+              title="${esc(t("exercices.points_faibles.copier"))}">📋</button>
+            <button class="btn" style="margin:0; padding:4px 8px; font-size:0.72rem; background:#5a2a2a;"
+              onclick="exResetGroupConfirm('${groupId}')">${esc(t("exercices.points_faibles.reset_groupe"))}</button>
+          </span>`;
+        groupsEl.appendChild(row);
+      });
+    }
+  }
+
+  const listEl = document.getElementById("ex-wp-list");
+  if (listEl) {
+    listEl.innerHTML = "";
+    if (!data.weakpoints || !data.weakpoints.length) {
+      listEl.innerHTML = `<div style="color:#556; font-size:0.85rem;">${esc(t("exercices.points_faibles.aucune_erreur"))}</div>`;
+    } else {
+      data.weakpoints.forEach(w => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex; gap:12px; background:#16213e; border:1px solid #0f3460; border-radius:8px; padding:10px; margin-bottom:8px; align-items:center;";
+        const mauvaisTxt = w.wrong_moves.map(m =>
+          m.count > 1 ? sanToLang(m.san) + ` (x${m.count})` : sanToLang(m.san)
+        ).join(", ");
+        const miniBoard = _exMiniBoardSvg(w.path_uci);
+        row.innerHTML = `
+          <div style="flex-shrink:0;">${miniBoard}</div>
+          <div style="font-size:0.82rem; color:#cdd;">
+            <div style="color:#778; font-size:0.74rem; margin-bottom:4px;">${esc(w.path)}</div>
+            <div>${esc(t("exercices.points_faibles.attendu", { san: sanToLang(w.expected_san) }))}</div>
+            <div>${esc(t("exercices.points_faibles.mauvais_coups", { list: mauvaisTxt }))}</div>
+            <div style="color:#8aa;">${esc(t("exercices.points_faibles.essais", {
+              a: w.first_try, b: w.second_try, c: w.third_plus,
+            }))}</div>
+          </div>`;
+        listEl.appendChild(row);
+      });
+    }
+  }
 }
 
 // Construire l'échiquier de l'exercice
@@ -9354,11 +9636,29 @@ socket.on("exercice_end_of_line", (data) => {
   exSetSyncBtn(false);
   const btnContinuer = document.getElementById("ex-btn-continuer");
   if (btnContinuer) btnContinuer.style.display = data.can_continue ? "block" : "none";
-  exSetInstructions(
-    t("exercices.instructions_fin_titre") + "<br>" +
-    (data.can_continue ? t("exercices.instructions_fin_continuer") : t("exercices.instructions_fin_restart"))
-  );
+  let instr = t("exercices.instructions_fin_titre") + "<br>" +
+    (data.can_continue ? t("exercices.instructions_fin_continuer") : t("exercices.instructions_fin_restart"));
+  if (data.bilan) instr += _exBilanLigneHtml(data.bilan);
+  exSetInstructions(instr);
 });
+
+// Bilan de fin de ligne (issue #442) — erreurs/essais de CE passage,
+// affiché dans le cadre de fin existant (exercice_end_of_line ci-dessus).
+// data.bilan absent (catalogue Polyglot) : rien n'est affiché.
+function _exBilanLigneHtml(bilan) {
+  let html = `<br><br><b>${esc(t("exercices.bilan_ligne.titre"))}</b><br>`;
+  if (!bilan.errors || !bilan.errors.length) {
+    html += esc(t("exercices.bilan_ligne.sans_faute"));
+  } else {
+    html += bilan.errors.map(e => {
+      const mauvais = e.wrong_sans.map(sanToLang).join(", ");
+      return esc(t("exercices.bilan_ligne.erreur", {
+        san: sanToLang(e.expected_san), n: e.attempts - 1, mauvais,
+      }));
+    }).join("<br>");
+  }
+  return html;
+}
 
 socket.on("exercice_free_mode", (data) => {
   const btnContinuer = document.getElementById("ex-btn-continuer");

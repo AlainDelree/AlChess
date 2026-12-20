@@ -26,13 +26,23 @@ _exercice_lock    = threading.Lock()
 
 
 # ── Mode exercices ─────────────────────────────────────────────────────────────
-def launch_exercices():
+def _exercices_menu_payload() -> dict:
+    """Payload envoyé à chaque (ré)affichage de l'écran de sélection
+    Exercices — inclut les statistiques déjà enregistrées (issue #442),
+    pour les indications sur les cartes de l'onglet ★ Mes lignes."""
     from nicsoft.modes.exercices.exercices import get_ouvertures, get_mes_lignes
+    from nicsoft.modes.exercices import stats as ex_stats
+    mes_lignes = get_mes_lignes()
+    return {
+        "ouvertures":  get_ouvertures(),
+        "mes_lignes":  mes_lignes,
+        "ligne_stats": ex_stats.lignes_summary_map(mes_lignes),
+    }
+
+
+def launch_exercices():
     web_server._app_state = "exercices"
-    set_app_state("exercices", {
-        "ouvertures": get_ouvertures(),
-        "mes_lignes": get_mes_lignes(),
-    })
+    set_app_state("exercices", _exercices_menu_payload())
 
 
 def start_exercice(config: dict) -> None:
@@ -149,12 +159,8 @@ def _run_exercice(config: dict) -> None:
             # jamais la trouver pointée sur un échiquier déjà déconnecté.
             set_nl_inst_ref(None)
         if my_session == _exercice_session and web_server._app_state not in ("menu", "exercices"):
-            from nicsoft.modes.exercices.exercices import get_ouvertures, get_mes_lignes
             web_server._app_state = "exercices"
-            set_app_state("exercices", {
-                "ouvertures": get_ouvertures(),
-                "mes_lignes": get_mes_lignes(),
-            })
+            set_app_state("exercices", _exercices_menu_payload())
 
 
 def _run_drill(config: dict) -> None:
@@ -252,9 +258,5 @@ def _run_drill(config: dict) -> None:
             # jamais la trouver pointée sur un échiquier déjà déconnecté.
             set_nl_inst_ref(None)
         if my_session == _exercice_session and web_server._app_state not in ("menu", "exercices"):
-            from nicsoft.modes.exercices.exercices import get_ouvertures, get_mes_lignes
             web_server._app_state = "exercices"
-            set_app_state("exercices", {
-                "ouvertures": get_ouvertures(),
-                "mes_lignes": get_mes_lignes(),
-            })
+            set_app_state("exercices", _exercices_menu_payload())

@@ -24,6 +24,7 @@ import time
 
 from nicsoft.core.ihm_port import send_event, get_action, set_app_state, get_action_queue
 from nicsoft.niclink.nl_exceptions import NoNicLinkFen
+from nicsoft.modes.exercices import stats as ex_stats
 
 logger = logging.getLogger("NL exercices")
 logger.setLevel(logging.INFO)
@@ -617,6 +618,17 @@ class ExerciceSession:
         # Si "source" est présent dans l'entrée, on utilise les coups d'init comme ligne unique
         self._init_only   = bool(ouverture.get("source", ""))
 
+        # Statistiques d'essais/erreurs (issue #442) — uniquement pour les
+        # lignes personnelles et les Drills (ouverture.get("source") truthy :
+        # nom de fichier PGN pour une ligne seule, "drill" pour un Drill via
+        # DrillSession ci-dessous) ; jamais pour le catalogue Polyglot.
+        self._stats_enabled    = bool(ouverture.get("source"))
+        self._lignes_for_stats = [ouverture] if self._stats_enabled else []
+        self._stats            = None    # ExerciceStats, chargé au premier run()
+        self._cur_wrong        = []       # coups ratés de la position en cours
+        self._line_timer_start = None     # time.monotonic() du 1er coup humain de la ligne
+        self._this_line_bilan  = []       # passages de CETTE ligne (pour le bilan de fin)
+
         # Livre associé à l'ouverture (champ 'book') ou fallback gm2001.bin
         book_name = ouverture.get('book', '')
         if book_name:
@@ -643,6 +655,97 @@ class ExerciceSession:
                     self._init_moves.append(mv)
             except Exception as e:
                 logger.warning(f"__init__ : coup d'init invalide '{uci}' : {e}")
+
+    # ── Statistiques d'essais/erreurs (issue #442) ────────────────────────────
+
+    def _stats_possible_lines(self) -> list[str]:
+        """Clés (champ "source") des lignes personnelles encore possibles —
+        celles dont les coups déjà joués (self.board.move_stack) sont un
+        préfixe exact et qui continuent au-delà. Une erreur sur une position
+        partagée par plusieurs lignes compte alors pour toutes."""
+        if not self._stats_enabled:
+            return []
+        played = [m.uci() for m in self.board.move_stack]
+        n = len(played)
+        keys = []
+        for l in self._lignes_for_stats:
+            full = l.get("line", l.get("init", []))
+            if full[:n] == played and len(full) > n:
+                key = l.get("source")
+                if key:
+                    keys.append(key)
+        return keys
+
+    def _record_stats_wrong(self, move: chess.Move) -> None:
+        """Un coup hors théorie complet (jamais un simple survol/repose de
+        pièce) — mémorisé pour le passage en cours sur cette position."""
+        if self._stats_enabled:
+            self._cur_wrong.append(move.uci())
+
+    def _record_stats_success(self, move: chess.Move) -> None:
+        """Le coup théorique attendu vient d'être trouvé — clôt le passage
+        en cours sur cette position (appelé AVANT de pousser `move`)."""
+        if not self._stats_enabled or self._stats is None:
+            return
+        path_uci  = [m.uci() for m in self.board.move_stack]
+        line_keys = self._stats_possible_lines()
+        try:
+            expected_san = san_ep(self.board, move)
+        except Exception:
+            expected_san = move.uci()
+        wrong_sans = []
+        for uci in self._cur_wrong:
+            try:
+                wrong_sans.append(san_ep(self.board, chess.Move.from_uci(uci)))
+            except Exception as e:
+                logger.debug(f"_record_stats_success : SAN d'un coup raté échouée : {e}")
+                wrong_sans.append(uci)
+        self._stats.record_passage(
+            ex_stats.position_key(self.board), path_uci, move.uci(),
+            list(self._cur_wrong), line_keys,
+        )
+        self._this_line_bilan.append({
+            "expected_san": expected_san,
+            "wrong_sans":   wrong_sans,
+            "attempts":     len(self._cur_wrong) + 1,
+        })
+        self._cur_wrong = []
+
+    def _finalize_line_stats(self) -> dict | None:
+        """Appelé UNIQUEMENT à une vraie fin de ligne (jamais sur abandon,
+        retour menu ou changement d'ouverture) : enregistre la/les lignes
+        personnelles correspondant exactement aux coups joués, et retourne
+        le bilan de cette ligne pour l'évènement exercice_end_of_line."""
+        if not self._stats_enabled or self._stats is None:
+            return None
+        duration = None
+        if self._line_timer_start is not None:
+            duration = time.monotonic() - self._line_timer_start
+        flawless = all(b["attempts"] == 1 for b in self._this_line_bilan)
+        played_ucis = [m.uci() for m in self.board.move_stack]
+        for l in self._lignes_for_stats:
+            full = l.get("line", l.get("init", []))
+            if full == played_ucis:
+                key = l.get("source")
+                if key:
+                    self._stats.record_line(key, l.get("nom", ""), flawless, duration)
+        bilan = {
+            "flawless":     flawless,
+            "errors":       [b for b in self._this_line_bilan if b["attempts"] > 1],
+            "duration_sec": duration,
+        }
+        self._line_timer_start = None
+        self._this_line_bilan  = []
+        self._cur_wrong        = []
+        return bilan
+
+    def _reset_stats_passage_state(self) -> None:
+        """Remet à zéro l'état d'un passage/ligne en cours, sans toucher aux
+        statistiques déjà enregistrées — appelé à chaque (re)départ de ligne
+        (run(), _restart()) pour ne jamais mélanger deux passages."""
+        self._cur_wrong        = []
+        self._line_timer_start = None
+        self._this_line_bilan  = []
 
     # ── Livre Polyglot ou ligne perso ─────────────────────────────────────────
 
@@ -965,6 +1068,10 @@ class ExerciceSession:
         self._running = True
         self.nl_inst.turn_off_all_leds()
 
+        if self._stats_enabled and self._stats is None:
+            self._stats = ex_stats.ExerciceStats.load()
+        self._reset_stats_passage_state()
+
         # Livre introuvable : le signaler clairement plutôt que de laisser
         # croire à une ligne terminée (plus aucun coup théorique disponible).
         # On affiche la position de départ de CET exercice (pas l'échiquier
@@ -1003,12 +1110,16 @@ class ExerciceSession:
 
             # Plus de coups dans le livre → fin de ligne
             if not in_book:
-                send_event("exercice_end_of_line", {
+                end_payload = {
                     "fen":       self.board.board_fen(),
                     "moves":     pgn_moves_played(len(self.board.move_stack)),
                     "nom":       self.ouverture["nom"],
                     "can_continue": self._engine is not None,
-                })
+                }
+                bilan = self._finalize_line_stats()
+                if bilan is not None:
+                    end_payload["bilan"] = bilan
+                send_event("exercice_end_of_line", end_payload)
                 # Attendre action (rejouer, continuer ou retour)
                 result = self._wait_action_end()
                 if result == "RETRY":
@@ -1024,6 +1135,8 @@ class ExerciceSession:
                 # (premier tour) ou exercice_adv_move (après un coup adverse) ;
                 # pas d'évènement dédié ici (issue #359/#360 : aucun gestionnaire
                 # JS, aucune information supplémentaire à transmettre).
+                if self._stats_enabled and self._line_timer_start is None:
+                    self._line_timer_start = time.monotonic()
                 move = self._wait_human_move()
                 if move is None:
                     return
@@ -1037,6 +1150,7 @@ class ExerciceSession:
 
                 if move.uci() in book_ucis:
                     # Coup théorique
+                    self._record_stats_success(move)
                     san = san_ep(self.board, move)
                     self.board.push(move)
                     self.nl_inst.game_board = self.board.copy()
@@ -1050,6 +1164,7 @@ class ExerciceSession:
                     self._send_position(move.uci())
                 else:
                     # Hors théorie
+                    self._record_stats_wrong(move)
                     san = san_ep(self.board, move)
                     best_san = san_ep(self.board, book_moves[0].move) if book_moves else "?"
                     # Revenir en arrière physiquement (ne pas pousser)
@@ -1073,12 +1188,16 @@ class ExerciceSession:
                 adv_move = self._pick_book_move(self.board)
                 if adv_move is None:
                     # Livre vide pour cet adversaire — fin de ligne
-                    send_event("exercice_end_of_line", {
+                    end_payload = {
                         "fen":          self.board.board_fen(),
                         "moves":        pgn_moves_played(len(self.board.move_stack)),
                         "nom":          self.ouverture["nom"],
                         "can_continue": self._engine is not None,
-                    })
+                    }
+                    bilan = self._finalize_line_stats()
+                    if bilan is not None:
+                        end_payload["bilan"] = bilan
+                    send_event("exercice_end_of_line", end_payload)
                     result = self._wait_action_end()
                     if result == "RETRY":
                         self._restart()
@@ -1118,6 +1237,7 @@ class ExerciceSession:
 
     def _restart(self) -> None:
         """Recommencer depuis la position de départ de l'ouverture."""
+        self._reset_stats_passage_state()
         self.board = chess.Board()
         for mv in self._init_moves:
             self.board.push(mv)
@@ -1338,6 +1458,10 @@ class DrillSession(ExerciceSession):
         super().__init__(nl_inst, ouverture, human_color, variete=1, engine=engine)
         self._virtual_book = build_virtual_book(lignes)
         self._init_only    = True  # désactive le livre Polyglot
+        # Issue #442 : les statistiques s'enregistrent par ligne personnelle
+        # réelle (chacune avec son propre "source"), pas sur l'ouverture
+        # synthétique "drill_multi" ci-dessus (qui n'a pas de "line" complète).
+        self._lignes_for_stats = lignes
 
     def _get_book_moves(self, board) -> list:
         """Cherche dans le livre virtuel les coups possibles pour la position."""

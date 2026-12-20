@@ -286,6 +286,11 @@ SAFE_IDENTIFIERS = {
     # `const bl = esc(...)` juste au-dessus dans init_hh) — re-échapper au
     # site d'interpolation serait redondant, pas incorrect.
     "wh", "bl",
+    # Statistiques Drill/lignes perso (issue #442) : fragments HTML déjà
+    # construits en amont via esc(t(...)) dans _exGroupStatsHtml()/
+    # exRenderMesLignes()/exRenderBilan() — même principe que badge/
+    # miniBoard/status ci-dessus, jamais de texte brut non échappé.
+    "groupStatHtml", "statTxt", "statLine", "groupTxt",
     # sym[...] || "" : jamais de repli sur la valeur brute (contrairement à
     # PIECES[piece] || piece) donc toujours "" ou un glyphe fixe.
     "wsym", "bsym",
