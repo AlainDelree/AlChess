@@ -198,6 +198,8 @@
   "exercices.tab.mes_lignes": "★ Meine Linien",
   "exercices.variete": "Abwechslung",
   "exercices.drill": "🎲 Drill",
+  "exercices.drill.priorite": "Verpasste Linien bevorzugt üben",
+  "exercices.drill.priorite_title": "Linien und Stellungen, die Sie am häufigsten verfehlen, kommen öfter dran, aber nie allein — und sobald Sie sie mehrmals hintereinander richtig spielen, wird wieder alles normal.",
   "exercices.h2.coups_livre": "BUCHZÜGE",
   "exercices.h2.progression": "FORTSCHRITT",
   "exercices.h2.actions": "AKTIONEN",

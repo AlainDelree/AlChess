@@ -29,3 +29,8 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   `nicsoft/web/static/i18n/<locale>.json` (jamais de texte dupliqué en dur) — c'est le seul
   texte applicatif produit côté serveur plutôt que par `t()` JS, car il doit être un texte brut
   complet (presse-papiers), pas un fragment DOM.
+- **Tirage pondéré « lignes ratées en priorité » du Drill** (`DrillSession._fork_weight`,
+  `ExerciceStats.line_recent_miss_score`, issue #443) : coché via `#ex-drill-priorite`
+  (persisté client en `localStorage`, jamais côté serveur) — poids 1.0..`_DRILL_PRIORITY_CAP`
+  par moyenne mobile (`_ema_miss_rate`, décroît vers 1.0 après des réussites) sur les passages
+  de chaque ligne encore possible à l'embranchement ; jamais appliqué si décoché ou hors Drill.

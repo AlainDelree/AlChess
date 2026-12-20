@@ -198,6 +198,8 @@
   "exercices.tab.mes_lignes": "★ Mes lignes",
   "exercices.variete": "Variété",
   "exercices.drill": "🎲 Drill",
+  "exercices.drill.priorite": "Jouer en priorité les lignes ratées",
+  "exercices.drill.priorite_title": "Les lignes et positions que vous ratez le plus souvent reviennent plus souvent, mais jamais seules — et tout redevient normal dès que vous les réussissez plusieurs fois de suite.",
   "exercices.h2.coups_livre": "COUPS DU LIVRE",
   "exercices.h2.progression": "PROGRESSION",
   "exercices.h2.actions": "ACTIONS",

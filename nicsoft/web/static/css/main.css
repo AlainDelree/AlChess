@@ -1563,6 +1563,8 @@
 .ex-drill-count { font-size: 0.82rem; color: #3a5a7a; flex: 1; }
 .ex-drill-btn-menu { padding: 0.4375rem 0.875rem; font-size: 0.82rem; background: #c2d4e8; color: #1a2a3a; border:1px solid #333; }
 .ex-drill-btn-launch { padding: 0.4375rem 1.125rem; font-size: 0.85rem; }
+.ex-drill-priority { display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: #3a5a7a; white-space: nowrap; cursor: pointer; }
+.ex-drill-priority input { cursor: pointer; }
 .ex-ouvertures-list { width: 100%; max-width: 60rem; }
 
 /* ── Écran "Exercice en cours" (issue #229) ── */

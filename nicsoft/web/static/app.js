@@ -2331,6 +2331,7 @@ socket.on("app_state", (data) => {
 
   if (data.state === "exercices") {
     _exLaunching = false;  // reset au retour sur l'écran de sélection
+    _exDrillInitPrioritizeCheckbox();
     if (data.ouvertures) {
       _exMesLignes  = data.mes_lignes  || [];
       _exLigneStats = data.ligne_stats || {};
@@ -9066,13 +9067,33 @@ function exDrillToggleAll(checked) {
   exDrillUpdateCount();
 }
 
+// Case « Jouer en priorité les lignes ratées » (issue #443) — décochée par
+// défaut, persistée dans localStorage (même mécanisme que niclink_show_legal/
+// niclink_lichess_puzzle_mode) : jamais écrite dans un fichier de données réel.
+let _exDrillPrioritizeMissed = localStorage.getItem("niclink_drill_prioritize_missed") === "true";
+
+function exDrillSavePrioritizePref(checked) {
+  _exDrillPrioritizeMissed = !!checked;
+  localStorage.setItem("niclink_drill_prioritize_missed", _exDrillPrioritizeMissed ? "true" : "false");
+}
+
+// Initialise la checkbox depuis localStorage à chaque (ré)affichage de
+// l'écran Exercices (même pattern que _virtInitLegalCheckbox).
+function _exDrillInitPrioritizeCheckbox() {
+  const chk = document.getElementById("ex-drill-priorite");
+  if (chk) chk.checked = _exDrillPrioritizeMissed;
+}
+
 function exLancerDrill() {
   const checks = document.querySelectorAll(".ex-drill-check:checked");
   if (!checks.length) return;
   const ids = Array.from(checks).map(c => c.dataset.id);
   const firstLigne = _exMesLignes.find(l => ids.includes(l.id));
   const camp = firstLigne?.camp_suggere || "white";
-  sendAction({ type: "start_drill", ligne_ids: ids, human_color: camp, variete: ids.length });
+  sendAction({
+    type: "start_drill", ligne_ids: ids, human_color: camp, variete: ids.length,
+    prioritize_missed: _exDrillPrioritizeMissed,
+  });
 }
 
 // ── Écran "Mes points faibles" (issue #442) ──────────────────────────────────

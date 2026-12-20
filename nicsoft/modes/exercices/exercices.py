@@ -658,14 +658,17 @@ class ExerciceSession:
 
     # ── Statistiques d'essais/erreurs (issue #442) ────────────────────────────
 
-    def _stats_possible_lines(self) -> list[str]:
+    def _stats_possible_lines(self, played: list[str] | None = None) -> list[str]:
         """Clés (champ "source") des lignes personnelles encore possibles —
-        celles dont les coups déjà joués (self.board.move_stack) sont un
-        préfixe exact et qui continuent au-delà. Une erreur sur une position
-        partagée par plusieurs lignes compte alors pour toutes."""
+        celles dont les coups déjà joués (self.board.move_stack, ou `played`
+        si fourni — utilisé par DrillSession pour évaluer un coup pas
+        encore joué) sont un préfixe exact et qui continuent au-delà. Une
+        erreur sur une position partagée par plusieurs lignes compte alors
+        pour toutes."""
         if not self._stats_enabled:
             return []
-        played = [m.uci() for m in self.board.move_stack]
+        if played is None:
+            played = [m.uci() for m in self.board.move_stack]
         n = len(played)
         keys = []
         for l in self._lignes_for_stats:
@@ -1434,6 +1437,18 @@ def build_virtual_book(lignes: list[dict]) -> dict[str, list[str]]:
     return book
 
 
+# Issue #443 : poids maximum d'un coup menant vers une ligne/position
+# récemment ratée, par rapport au poids normal (1.0) — garde de la variété
+# même quand une ligne est très ratée, au lieu de ne plus jouer qu'elle.
+_DRILL_PRIORITY_CAP = 4.0
+
+# Vitesse d'oubli du score de rate récent (voir DrillSession._fork_weight) —
+# poids du dernier passage dans la moyenne mobile : plus proche de 1, une
+# poignée de réussites d'affilée suffit à faire redescendre le poids vers
+# la normale ; plus proche de 0, l'historique ancien compte plus longtemps.
+_DRILL_PRIORITY_DECAY = 0.4
+
+
 class DrillSession(ExerciceSession):
     """
     Session de drill multi-lignes.
@@ -1442,7 +1457,8 @@ class DrillSession(ExerciceSession):
 
     def __init__(self, nl_inst, lignes: list[dict],
                  human_color: str = "white",
-                 engine=None) -> None:
+                 engine=None,
+                 prioritize_missed: bool = False) -> None:
         # Construire une ouverture synthétique pour ExerciceSession
         init = common_init_moves(lignes)
         camp = lignes[0].get("camp_suggere", human_color) if lignes else human_color
@@ -1462,6 +1478,9 @@ class DrillSession(ExerciceSession):
         # réelle (chacune avec son propre "source"), pas sur l'ouverture
         # synthétique "drill_multi" ci-dessus (qui n'a pas de "line" complète).
         self._lignes_for_stats = lignes
+        # Issue #443 : case « Jouer en priorité les lignes ratées » — décochée
+        # par défaut (comportement inchangé, choix à poids égaux).
+        self._prioritize_missed = bool(prioritize_missed)
 
     def _get_book_moves(self, board) -> list:
         """Cherche dans le livre virtuel les coups possibles pour la position."""
@@ -1484,10 +1503,43 @@ class DrillSession(ExerciceSession):
         return result
 
     def _pick_book_move(self, board) -> chess.Move | None:
-        """Choisit aléatoirement parmi les coups du livre virtuel."""
+        """Choisit parmi les coups du livre virtuel — au hasard à poids
+        égaux (comportement d'origine), ou pondéré vers les lignes/positions
+        récemment ratées si la case « Jouer en priorité les lignes ratées »
+        est cochée (issue #443, voir _fork_weight)."""
         import random
         entries = self._get_book_moves(board)
         if not entries:
             return None
+        if not self._prioritize_missed:
+            # Pondération du choix d'ouverture, jamais un secret
+            return random.choice(entries).move  # noqa: S311  # nosec B311
+        weights = [self._fork_weight(board, e.move) for e in entries]
+        total = sum(weights)
         # Pondération du choix d'ouverture, jamais un secret
-        return random.choice(entries).move  # noqa: S311  # nosec B311
+        r = random.uniform(0.0, total)  # noqa: S311  # nosec B311
+        cumul = 0.0
+        for entry, weight in zip(entries, weights):
+            cumul += weight
+            if r < cumul:
+                return entry.move
+        return entries[-1].move
+
+    def _fork_weight(self, board, move: chess.Move) -> float:
+        """Poids d'un coup adverse à un embranchement du Drill quand la
+        priorité aux lignes ratées est active : 1.0 (poids normal) si aucune
+        ligne menée par ce coup n'a été récemment ratée, jusqu'à
+        _DRILL_PRIORITY_CAP si elle l'a été souvent — jamais moins que 1.0,
+        pour qu'une ligne jamais ratée garde toujours une vraie chance
+        d'être jouée. Le score se base sur les derniers passages de chaque
+        position de la ligne (moyenne mobile), pas sur tout l'historique :
+        des réussites répétées le font redescendre progressivement vers la
+        normale (issue #443)."""
+        if self._stats is None:
+            return 1.0
+        played = [m.uci() for m in board.move_stack] + [move.uci()]
+        line_keys = self._stats_possible_lines(played)
+        if not line_keys:
+            return 1.0
+        score = max(self._stats.line_recent_miss_score(k, _DRILL_PRIORITY_DECAY) for k in line_keys)
+        return 1.0 + score * (_DRILL_PRIORITY_CAP - 1.0)

@@ -102,6 +102,21 @@ def _average_duration(durations: list) -> float | None:
     return statistics.mean(filtered)
 
 
+def _ema_miss_rate(passages: list, decay: float) -> float:
+    """Moyenne mobile (0 = toujours réussi récemment, 1 = toujours raté
+    récemment) sur des passages triés du plus ancien au plus récent (ordre
+    d'enregistrement de record_passage) — réservée au tirage pondéré du
+    Drill (DrillSession._fork_weight, issue #443). Un passage réussi
+    plusieurs fois de suite fait redescendre le score progressivement
+    plutôt que d'un coup, et un très vieux passage raté finit par ne plus
+    peser dans le score."""
+    score = 0.0
+    for p in passages:
+        missed = 1.0 if p.get("attempts", 1) > 1 else 0.0
+        score = decay * missed + (1 - decay) * score
+    return score
+
+
 def _path_to_board_and_pgn(path_uci: list) -> tuple:
     """Rejoue path_uci depuis le début et retourne (texte_pgn, board_après).
     texte_pgn est la suite de coups en notation anglaise avec numérotation
@@ -201,6 +216,27 @@ class ExerciceStats:
             else:
                 del self.data["positions"][pos_key]
         self.save()
+
+    # ── Pondération Drill « lignes ratées en priorité » (issue #443) ───────────
+
+    def line_recent_miss_score(self, line_key: str, decay: float = 0.4) -> float:
+        """Score de rate récent (0..1) d'une ligne personnelle, pour le
+        tirage pondéré du Drill — la pire des positions encore associées à
+        cette ligne (`line_keys` des passages, voir position_key), calculée
+        UNIQUEMENT sur les passages où cette ligne était possible (une
+        position partagée par plusieurs lignes ne fait pas hériter les
+        ratés d'une ligne à l'autre). 0 si la ligne n'a aucun passage
+        enregistré (jamais jouée, ou statistiques remises à zéro) — elle
+        garde alors le poids normal."""
+        best = 0.0
+        for pos in self.data["positions"].values():
+            passages = [p for p in pos.get("passages", []) if line_key in p.get("line_keys", [])]
+            if not passages:
+                continue
+            score = _ema_miss_rate(passages, decay)
+            if score > best:
+                best = score
+        return best
 
     # ── Rapport ──────────────────────────────────────────────────────────────
 

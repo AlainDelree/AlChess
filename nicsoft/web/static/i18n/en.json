@@ -198,6 +198,8 @@
   "exercices.tab.mes_lignes": "★ My lines",
   "exercices.variete": "Variety",
   "exercices.drill": "🎲 Drill",
+  "exercices.drill.priorite": "Prioritize missed lines",
+  "exercices.drill.priorite_title": "Lines and positions you miss most often come up more frequently, but never on their own — and everything goes back to normal once you get them right a few times in a row.",
   "exercices.h2.coups_livre": "BOOK MOVES",
   "exercices.h2.progression": "PROGRESS",
   "exercices.h2.actions": "ACTIONS",
