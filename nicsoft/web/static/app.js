@@ -7014,6 +7014,18 @@ function parsePgn(pgn) {
       if (headers[k]) pgnHeaders[k] = headers[k];
     }
     _reviewPgnHeaders = pgnHeaders;
+    // Issue #440 : un PGN chargé depuis l'écran de révision déjà ouvert
+    // (coller, fichier, bibliothèque, "Mes parties AlChess", classeur) ne
+    // passe jamais par socket.on("app_state")/state==="game_over" ci-dessus
+    // (seul chemin qui réinitialisait _lichessRatedInfo/_gameSource) — sans
+    // ce reset, la ligne « classée/amicale — nouvelle cote » d'une partie
+    // Lichess précédente restait affichée pour un PGN sans rapport. Jamais
+    // réaffichée tant qu'un nouvel état "game_over" source Lichess ne la
+    // fournit pas à nouveau (voir socket.on("lichess_new_rating") : no-op
+    // si _lichessRatedInfo est null).
+    _lichessRatedInfo = null;
+    _lichessRenderRatedInfo();
+    _gameSource = "externe";
     // Reconstruire les FEN et la liste des coups — chess2 repart de la même
     // position de départ que `chess` (balise [FEN] du PGN si présente,
     // ex. partie collée commençant par les Noirs), sinon la position de
