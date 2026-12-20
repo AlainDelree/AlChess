@@ -438,6 +438,8 @@
   "exercices.jouer_blancs": "♔ Weiß",
   "exercices.jouer_noirs": "♚ Schwarz",
   "exercices.drill_selection": "{sel} / {total} Linien ausgewählt",
+  "exercices.drill_titre": "Drill ({n} Linien)",
+  "exercices.drill_titre_groupe": "{groupe} — Drill ({n} Linien)",
   "exercices.desc_importee": "Importiert von {source}",
   "exercices.replier_groupe": "Gruppe einklappen",
   "exercices.deplier_groupe": "Gruppe ausklappen",

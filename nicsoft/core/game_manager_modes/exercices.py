@@ -191,12 +191,15 @@ def _run_drill(config: dict) -> None:
         web_server._app_state = "exercice_running"
         set_app_state("exercice_running")
 
-        from nicsoft.modes.exercices.exercices import common_init_moves
+        from nicsoft.modes.exercices.exercices import common_init_moves, drill_groupe_unique
         init = common_init_moves(lignes)
         camp = lignes[0].get("camp_suggere", human_color)
         ouverture_synth = {
             "id": "drill_multi", "nom": f"Drill ({len(lignes)} lignes)",
             "init": init, "camp_suggere": camp,
+            # Issue #441 : champs structurés pour que le client construise un
+            # titre traduit (fr/en/de) — jamais le français codé en dur ci-dessus.
+            "drill_lignes": len(lignes), "drill_groupe": drill_groupe_unique(lignes),
         }
 
         send_event("exercice_init", {

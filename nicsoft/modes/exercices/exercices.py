@@ -1256,6 +1256,19 @@ class ExerciceSession:
 
 # ── Drill multi-lignes ────────────────────────────────────────────────────────
 
+def drill_groupe_unique(lignes: list[dict]) -> str | None:
+    """
+    Nom du groupe (champ "nom", partagé par les lignes d'un même PGN/ouverture)
+    si TOUTES les lignes sélectionnées en viennent, sinon None (issue #441 :
+    permet au titre du Drill d'afficher le nom de l'ouverture quand il est
+    unique, au lieu de toujours "Drill (N lignes)").
+    """
+    noms = {l.get("nom", "") for l in lignes}
+    if len(noms) == 1:
+        return next(iter(noms)) or None
+    return None
+
+
 def common_init_moves(lignes: list[dict]) -> list[str]:
     """
     Calcule les coups d'init communs à toutes les lignes sélectionnées.

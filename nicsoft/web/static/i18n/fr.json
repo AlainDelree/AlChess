@@ -438,6 +438,8 @@
   "exercices.jouer_blancs": "♔ Blancs",
   "exercices.jouer_noirs": "♚ Noirs",
   "exercices.drill_selection": "{sel} / {total} lignes sélectionnées",
+  "exercices.drill_titre": "Drill ({n} lignes)",
+  "exercices.drill_titre_groupe": "{groupe} — Drill ({n} lignes)",
   "exercices.desc_importee": "Importé depuis {source}",
   "exercices.replier_groupe": "Replier le groupe",
   "exercices.deplier_groupe": "Déplier le groupe",

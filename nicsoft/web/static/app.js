@@ -8497,6 +8497,17 @@ function _exLineDesc(o) {
   return d;
 }
 
+// Titre traduit d'un exercice/drill (issue #441) : jamais "undefined" ni un
+// tiret orphelin — le code ECO n'est préfixé que s'il existe vraiment.
+function _exTitre(o) {
+  if (o.drill_lignes) {
+    return o.drill_groupe
+      ? t("exercices.drill_titre_groupe", {groupe: o.drill_groupe, n: o.drill_lignes})
+      : t("exercices.drill_titre", {n: o.drill_lignes});
+  }
+  return o.eco ? `${o.eco} — ${o.nom}` : (o.nom || "");
+}
+
 function _exFamily(o) {
   const first = (o.init || [])[0] || "";
   if (first === "e2e4") return "e4";
@@ -9143,7 +9154,7 @@ socket.on("exercice_init", (data) => {
   exBuildBoard();
   const o = data.ouverture;
   const nomEl = document.getElementById("ex-run-nom");
-  if (nomEl) nomEl.textContent = `${o.eco} — ${o.nom}`;
+  if (nomEl) nomEl.textContent = _exTitre(o);
   const varEl = document.getElementById("ex-run-variete");
   if (varEl) varEl.textContent = t("exercices.variete_n", {n: data.variete});
   const topEl = document.getElementById("ex-player-top");
@@ -9231,6 +9242,13 @@ socket.on("exercice_wait_position", (data) => {
     statusEl.textContent = t("exercices.reproduire_position", {moves: coupsLabel});
     statusEl.style.color = "#ff9800";
   }
+  // Issue #441 : une nouvelle ligne démarre (Drill suivant, Recommencer,
+  // Continuer...) — remettre le cadre d'instructions et le panneau "Coups du
+  // livre" dans leur état de début de ligne, sinon le message "Bravo" et les
+  // coups de la ligne précédente restent affichés pendant toute la nouvelle.
+  exSetInstructions(_virtualMode ? t("exercices.cliquer_jouer_virtuel") : t("exercices.instructions_debut"));
+  const bookEl = document.getElementById("ex-run-book-moves");
+  if (bookEl) bookEl.innerHTML = "";
   if (_virtualMode) {
     if (!_exSyncPending) {
       _exSyncPending = true;
