@@ -629,6 +629,17 @@ def _reconnect_board() -> None:
             except Exception as e:
                 logger.debug(f"[WEB] Arrêt du thread fen_reader (connexion de secours) échoué : {e}")
         send_event("board_ok", {})
+    except SystemExit as e:
+        # create_board(virtual=False) lève SystemExit (driver.py) en cas
+        # d'échec de connexion — pas une Exception normale (issue #446) :
+        # sans cette branche dédiée, `except Exception` ci-dessous ne
+        # l'intercepte pas et le fil (lancé par on_action, voir plus bas)
+        # meurt sans jamais envoyer board_error, laissant le bouton
+        # "Connecter" sans retour visible.
+        logger.info(f"[WEB] Reconnexion échiquier échouée : {e}")
+        send_event("board_error", {
+            "message": "Échiquier non détecté — vérifiez l'USB et allumez le plateau.",
+        })
     except Exception as e:
         logger.info(f"[WEB] Reconnexion échiquier échouée : {e}")
         send_event("board_error", {

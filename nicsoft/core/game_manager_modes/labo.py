@@ -100,6 +100,15 @@ def _poll_board_fen_labo():
             except Exception as e:
                 logger.debug(f"[LABO POLL] Lecture FEN échouée : {e}")
             time.sleep(0.3)
+    except SystemExit as e:
+        # create_board(virtual=False) lève SystemExit (driver.py) en cas
+        # d'échec de connexion — pas une Exception normale (issue #446) :
+        # sans cette branche dédiée, le fil mourrait sans journalisation
+        # cohérente avec le cas Exception ci-dessous. `nl` reste None,
+        # donc _run_labo_session (labo_session.py) détecte l'absence après
+        # son délai d'attente et affiche déjà son propre message à
+        # l'utilisateur — rien d'autre à faire ici.
+        logger.error(f"[LABO POLL] Erreur : {e}")
     except Exception as e:
         logger.error(f"[LABO POLL] Erreur : {e}")
     finally:

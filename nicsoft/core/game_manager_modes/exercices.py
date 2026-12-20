@@ -91,7 +91,17 @@ def _run_exercice(config: dict) -> None:
 
     try:
         virtual_mode = get_virtual_mode()
-        nl_inst = create_board(virtual=virtual_mode, logger_name="NicLink_exercice")
+        try:
+            nl_inst = create_board(virtual=virtual_mode, logger_name="NicLink_exercice")
+        except (Exception, SystemExit) as e:
+            # Même garde-fou que l'Opening Explorer (explorer.py::explorer_load,
+            # issue #400) : jamais de SystemExit (driver.py, échec de connexion
+            # physique) qui remonte non intercepté — bascule automatique en
+            # virtuel, que virtual_mode ait été correctement positionné ou non
+            # (issue #446).
+            logger.info(f"[EXERCICE] Échiquier physique indisponible, bascule en mode virtuel : {e}")
+            nl_inst = create_board(virtual=True, logger_name="NicLink_exercice")
+            virtual_mode = True
         if virtual_mode:
             set_virtual_board(nl_inst)
             logger.info("VirtualBoard OK — Exercice")
@@ -189,7 +199,17 @@ def _run_drill(config: dict) -> None:
 
     try:
         virtual_mode = get_virtual_mode()
-        nl_inst = create_board(virtual=virtual_mode, logger_name="NicLink_drill")
+        try:
+            nl_inst = create_board(virtual=virtual_mode, logger_name="NicLink_drill")
+        except (Exception, SystemExit) as e:
+            # Même garde-fou que l'Opening Explorer (explorer.py::explorer_load,
+            # issue #400) : jamais de SystemExit (driver.py, échec de connexion
+            # physique) qui remonte non intercepté — bascule automatique en
+            # virtuel, que virtual_mode ait été correctement positionné ou non
+            # (issue #446).
+            logger.info(f"[DRILL] Échiquier physique indisponible, bascule en mode virtuel : {e}")
+            nl_inst = create_board(virtual=True, logger_name="NicLink_drill")
+            virtual_mode = True
         if virtual_mode:
             set_virtual_board(nl_inst)
 
