@@ -1,0 +1,256 @@
+"""
+nicsoft/modes/finales/finale_partie.py — AlChess (issue #466, étape 2a)
+Déroulement d'une partie de finale (bibliothèque, FEN de départ), en Python
+pur, sans AUCUN branchement écran/serveur (étape 2b plus tard — voir
+docs/contexte/finales.md). Comportement attendu décrit dans
+~/NicLink/data/import_chesscoach/Finales_dossier_conceptuel_et_fonctionnel_pour_le_portage_vers_AlChess.md
+(sections « Concepts et vocabulaire », « Fin de partie », « Adversaire », et
+point 2 du « Plan de portage ») ; reference/app.py (ChessCoach) lu comme
+RÉFÉRENCE de comportement seulement — jamais recopié.
+
+Règles respectées, toutes citées par le dossier de portage comme pièges déjà
+corrigés au moins une fois dans ChessCoach :
+
+- **Fin de partie décidée par le SERVEUR SEUL** (jamais par réclamation) :
+  mat, pat, matériel insuffisant, triple répétition déjà survenue
+  (`board.is_repetition(3)` — contrairement à la référence ChessCoach, qui
+  utilise `can_claim_threefold_repetition()` et anticipe donc aussi un coup
+  à venir ; ici on ne regarde que ce qui a RÉELLEMENT été joué), 75 coups
+  sans prise ni coup de pion (`is_seventyfive_moves`). L'historique complet
+  (`board.move_stack`) est seul gardé — jamais `chess.Board(fen)` reconstruit
+  en cours de partie, sinon la répétition devient indétectable.
+- **Règle des 50 coups** : jamais automatique (contrairement à
+  `board.outcome(claim_draw=True)`) ni réclamable par Alain. Un signal reste
+  actif tant que `halfmove_clock` est à 100 ou plus (50 coups complets sans
+  prise ni coup de pion, jusqu'au 75e où la partie se termine) — « proposition »
+  si le camp perdant (qui a intérêt à la nulle) est l'ordinateur, « rappel »
+  si c'est Alain. Volontairement PERSISTANT (plutôt qu'un flash au seul coup
+  où le seuil est franchi) : comme ChessCoach, qui relit en continu le
+  compteur de la FEN côté client (voir reference/app.py), sans quoi le coup
+  de l'adversaire, joué automatiquement juste après celui d'Alain, effacerait
+  le signal avant que l'appelant (étape 2b) n'ait eu l'occasion de le lire,
+  si c'est le coup d'Alain qui atteint exactement le seuil.
+- **Adversaire** : coup fourni par `jouer_fn` (injecté par l'appelant —
+  `EngineManager.get_move_full_strength`, PLEINE FORCE, tables Syzygy
+  comprises via `finale_engine_options()`, voir docs/contexte/finales.md).
+  Ce module n'importe et n'appelle aucun moteur réel : il se teste
+  entièrement avec un faux `jouer_fn`.
+- **« Reprendre mon coup »** : annule le dernier coup complet d'Alain (son
+  coup, puis la réponse de l'adversaire si elle a été jouée) — refusé s'il
+  n'y a encore aucun coup d'Alain à annuler.
+- **« Camps inversés »** : lu seulement à la construction ; toute tentative
+  de le changer après le premier coup joué (par Alain ou par l'adversaire en
+  ouverture) est refusée.
+- **Hachures** : cases ADJACENTES au roi du camp perdant (déterminé une
+  fois pour toutes depuis la position de DÉPART, indépendant des camps
+  inversés — propriété du matériel, pas du camp d'Alain) qui lui sont
+  interdites : occupées par une pièce alliée, ou attaquées par l'autre camp
+  (indépendant du trait, même principe que `_finale_restricted_king_squares`
+  côté ChessCoach, réimplémenté ici à partir de `chess.BB_KING_ATTACKS`,
+  une constante publique de python-chess).
+
+Notation : `san_ep()` partout (coups en anglais, prise en passant notée).
+"""
+
+import chess
+
+from nicsoft.engine.board_utils import san_ep
+
+# Raisons de fin de partie (voir etat_fin_partie) — décidée par ce module
+# seul, jamais par chess.Board.outcome(claim_draw=True) (qui traiterait la
+# règle des 50 coups comme automatique).
+RAISON_ECHEC_ET_MAT = "echec_et_mat"
+RAISON_PAT = "pat"
+RAISON_MATERIEL_INSUFFISANT = "materiel_insuffisant"
+RAISON_TRIPLE_REPETITION = "triple_repetition"
+RAISON_75_COUPS = "75_coups"
+
+
+def camp_depuis_str(camp: str) -> bool:
+    """"blancs"/"noirs" -> chess.WHITE/chess.BLACK (même convention que les
+    autres modules du paquet finales)."""
+    return chess.WHITE if camp == "blancs" else chess.BLACK
+
+
+def camp_vers_str(couleur: bool) -> str:
+    return "blancs" if couleur == chess.WHITE else "noirs"
+
+
+def determiner_camp_perdant(board: chess.Board) -> bool | None:
+    """Camp qui n'a, sur `board`, que son roi (aucune autre pièce) — à
+    appeler UNE SEULE FOIS, sur la position de DÉPART de la finale, avant
+    tout coup : c'est une propriété du matériel de la finale, fixée même
+    si les camps sont inversés (voir docstring de module). Retourne None si
+    aucun camp ou les deux camps sont dans ce cas (ex. position K vs K,
+    hors périmètre réel de la bibliothèque)."""
+    camps_roi_seul = []
+    for couleur in (chess.WHITE, chess.BLACK):
+        a_autre_piece = any(
+            piece.color == couleur and piece.piece_type != chess.KING
+            for piece in board.piece_map().values()
+        )
+        if not a_autre_piece:
+            camps_roi_seul.append(couleur)
+    if len(camps_roi_seul) == 1:
+        return camps_roi_seul[0]
+    return None
+
+
+def cases_hachurees(board: chess.Board, camp_perdant: bool | None) -> list[str]:
+    """Cases adjacentes au roi de `camp_perdant` qui lui sont interdites :
+    occupées par une pièce alliée, ou attaquées par l'autre camp
+    (indépendamment du trait). Liste vide si `camp_perdant` est None ou si
+    ce roi est absent du plateau (ne devrait pas arriver en pratique)."""
+    if camp_perdant is None:
+        return []
+    case_roi = board.king(camp_perdant)
+    if case_roi is None:
+        return []
+    restreintes = []
+    for case in chess.SquareSet(chess.BB_KING_ATTACKS[case_roi]):
+        piece = board.piece_at(case)
+        if piece is not None and piece.color == camp_perdant:
+            restreintes.append(chess.square_name(case))
+        elif board.is_attacked_by(not camp_perdant, case):
+            restreintes.append(chess.square_name(case))
+    return restreintes
+
+
+def etat_fin_partie(board: chess.Board) -> dict | None:
+    """Fin de partie décidée par le SERVEUR SEUL (jamais par réclamation) :
+    mat, pat, matériel insuffisant, triple répétition déjà survenue, 75
+    coups sans prise ni coup de pion. None tant que la partie continue,
+    sinon {"gagnant": "blancs" | "noirs" | None (nulle), "raison": str}."""
+    if board.is_checkmate():
+        return {"gagnant": camp_vers_str(not board.turn), "raison": RAISON_ECHEC_ET_MAT}
+    if board.is_stalemate():
+        return {"gagnant": None, "raison": RAISON_PAT}
+    if board.is_insufficient_material():
+        return {"gagnant": None, "raison": RAISON_MATERIEL_INSUFFISANT}
+    if board.is_repetition(3):
+        return {"gagnant": None, "raison": RAISON_TRIPLE_REPETITION}
+    if board.is_seventyfive_moves():
+        return {"gagnant": None, "raison": RAISON_75_COUPS}
+    return None
+
+
+class PartieFinale:
+    """Une partie de finale en cours — voir docstring de module pour le
+    détail des règles appliquées. `jouer_fn(board) -> chess.Move | None` est
+    injecté par l'appelant (même principe que les autres modules du
+    paquet) : jamais aucun moteur réel importé ici."""
+
+    def __init__(self, fen: str, camp_alain: str, camps_inverses: bool, jouer_fn) -> None:
+        self.board = chess.Board(fen)
+        # Propriété du matériel de la finale — AVANT tout coup, jamais
+        # recalculée ensuite (voir determiner_camp_perdant).
+        self.camp_perdant = determiner_camp_perdant(self.board)
+        self._camp_alain_base = camp_depuis_str(camp_alain)
+        self.camps_inverses = bool(camps_inverses)
+        self._jouer_fn = jouer_fn
+        self.coups_san: list[str] = []
+        self.fin: dict | None = None
+        self.cinquante_coups: dict | None = None
+
+        # Si l'adversaire a le trait dans la FEN de départ, il joue avant
+        # qu'Alain ne voie la position (dossier de portage, « Trait »).
+        if self.board.turn != self.camp_alain:
+            self._jouer_coup_adversaire()
+
+    @property
+    def camp_alain(self) -> bool:
+        return (not self._camp_alain_base) if self.camps_inverses else self._camp_alain_base
+
+    def changer_camps_inverses(self, valeur: bool) -> bool:
+        """« Camps inversés » lu au lancement seulement : refusé (False,
+        aucun effet) dès qu'au moins un coup a été joué (par Alain ou par
+        l'adversaire en ouverture) — sinon appliqué, retourne True."""
+        if self.coups_san:
+            return False
+        self.camps_inverses = bool(valeur)
+        return True
+
+    def _pousser_coup(self, move: chess.Move) -> None:
+        san = san_ep(self.board, move)
+        self.board.push(move)
+        self.coups_san.append(san)
+        self.fin = etat_fin_partie(self.board)
+        self._mettre_a_jour_cinquante_coups()
+
+    def _mettre_a_jour_cinquante_coups(self) -> None:
+        """Signal {"qui_defend", "type"} actif tant que halfmove_clock est
+        à 100 ou plus (voir docstring de module : volontairement
+        persistant, pas un flash au seul coup où le seuil est franchi)."""
+        if self.camp_perdant is not None and self.board.halfmove_clock >= 100:
+            qui_defend = "alain" if self.camp_perdant == self.camp_alain else "ordinateur"
+            self.cinquante_coups = {
+                "qui_defend": qui_defend,
+                "type": "rappel" if qui_defend == "alain" else "proposition",
+            }
+        else:
+            self.cinquante_coups = None
+
+    def _jouer_coup_adversaire(self) -> None:
+        coup = self._jouer_fn(self.board)
+        if coup is None or coup not in self.board.legal_moves:
+            # Moteur indisponible/erreur — jamais d'exception ; la partie
+            # reste en l'état, en attente (aucun coup factice joué à sa place).
+            return
+        self._pousser_coup(coup)
+
+    def jouer_coup_alain(self, move: chess.Move) -> dict:
+        """Joue le coup d'Alain, puis — si la partie continue — le coup de
+        l'adversaire (pleine force, injecté). Retourne l'état (voir etat()),
+        avec une clé "erreur" en plus si le coup n'a pas été joué."""
+        if self.fin is not None:
+            return {**self.etat(), "erreur": "partie_terminee"}
+        if self.board.turn != self.camp_alain:
+            return {**self.etat(), "erreur": "pas_le_trait"}
+        if move not in self.board.legal_moves:
+            return {**self.etat(), "erreur": "coup_illegal"}
+
+        self._pousser_coup(move)
+        if self.fin is None:
+            self._jouer_coup_adversaire()
+        return self.etat()
+
+    def reprendre_mon_coup(self) -> bool:
+        """Annule le dernier coup complet d'Alain (son coup, puis la
+        réponse de l'adversaire si elle a suivi) — refusé (False, sans
+        effet) s'il n'y a encore aucun coup d'Alain dans l'historique (ex.
+        seule l'ouverture de trait de l'adversaire a été jouée)."""
+        if not self.coups_san:
+            return False
+        a_annuler = 2 if self.board.turn == self.camp_alain else 1
+        if len(self.board.move_stack) < a_annuler:
+            return False
+        for _ in range(a_annuler):
+            self.board.pop()
+            self.coups_san.pop()
+        self.fin = None
+        self._mettre_a_jour_cinquante_coups()
+        return True
+
+    def etat(self) -> dict:
+        """Résultats simples (types natifs seulement) que l'étape 2b
+        transmettra à l'écran : position, coups joués (san_ep, notation
+        anglaise), état de fin, proposition/rappel de nulle, cases
+        hachurées."""
+        return {
+            "fen": self.board.fen(),
+            "camp_alain": camp_vers_str(self.camp_alain),
+            "camp_perdant": camp_vers_str(self.camp_perdant) if self.camp_perdant is not None else None,
+            "camps_inverses": self.camps_inverses,
+            "trait": camp_vers_str(self.board.turn),
+            "coups": list(self.coups_san),
+            "fin": self.fin,
+            "cinquante_coups": self.cinquante_coups,
+            "hachures": cases_hachurees(self.board, self.camp_perdant),
+        }
+
+
+def nouvelle_partie(entree_finale: dict, camps_inverses: bool, jouer_fn) -> PartieFinale:
+    """Construit une PartieFinale à partir d'une entrée de bibliothèque
+    (nicsoft.modes.finales.finales.get_finales(), champs "fen"/"camp_alain")
+    — voir PartieFinale pour le détail des règles appliquées."""
+    return PartieFinale(entree_finale["fen"], entree_finale["camp_alain"], camps_inverses, jouer_fn)

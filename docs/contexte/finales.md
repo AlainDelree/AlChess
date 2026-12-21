@@ -19,6 +19,7 @@ Portage du mode « Finales » de ChessCoach : apprendre une technique de finale 
 | `finale_demos.py` (#464) | Recherche/validation/choix d'une ligne de démonstration PGN (`FINALE_DEMOS_DIR`), commentaires | — |
 | `finale_pgn_import.py` (#464) | Import d'un PGN quelconque (texte brut) : parties, validation, navigation, écriture d'une démo | — |
 | `finale_demo_add.py` (#464) | Ajout d'une recette PGN à une finale déjà choisie de la bibliothèque | — |
+| `finale_partie.py` (#466, étape 2a) | Déroulement d'une partie de finale (`PartieFinale`) : fin de partie serveur seul (mat/pat/matériel insuffisant/triple répétition/75 coups), signal 50 coups (proposition si l'ordinateur défend, rappel si Alain défend — persistant tant que `halfmove_clock>=100`, jamais réclamable par Alain), « Reprendre mon coup », « Camps inversés » figé au 1er coup, hachures | `jouer_fn(board) -> chess.Move \| None` (`get_move_full_strength`) |
 
 Aucun de ces modules n'importe `nicsoft.web` (ARC-001, garde `test_no_web_import.py`, découverte automatique).
 
@@ -54,3 +55,7 @@ Rien de tout cela n'est branché par défaut : un futur appelant du mode Finales
 - **DTZ** (`syzygy_tables.probe_dtz`) : point de vue du camp **au trait**, positif s'il gagne, négatif s'il perd, 0 si nulle ; magnitude en demi-coups.
 - **WDL** (`evaluer_fn`) : probabilités (victoire, nulle, défaite) /1000 du point de vue du camp au trait — réorientées **du point de vue d'Alain** par `finale_stockfish_hasard.info_pour_alain`.
 - **DTM** (service Lichess) : demi-coups, point de vue du camp au trait ; « mat pas avant N coups complets » ⟺ `dtm >= 2*N-1`.
+
+## État du portage (étape 2, plan en 7 issues)
+
+Étape 2a (#466) : `PartieFinale` fait tourner une finale en Python pur, testée (faux moteur), SANS AUCUN branchement. Reste pour l'étape 2b : lanceur, `_app_state`, actions/évènements, `static/finales/` (JS à part, jamais dans `app.js`), page — rien de tout ça n'existe encore.
