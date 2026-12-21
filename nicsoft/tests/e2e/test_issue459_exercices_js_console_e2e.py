@@ -10,6 +10,11 @@ particulier, le risque principal d'une extraction qui casserait l'ordre de
 chargement des scripts, voir "app.js" dans docs/contexte/architecture.md)
 n'apparaît pendant la navigation.
 
+Issue #462, étape 2 : ajout du scénario Retranscription (`app_retranscription.js`)
+— formulaire seulement (onglets Partie/Exercice, source de position, camp),
+sans démarrer de vraie session de retranscription (pas d'échiquier physique,
+voir ALCHESS_SKIP_BOARD).
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -63,11 +68,41 @@ def _open_exercices_onglets(page):
     page.wait_for_selector("#ex-drill-bar", state="hidden", timeout=5000)
 
 
+def _open_retranscription(page):
+    """Menu → Retranscrire → formulaire (ciblage par classe CSS, indépendant
+    de la locale, même sélecteur que test_smoke_e2e.py::test_retranscription_formulaire)."""
+    _go_menu(page)
+    page.locator("button.menu-btn-retrans").click()
+    page.wait_for_selector("#screen-retranscription", state="visible", timeout=5000)
+
+
+def _open_retranscription_onglets(page):
+    """Parcourt le formulaire Retranscription sans démarrer de session (pas
+    d'échiquier physique) : onglet Exercice (camp Noirs puis Blancs), source
+    de position FEN (affiche le champ) puis retour à Position initiale,
+    puis remise de l'onglet Partie par défaut avant de rendre la main (état
+    de base)."""
+    page.locator("#retrans-tab-exercice").click()
+    page.wait_for_selector("#retrans-form-exercice", state="visible", timeout=5000)
+
+    page.locator("#retrans-camp-black").click()
+    page.locator("#retrans-camp-white").click()
+
+    page.locator("#retrans-pos-fen").click()
+    page.wait_for_selector("#retrans-pos-fen-row", state="visible", timeout=5000)
+    page.locator("#retrans-pos-initiale").click()
+    page.wait_for_selector("#retrans-pos-fen-row", state="hidden", timeout=5000)
+
+    page.locator("#retrans-tab-partie").click()
+    page.wait_for_selector("#retrans-form-partie", state="visible", timeout=5000)
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
 SCENARIOS = [
     ("exercices", _open_exercices, _open_exercices_onglets),
+    ("retranscription", _open_retranscription, _open_retranscription_onglets),
 ]
 
 
