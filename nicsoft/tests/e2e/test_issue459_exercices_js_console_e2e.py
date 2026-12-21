@@ -27,6 +27,22 @@ jamais `outils_wiki_update` (vrai réseau vers Wikipedia) : conversion SAN→UCI
 génération d'ID / filtrage de la liste d'édition (purement côté client,
 `outilsAddAutoId`/`outilsEditFilter`, sans aller-retour socket).
 
+Issue #465, étape 4 : ajout du scénario Opening Explorer (`app_opening_explorer.js`).
+Le catalogue d'ouvertures (même source que #463, `_catalogue.py::CATALOGUE`)
+est réel, mais les livres Polyglot binaires (`data/books/*.bin`) ne sont PAS
+dans le dépôt (déposés manuellement par Alain, hors environnement de test) —
+sans conséquence : `ExplorerSession.load/next_move` rejoue les `init_moves`
+du catalogue (2 coups ou plus par ouverture) un par un, indépendamment du
+livre (`PolyglotSource._entries` avale silencieusement l'absence de fichier
+et renvoie une liste vide), ce qui suffit à exercer "avance"/"recule" par de
+vrais aller-retours socket. Aucun bouton de retournement n'existe sur cet
+écran (orientation pilotée automatiquement par le camp suggéré de
+l'ouverture) : le scénario appelle directement `explBuildBoard()` après
+avoir basculé `_explFlipped`, même pattern que l'appel direct à
+`exOpenWeakpoints()` ci-dessus pour un sous-écran sans bouton dédié. Jamais
+`explChatSend` (chat LLM) ni la synthèse vocale (`explSpeak`/TTS) : aucun
+appel réel à un LLM ni à un service TTS.
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -168,6 +184,73 @@ def _open_outils_onglets(page):
     page.wait_for_selector('button[data-action="outils_wiki_update"]', state="visible", timeout=5000)
 
 
+def _open_opening_explorer(page):
+    """Menu → Ouvertures → carte Opening Explorer (même écran intermédiaire
+    que Exercices, voir _open_exercices)."""
+    _go_menu(page)
+    page.locator("#wrap-ouvertures button").click()
+    page.wait_for_selector("#screen-ouvertures", state="visible", timeout=5000)
+    page.locator('[data-action="send_mode"][data-mode="opening_explorer"]').click()
+    page.wait_for_selector("#screen-opening-explorer-select", state="visible", timeout=5000)
+
+
+def _expl_wait_coup_apres(page, coup_avant, bouton_fin, timeout=8000):
+    """Attend la fin de l'aller-retour socket déclenché par `explNext()`/
+    `explPrev()` (pas de sleep fixe, voir "Attente d'un état produit par un
+    autre fil" dans docs/contexte/architecture.md) : soit le texte du coup
+    courant a changé (coup réellement joué), soit le bouton correspondant
+    est déjà désactivé (fin/début de ligne — no-op connu de
+    `ExplorerSession.next_move`/`prev_move`, l'ouverture choisie peut avoir
+    moins d'`init_moves` que d'appels faits ici)."""
+    page.wait_for_function(
+        "([before, btn]) => document.getElementById('expl-coup-courant').textContent !== before "
+        "|| document.getElementById(btn).disabled === true",
+        arg=[coup_avant, bouton_fin],
+        timeout=timeout,
+    )
+
+
+def _open_opening_explorer_onglets(page):
+    """Choisit la première ouverture du catalogue (lecture seule, peu importe
+    laquelle — robuste à un réordonnancement futur du catalogue), avance et
+    recule de quelques coups (`explNext`/`explPrev` appelés directement,
+    jamais un clic sur `#expl-btn-next`/`#expl-btn-prev` : ces boutons
+    deviennent `disabled` en fin/début de ligne selon le nombre réel de
+    coups de l'ouverture choisie, ce qui ferait échouer un `.click()`
+    Playwright par timeout d'actionabilité sur un bouton désactivé — chaque
+    appel est attendu individuellement, _expl_wait_coup_apres ci-dessus,
+    plutôt que d'enchaîner plusieurs émissions socket sans attendre la
+    réponse de la précédente), retourne l'échiquier (appel direct à
+    `explBuildBoard()`, aucun bouton dédié sur cet écran, restauré juste
+    après), puis revient à l'écran de sélection avant de rendre la main
+    (état de base)."""
+    page.locator("#expl-catalogue-list > div").first.click()
+    page.wait_for_selector("#screen-opening-explorer-play", state="visible", timeout=5000)
+    page.wait_for_function(
+        "() => document.getElementById('expl-btn-prev').disabled === true", timeout=8000,
+    )
+
+    for _ in range(2):
+        coup = page.evaluate("() => document.getElementById('expl-coup-courant').textContent")
+        page.evaluate("() => explNext()")
+        _expl_wait_coup_apres(page, coup, "expl-btn-next")
+
+    for _ in range(2):
+        coup = page.evaluate("() => document.getElementById('expl-coup-courant').textContent")
+        page.evaluate("() => explPrev()")
+        _expl_wait_coup_apres(page, coup, "expl-btn-prev")
+
+    page.wait_for_function(
+        "() => document.getElementById('expl-btn-prev').disabled === true", timeout=8000,
+    )
+
+    page.evaluate("() => { _explFlipped = true; explBuildBoard(); }")
+    page.evaluate("() => { _explFlipped = false; explBuildBoard(); }")
+
+    page.locator('[data-action="expl_back_to_select"]').click()
+    page.wait_for_selector("#screen-opening-explorer-select", state="visible", timeout=5000)
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
@@ -175,6 +258,7 @@ SCENARIOS = [
     ("exercices", _open_exercices, _open_exercices_onglets),
     ("retranscription", _open_retranscription, _open_retranscription_onglets),
     ("outils", _open_outils, _open_outils_onglets),
+    ("opening_explorer", _open_opening_explorer, _open_opening_explorer_onglets),
 ]
 
 
