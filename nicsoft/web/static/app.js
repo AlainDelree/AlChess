@@ -2130,7 +2130,19 @@ function updateWdlBar(wdl) {
 
 // ── SOCKETIO — connexion et état général ──────────────────
 
-const socket = io();
+// autoConnect: false (issue #467) — la connexion réseau n'est lancée qu'à
+// DOMContentLoaded, une fois tous les scripts synchrones de la page chargés
+// ET exécutés (voir "Découpe d'app.js par écran" dans
+// docs/contexte/architecture.md). Sans cela, server.py::on_connect émet
+// "app_state" dès la connexion, et son gestionnaire côté navigateur peut
+// lui-même réémettre une requête (ex. "config_get") dont la réponse arrive
+// avant que les fichiers app_*.js suivants n'aient fini de s'exécuter —
+// ReferenceError selon le timing (constaté #465, contourné ponctuellement à
+// l'époque, corrigé à la source ici). Tous les `socket.on(...)` de tous les
+// fichiers s'enregistrent normalement avant cette connexion : l'objet
+// `socket` est créé ici, au même endroit qu'avant.
+const socket = io({ autoConnect: false });
+document.addEventListener("DOMContentLoaded", () => socket.connect());
 
 socket.on("board_error", (data) => {
   _boardOk          = false;
@@ -9519,26 +9531,18 @@ socket.on("config_data", (data) => {
   const panelGameover = document.getElementById("panel-gameover");
   if (panelGameover && panelGameover.style.display !== "none") _reviewUpdateArrows();
 
-  // app_opening_explorer.js (chargé après app.js, issue #465) peut ne pas
-  // avoir encore exécuté sa première ligne quand cette réponse arrive au
-  // tout premier chargement de page (app_state "menu" automatique, voir
-  // server.py::on_connect, déclenche déjà un config_get plus haut, avant
-  // même que le navigateur ait fini de charger les balises <script>
-  // suivantes) — _explHasApiKey/explUpdateChatAvailability n'existeraient
-  // pas encore (ReferenceError, même piège que #462). Sans perte d'info :
-  // toute entrée réelle sur l'écran Opening Explorer réémet déjà config_get
-  // (socket.on("app_state") dans app_opening_explorer.js), à un moment où
-  // ce fichier est nécessairement déjà chargé.
-  if (typeof explUpdateChatAvailability === "function") {
-    _explHasApiKey = !!data.has_llm_api_key;
-    explUpdateChatAvailability();
+  // La connexion socket ne démarre qu'à DOMContentLoaded (issue #467) :
+  // tous les fichiers app_*.js ont donc déjà exécuté leur première ligne
+  // avant que cette réponse ne puisse arriver — plus de garde `typeof`
+  // nécessaire ici (contournement #465 retiré).
+  _explHasApiKey = !!data.has_llm_api_key;
+  explUpdateChatAvailability();
 
-    _explTtsEnabled = !!data.tts_enabled;
-    explUpdateTtsToggle();
+  _explTtsEnabled = !!data.tts_enabled;
+  explUpdateTtsToggle();
 
-    const explVolume = document.getElementById("expl-tts-volume");
-    if (explVolume) explVolume.value = data.tts_volume != null ? data.tts_volume : 80;
-  }
+  const explVolume = document.getElementById("expl-tts-volume");
+  if (explVolume) explVolume.value = data.tts_volume != null ? data.tts_volume : 80;
 });
 
 function parametresSave() {
