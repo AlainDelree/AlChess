@@ -1953,12 +1953,35 @@ class LichessGame(threading.Thread):
         """Applique les coups non encore vus. Retourne la couleur de
         l'auteur du dernier coup nouvellement appliqué (None si aucun) —
         utilisé par _apply_game_state() pour distinguer l'écho de notre
-        propre coup d'un vrai coup de l'adversaire (issue #318)."""
+        propre coup d'un vrai coup de l'adversaire (issue #318).
+
+        Issue #461 : self.board (poussé ci-dessous) et
+        _awaiting_physical_replication/_human_draw_window_open (posés par
+        _start_opponent_replication_wait plus bas) doivent être mis à jour
+        ENSEMBLE, avant tout effet de bord notifiant un coup (journal,
+        événement navigateur, bip adverse — ce dernier relit
+        data/config.json à CHAQUE coup adverse via _maybe_beep_opponent,
+        une lecture disque bien plus lente qu'une simple affectation). Avant
+        cette issue, ces notifications s'intercalaient entre le push et la
+        pose du drapeau de réplication : la lecture disque (ou la moindre
+        autre E/S) pouvait céder le GIL assez longtemps pour qu'un lecteur
+        de self.board voie le coup déjà joué sans encore voir l'attente de
+        réplication correspondante — cause réelle de l'échec quasi
+        systématique de test_issue309_lichess_l2a.py (le faux plateau du
+        test avançait alors sa propre simulation trop tôt, désynchronisée
+        de façon permanente). Les coups sont donc désormais tous poussés
+        (aucune E/S) avant que l'état faisant foi ne soit figé, et les
+        notifications sont envoyées dans une seconde passe, après coup."""
         moves = moves_from_state(state)
         if len(moves) <= self._moves_applied:
             return None
         new_moves = moves[self._moves_applied:]
         last_mover_color = None
+        # (uci, couleur, SAN, FEN juste après ce coup) — capturé pendant la
+        # passe de poussée ci-dessous, réutilisé par la passe de
+        # notification, jamais recalculé depuis self.board (qui a déjà
+        # avancé au-delà au moment de notifier).
+        applied = []
         for idx, uci in enumerate(new_moves, start=self._moves_applied):
             mover_color = "white" if idx % 2 == 0 else "black"
             try:
@@ -1985,33 +2008,7 @@ class LichessGame(threading.Thread):
                 continue
             last_mover_color = mover_color
             self._last_move_mover_color = mover_color
-            if not initial:
-                now = time.monotonic()
-                elapsed_ms = int((now - self._last_move_event_ts) * 1000)
-                self._last_move_event_ts = now
-                logger.info("Lichess : coup reçu %s (%s, délai %d ms).", uci, mover_color, elapsed_ms)
-                send_event("lichess_move", {
-                    "fen": self.board.board_fen(), "san": san, "uci": uci,
-                    "color": mover_color, "level": self.level,
-                    "opponent_move": mover_color != self.user_color,
-                    # Issue #393, point 3 : transmet si l'ADVERSAIRE (pas
-                    # forcément l'auteur de CE coup, qui peut être nous)
-                    # est une IA — jamais déduit du seul `opponent_move`,
-                    # qui ne dit rien de sa nature. app.js (socket.on
-                    # "lichess_move") doit s'en servir au lieu de toujours
-                    # supposer l'IA pour un coup adverse (bug réel établi
-                    # par #391 : un humain était affiché "IA de Lichess").
-                    "opponent_is_ai": self._opponent_is_ai,
-                    "opponent_name": self.opponent_name,
-                })
-                # Bip court à chaque coup de l'adversaire SEULEMENT (jamais
-                # pour les coups de l'utilisateur) — case à cocher, issue
-                # #331 point 2. Le tout premier coup de l'IA (utilisateur
-                # noirs, avant même ce coup-ci) garde son bip existant,
-                # inconditionnel, déclenché séparément par
-                # _apply_game_full — voir rapport de clôture.
-                if mover_color != self.user_color:
-                    self._maybe_beep_opponent("coup de l'adversaire")
+            applied.append((uci, mover_color, san, self.board.board_fen()))
         self._moves_applied = len(moves)
         if last_mover_color is not None and not initial:
             # Issue #421, point 1 : wtime/btime de CET évènement reflètent
@@ -2050,6 +2047,37 @@ class LichessGame(threading.Thread):
                 self._first_move_deadline_active = False
                 self._first_move_deadline_estimate_total_s = None
                 send_event("lichess_first_move_deadline", {"active": False})
+        # Notifications (journal, événement navigateur, bip) — APRÈS que
+        # self.board et l'attente de réplication/fenêtre de nulle ci-dessus
+        # soient déjà à jour (issue #461, voir docstring).
+        if not initial:
+            for uci, mover_color, san, fen in applied:
+                now = time.monotonic()
+                elapsed_ms = int((now - self._last_move_event_ts) * 1000)
+                self._last_move_event_ts = now
+                logger.info("Lichess : coup reçu %s (%s, délai %d ms).", uci, mover_color, elapsed_ms)
+                send_event("lichess_move", {
+                    "fen": fen, "san": san, "uci": uci,
+                    "color": mover_color, "level": self.level,
+                    "opponent_move": mover_color != self.user_color,
+                    # Issue #393, point 3 : transmet si l'ADVERSAIRE (pas
+                    # forcément l'auteur de CE coup, qui peut être nous)
+                    # est une IA — jamais déduit du seul `opponent_move`,
+                    # qui ne dit rien de sa nature. app.js (socket.on
+                    # "lichess_move") doit s'en servir au lieu de toujours
+                    # supposer l'IA pour un coup adverse (bug réel établi
+                    # par #391 : un humain était affiché "IA de Lichess").
+                    "opponent_is_ai": self._opponent_is_ai,
+                    "opponent_name": self.opponent_name,
+                })
+                # Bip court à chaque coup de l'adversaire SEULEMENT (jamais
+                # pour les coups de l'utilisateur) — case à cocher, issue
+                # #331 point 2. Le tout premier coup de l'IA (utilisateur
+                # noirs, avant même ce coup-ci) garde son bip existant,
+                # inconditionnel, déclenché séparément par
+                # _apply_game_full — voir rapport de clôture.
+                if mover_color != self.user_color:
+                    self._maybe_beep_opponent("coup de l'adversaire")
         return last_mover_color
 
     def _first_move_deadline_seconds_and_estimated(self, elapsed_s: float):
