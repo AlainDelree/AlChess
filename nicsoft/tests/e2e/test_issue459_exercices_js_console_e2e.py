@@ -51,6 +51,12 @@ un préréglage (`PE_PRESETS`, purement client, aucun aller-retour socket),
 puis ferme sans appliquer (`pe_cancel`) : `_peOnApply` n'est donc jamais
 invoqué et aucun FEN n'est renvoyé au serveur.
 
+Issue #469, étape 6 : ajout du scénario Paramètres (`app_parametres.js`).
+Ouvre seulement l'écran et attend que `config_data` ait rempli les champs
+(indice de la clé LLM) ; ne clique aucun des boutons d'action (enregistrer,
+supprimer la clé, supprimer le jeton Lichess, tester la connexion L0, tester
+une partie L1) : aucune écriture dans `data/config.json`, aucun appel réseau.
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -202,6 +208,28 @@ def _open_opening_explorer(page):
     page.wait_for_selector("#screen-opening-explorer-select", state="visible", timeout=5000)
 
 
+def _open_parametres(page):
+    """Menu → bouton « Paramètres » (accès direct, pas d'écran intermédiaire)."""
+    _go_menu(page)
+    page.locator('[data-action="send_mode"][data-mode="parametres"]').click()
+    page.wait_for_selector("#screen-parametres", state="visible", timeout=5000)
+
+
+def _open_parametres_onglets(page):
+    """Attend que « config_data » (déclenché par l'entrée sur l'écran, voir
+    socket.on("app_state") dans app_parametres.js, issue #469) ait rempli les
+    champs — ici l'indice de la clé LLM, toujours posé (vide ou non) par ce
+    gestionnaire. N'enregistre rien (`parametresSave`), ne supprime ni clé ni
+    jeton (`parametresSupprimerCle`/`parametresSupprimerJetonLichess`) et ne
+    lance aucun test Lichess L0/L1 (`lichessTesterConnexion`/
+    `lichessTesterPartie`) : aucune écriture dans data/config.json, aucun
+    appel réseau réel."""
+    page.wait_for_function(
+        "() => document.getElementById('param-llm-api-key-hint').textContent.trim().length > 0",
+        timeout=5000,
+    )
+
+
 def _expl_wait_coup_apres(page, coup_avant, bouton_fin, timeout=8000):
     """Attend la fin de l'aller-retour socket déclenché par `explNext()`/
     `explPrev()` (pas de sleep fixe, voir "Attente d'un état produit par un
@@ -305,6 +333,7 @@ SCENARIOS = [
     ("outils", _open_outils, _open_outils_onglets),
     ("opening_explorer", _open_opening_explorer, _open_opening_explorer_onglets),
     ("position_editor", _open_position_editor, _open_position_editor_onglets),
+    ("parametres", _open_parametres, _open_parametres_onglets),
 ]
 
 
