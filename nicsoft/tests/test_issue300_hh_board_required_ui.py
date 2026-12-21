@@ -16,11 +16,12 @@ import json
 import re
 from pathlib import Path
 
+from nicsoft.tests.js_source import app_scripts_text
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 I18N_DIR = REPO_ROOT / "nicsoft" / "web" / "static" / "i18n"
 HTML_PATH = REPO_ROOT / "nicsoft" / "web" / "templates" / "index.html"
 CSS_PATH = REPO_ROOT / "nicsoft" / "web" / "static" / "css" / "main.css"
-JS_PATH = REPO_ROOT / "nicsoft" / "web" / "static" / "app.js"
 
 NOUVELLES_CLES = ["banner.board_absent_hh", "menu.hint.connecter"]
 
@@ -81,7 +82,7 @@ def test_js_pilote_l_activation_du_bouton_start_hh_selon_l_echiquier():
     # pas par une affectation dédiée à ce bouton — seule son explication
     # (`title`) reste spécifique.
     html = HTML_PATH.read_text(encoding="utf-8")
-    js = JS_PATH.read_text(encoding="utf-8")
+    js = app_scripts_text()
     bloc = re.search(r'<button[^>]*id="btn-start-hh"[^>]*>', html)
     assert bloc and "data-needs-board" in bloc.group(0), (
         "#btn-start-hh doit porter data-needs-board pour suivre l'état de "
@@ -103,7 +104,7 @@ def test_indication_connecter_presente_cachee_par_defaut():
 
 
 def test_indication_connecter_pilotee_par_l_etat_echiquier_en_js():
-    js = JS_PATH.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert 'getElementById("connect-hint")' in js
     assert 'connectHint.classList.toggle("hidden", !_boardError)' in js
 

@@ -145,6 +145,23 @@ python -m pytest nicsoft/tests -m "not hardware"
 
 Le crochet `pre-push` lance cette dernière commande (`-m "not hardware"`) : les tests e2e (`slow`) y sont donc bien inclus, pas seulement la suite rapide.
 
+### Lecture du JS applicatif comme du texte (issue #457)
+
+Un test qui doit analyser le JavaScript de l'application comme du texte
+(recherche de motif, extraction d'une fonction, vérification d'ordre —
+ex. `test_issue359_event_handler_guard.py`, `test_issue303_html_escaping.py`)
+doit TOUJOURS passer par `nicsoft.tests.js_source.app_scripts_text()`, jamais
+lire `nicsoft/web/static/app.js` directement (`(...).read_text(...)`). Cette
+fonction renvoie le texte de tous les fichiers JS propres à l'application
+(tiers exclus), concaténés dans l'ordre exact de leurs balises
+`<script src="...">` dans `templates/index.html` — aujourd'hui `i18n.js` +
+`app.js`. Le jour où une fonction sera déplacée dans un nouveau fichier JS
+d'écran (découpe d'`app.js`, #455/#457), ces tests continueront de la
+trouver automatiquement, sans modification. Garde-fou correspondant :
+`test_issue457_js_loading_guard.py` (chaque script local existe sur disque,
+porte un numéro de version anti-cache, et tout `socket.on` de premier niveau
+est chargé après `const socket = io();`).
+
 ### Isolation des données et de l'instance réelles (issues #326, #419, #420)
 
 Aucun test automatisé ne doit lire en écriture ni modifier les vraies données d'Alain (`~/NicLink/data/config.json`, l'historique local des problèmes Lichess) ni interagir avec sa vraie instance AlChess en cours d'exécution (single-instance, `nicsoft/web/single_instance.py`). Ces garanties sont désormais **centralisées** dans `nicsoft/tests/conftest.py`, pas laissées à la discipline de chaque test :

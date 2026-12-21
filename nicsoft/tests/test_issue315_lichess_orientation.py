@@ -26,16 +26,13 @@ import json
 import re
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 
 import nicsoft.core.game_manager_modes.lichess as lichess_launcher
 from nicsoft.core.game_manager_modes.state import set_nl_inst_ref, set_virtual_mode
+from nicsoft.tests.js_source import app_scripts_text
 from nicsoft.tests.test_issue310_lichess_corrections import _TrackedFakeBoard
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-APP_JS = REPO_ROOT / "nicsoft" / "web" / "static" / "app.js"
 
 
 @pytest.fixture(autouse=True)
@@ -139,7 +136,7 @@ _FUNC_RE = re.compile(
 
 
 def _extract_orientation_function() -> str:
-    text = APP_JS.read_text(encoding="utf-8")
+    text = app_scripts_text()
     m = _FUNC_RE.search(text)
     assert m, "orientationIsFlipped() introuvable dans app.js — a-t-elle été renommée ?"
     return m.group(0)

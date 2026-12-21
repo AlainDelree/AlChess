@@ -36,6 +36,7 @@ import nicsoft.modes.lichess.game as game_mod
 from nicsoft.core.game_manager_modes.state import set_nl_inst_ref, set_virtual_mode
 from nicsoft.modes.lichess.game import LichessGame
 from nicsoft.modes.lichess.game_client import GameClient
+from nicsoft.tests.js_source import app_scripts_text
 from nicsoft.tests.test_issue309_lichess_l2a import FakeBoard, FakeTransport, _make_game, _make_recorder
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -306,7 +307,7 @@ def _extract_lichess_i18n_keys(text: str) -> set:
 
 
 def _lichess_i18n_keys_used_in_source() -> set:
-    appjs = (REPO_ROOT / "nicsoft" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    appjs = app_scripts_text()
     keys = _extract_lichess_i18n_keys(appjs)
     for py_file in (REPO_ROOT / "nicsoft").rglob("*.py"):
         if "/tests/" in py_file.as_posix():

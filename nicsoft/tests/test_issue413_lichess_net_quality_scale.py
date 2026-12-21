@@ -31,10 +31,10 @@ import nicsoft.modes.lichess.client as lichess_client
 import nicsoft.modes.lichess.transport as lichess_transport
 import nicsoft.modes.lichess.puzzle_client as lichess_puzzle_client
 import nicsoft.utils.app_version as app_version
+from nicsoft.tests.js_source import app_scripts_text
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NICSOFT_DIR = REPO_ROOT / "nicsoft"
-APP_JS = NICSOFT_DIR / "web" / "static" / "app.js"
 HTML_PATH = NICSOFT_DIR / "web" / "templates" / "index.html"
 CSS_PATH = NICSOFT_DIR / "web" / "static" / "css" / "main.css"
 I18N_DIR = NICSOFT_DIR / "web" / "static" / "i18n"
@@ -355,7 +355,7 @@ def test_appjs_table_statique_des_familles_coherente_avec_cadence_family_for_pre
     identique à cadence_family_for_preset(), seule source de vérité. Un
     nouveau préréglage ajouté à CLOCK_PRESETS sans mise à jour de app.js
     fait échouer ce test."""
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     start = js.index("_LICHESS_CADENCE_KEY_FAMILY = {")
     end = js.index("};", start)
     bloc = js[start:end]
@@ -459,7 +459,7 @@ def test_appjs_mention_jamais_bloquante_sendaction_toujours_disponible():
     """Garde-fou textuel : _lichessUpdateCadenceMention ne doit jamais
     toucher à la propriété disabled du bouton de lancement (#410 reste la
     seule vérification bloquante)."""
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     bloc = js[js.index("function _lichessUpdateCadenceMention"):]
     fin = bloc.index("\n}\n")
     assert "disabled" not in bloc[:fin]
@@ -467,7 +467,7 @@ def test_appjs_mention_jamais_bloquante_sendaction_toujours_disponible():
 
 
 def test_appjs_cadence_fit_stocke_depuis_lichess_network_status():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     bloc = js[js.index('socket.on("lichess_network_status", (data) => {'):]
     assert "_lichessCadenceFit = data.cadence_fit" in bloc[:900]
     assert "_lichessUpdateCadenceMention()" in bloc[:900]

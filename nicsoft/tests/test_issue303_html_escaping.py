@@ -23,10 +23,8 @@ Toute NOUVELLE interpolation ajoutée dans un template HTML qui ne correspond
 interne/sûre, ajoutée à la liste blanche ci-dessous avec sa raison.
 """
 import re
-from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-JS_PATH = REPO_ROOT / "nicsoft" / "web" / "static" / "app.js"
+from nicsoft.tests.js_source import app_scripts_text
 
 
 # ── (a) Extraction des template litéraux et de leurs interpolations ────────
@@ -506,7 +504,7 @@ def _is_safe(expr, _depth=0):
 
 
 def _unsafe_interpolations():
-    source = JS_PATH.read_text(encoding="utf-8")
+    source = app_scripts_text()
     templates = _extract_backtick_templates(source)
     html_templates = [(start, txt) for start, txt in templates if "<" in txt]
     unsafe = []
@@ -534,7 +532,7 @@ def test_toute_interpolation_html_est_echappee_ou_whitelistee():
 # ── (b) markdownToHtml : esc( avant le premier .replace( ──────────────────
 
 def test_markdown_to_html_echappe_avant_la_mise_en_forme():
-    source = JS_PATH.read_text(encoding="utf-8")
+    source = app_scripts_text()
     m = re.search(r"function markdownToHtml\([^)]*\)\s*\{(.*?)\n\}", source, re.S)
     assert m, "app.js : fonction markdownToHtml introuvable"
     body = m.group(1)
@@ -552,7 +550,7 @@ def test_markdown_to_html_echappe_avant_la_mise_en_forme():
 # ── (c) esc() échappe les cinq caractères et traite null/undefined ────────
 
 def test_esc_echappe_les_cinq_caracteres_et_gere_null_undefined():
-    source = JS_PATH.read_text(encoding="utf-8")
+    source = app_scripts_text()
     m = re.search(r"function esc\(str\)\s*\{(.*?)\n\}", source, re.S)
     assert m, "app.js : fonction esc(str) introuvable"
     body = m.group(1)
@@ -573,7 +571,7 @@ def test_esc_retourne_chaine_vide_pour_null_et_undefined():
     """Double vérification par analyse du corps : esc(null) et
     esc(undefined) doivent toutes deux produire une chaîne vide, pas
     'null'/'undefined' littéral."""
-    source = JS_PATH.read_text(encoding="utf-8")
+    source = app_scripts_text()
     m = re.search(r"function esc\(str\)\s*\{(.*?)\n\}", source, re.S)
     assert m
     body = m.group(1)

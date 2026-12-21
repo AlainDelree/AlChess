@@ -24,9 +24,9 @@ import pytest
 
 import nicsoft.core.game_manager_modes.lichess as lichess_launcher
 import nicsoft.modes.lichess.puzzle_game as puzzle_game_mod
+from nicsoft.tests.js_source import app_scripts_text
 
 HTML_PATH = pathlib.Path(__file__).parent.parent / "web" / "templates" / "index.html"
-APP_JS_PATH = pathlib.Path(__file__).parent.parent / "web" / "static" / "app.js"
 
 
 def _html():
@@ -34,7 +34,7 @@ def _html():
 
 
 def _app_js():
-    return APP_JS_PATH.read_text(encoding="utf-8")
+    return app_scripts_text()
 
 
 def _wait_until(predicate, timeout=5.0):

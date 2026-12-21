@@ -30,6 +30,7 @@ import nicsoft.modes.lichess.game_log as game_log_mod
 from nicsoft.modes.lichess.game_client import GameClient
 from nicsoft.modes.lichess.game_log import GameLog
 from nicsoft.modes.lichess.transport import TransportNetworkError
+from nicsoft.tests.js_source import app_scripts_text
 from nicsoft.tests.test_issue309_lichess_l2a import FakeBoard, FakeTransport, _line
 from nicsoft.tests.test_issue323_lichess_resume import _make_resuming_game
 
@@ -291,7 +292,7 @@ def test_appjs_menu_banner_une_seule_requete_par_arrivee_sur_le_menu():
     """Issue #333, point 3 : une seule requête à l'ouverture du menu
     principal — jamais à chaque évènement "app_state" redondant tant que
     l'utilisateur reste sur le menu (débounce côté navigateur)."""
-    src = (REPO_ROOT / "nicsoft" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    src = app_scripts_text()
     assert "_lichessMenuBannerChecked" in src
     assert 'sendAction({ type: "lichess_menu_check" })' in src
 
@@ -300,7 +301,7 @@ def test_appjs_menu_banner_reutilise_lichess_resumable():
     """Le bandeau du menu principal est alimenté par le même évènement
     "lichess_resumable" que l'écran du mode Lichess — pas une seconde
     détection dupliquée côté navigateur."""
-    src = (REPO_ROOT / "nicsoft" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    src = app_scripts_text()
     bloc = src[src.index('socket.on("lichess_resumable"'):]
     assert "lichess-menu-banner" in bloc[:2500]
     assert "lichess-menu-banner-list" in bloc[:2500]

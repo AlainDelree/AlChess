@@ -33,10 +33,10 @@ import nicsoft.core.game_manager_modes.lichess as lichess_launcher
 from nicsoft.core.game_manager_modes.lichess import _open_board_with_retry
 from nicsoft.core.game_manager_modes.state import set_nl_inst_ref, set_virtual_mode
 from nicsoft.modes.lichess.errors import LichessAuthError
+from nicsoft.tests.js_source import app_scripts_text
 from nicsoft.tests.test_issue309_lichess_l2a import FakeBoard
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-APP_JS = REPO_ROOT / "nicsoft" / "web" / "static" / "app.js"
 INDEX_HTML = REPO_ROOT / "nicsoft" / "web" / "templates" / "index.html"
 CSS = REPO_ROOT / "nicsoft" / "web" / "static" / "css" / "main.css"
 
@@ -122,7 +122,7 @@ def test_appjs_bascule_toujours_vers_lichess_wait_first_move():
     """Le câblage app.js généralisé par #316 (construction/rendu de
     l'échiquier de cet écran) n'a pas été touché par #317 — seul le
     contenu HTML du panneau a changé."""
-    src = APP_JS.read_text(encoding="utf-8")
+    src = app_scripts_text()
     assert 'data.state === "lichess_wait_first_move"' in src
     assert '_buildBoardPosInit(false, "board-lichess-wait-first-move", "lwfm")' in src
 

@@ -30,10 +30,10 @@ import pytest
 import nicsoft.core.game_manager_modes.lichess as lichess_launcher
 import nicsoft.modes.lichess.client as lichess_client
 import nicsoft.web.server as server
+from nicsoft.tests.js_source import app_scripts_text
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NICSOFT_DIR = REPO_ROOT / "nicsoft"
-APP_JS = NICSOFT_DIR / "web" / "static" / "app.js"
 SERVER_PY = NICSOFT_DIR / "web" / "server.py"
 GAME_MANAGER_PY = NICSOFT_DIR / "core" / "game_manager.py"
 HTML_PATH = NICSOFT_DIR / "web" / "templates" / "index.html"
@@ -270,19 +270,19 @@ def test_serverpy_route_lichess_network_indicator_details():
 # ═══════════════════════════════════════════════════════════════════════
 
 def test_appjs_gere_le_nouvel_evenement_snapshot():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert 'socket.on("lichess_network_indicator_snapshot"' in js
 
 
 def test_appjs_indicateur_visible_seulement_sur_config_lichess_et_seeking():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert '_lichessNetIndicatorSetVisible(data.state === "config_lichess" || data.state === "lichess_seeking")' in js
 
 
 def test_appjs_indicateur_toujours_un_mot_jamais_la_couleur_seule():
     """Échelle de qualité #413 — voir test_issue413_lichess_net_quality_scale.py
     pour la liste complète des 7 niveaux + "checking"."""
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     for state, key in (
         ("excellente", "lichess.net.etat.excellente"),
         ("pas_de_connexion", "lichess.net.etat.pas_de_connexion"),
@@ -292,20 +292,20 @@ def test_appjs_indicateur_toujours_un_mot_jamais_la_couleur_seule():
 
 
 def test_appjs_indicateur_tient_compte_du_hors_ligne_navigateur():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert "navigator.onLine" in js
     bloc = js[js.index("_lichessNetIndicatorEffectiveState"):]
     assert "navigator.onLine" in bloc[:300]
 
 
 def test_appjs_escape_ferme_la_fenetre_de_details():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert 'e.key !== "Escape"' in js or '"Escape"' in js
     assert "lichessNetIndicatorClose" in js
 
 
 def test_appjs_copie_a_un_repli_comme_copier_le_pgn_408():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     bloc = js[js.index("function lichessNetIndicatorCopy"):]
     assert "lichess-net-modal-fallback" in bloc[:1200]
     assert ".select()" in bloc[:1200]

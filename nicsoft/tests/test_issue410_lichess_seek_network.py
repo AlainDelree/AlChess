@@ -39,10 +39,10 @@ from nicsoft.tests.test_issue311_lichess_sequencing import INITIAL_FEN_W, _Scrip
 from nicsoft.tests.test_issue327_lichess_human import (
     _FakeHandleForClient, _gamestart_line, _HumanGameClient,
 )
+from nicsoft.tests.js_source import app_scripts_text
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NICSOFT_DIR = REPO_ROOT / "nicsoft"
-APP_JS = NICSOFT_DIR / "web" / "static" / "app.js"
 HTML_PATH = NICSOFT_DIR / "web" / "templates" / "index.html"
 I18N_DIR = NICSOFT_DIR / "web" / "static" / "i18n"
 
@@ -430,13 +430,13 @@ def test_pas_de_doublon_apres_coupure_partie_ongoing_refuse_relance(monkeypatch)
 # ═══════════════════════════════════════════════════════════════════════
 
 def test_appjs_gere_levenement_lichess_seek_network():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert 'socket.on("lichess_seek_network"' in js
     assert 'getElementById("lichess-seeking-network-banner")' in js
 
 
 def test_appjs_bandeau_coupure_remis_a_cache_a_chaque_entree_en_recherche():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     bloc = js[js.index('data.state === "lichess_seeking"'):]
     assert "lichess-seeking-network-banner" in bloc[:600]
 
