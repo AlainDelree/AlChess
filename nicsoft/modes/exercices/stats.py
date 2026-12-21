@@ -245,6 +245,16 @@ class ExerciceStats:
 
     # ── Pondération Drill « lignes ratées en priorité » (issue #443) ───────────
 
+    def line_ever_played(self, line_key: str) -> bool:
+        """Vrai si cette ligne a déjà été terminée au moins une fois
+        (`record_line`) — jamais sur un simple abandon (issue #449, même
+        notion que le bilan « Mes points faibles », voir #448). Utilisé par
+        la case « Jouer en priorité les lignes jamais jouées » : une ligne
+        remise à zéro redevient "jamais jouée" (ExerciceStats.reset retire
+        son entrée de self.data["lines"])."""
+        line = self.data["lines"].get(line_key)
+        return bool(line and line.get("played"))
+
     def line_recent_miss_score(self, line_key: str, decay: float = 0.4) -> float:
         """Score de rate récent (0..1) d'une ligne personnelle, pour le
         tirage pondéré du Drill — la pire des positions encore associées à

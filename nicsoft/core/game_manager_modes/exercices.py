@@ -187,6 +187,7 @@ def _run_drill(config: dict) -> None:
     ligne_ids   = config.get("ligne_ids", [])
     human_color = config.get("human_color", "white")
     prioritize_missed = bool(config.get("prioritize_missed", False))
+    prioritize_new    = bool(config.get("prioritize_new", False))
     lignes      = [l for l in get_mes_lignes() if l["id"] in ligne_ids]
 
     if not lignes:
@@ -235,7 +236,8 @@ def _run_drill(config: dict) -> None:
             "variete":     len(lignes),
         })
 
-        session = DrillSession(nl_inst, lignes, human_color, prioritize_missed=prioritize_missed)
+        session = DrillSession(nl_inst, lignes, human_color,
+                                prioritize_missed=prioritize_missed, prioritize_new=prioritize_new)
 
         try:
             from nicsoft.engine.engine_manager import EngineManager, find_stockfish

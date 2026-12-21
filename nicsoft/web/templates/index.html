@@ -1607,6 +1607,11 @@
       <input type="checkbox" id="ex-drill-priorite" onchange="exDrillSavePrioritizePref(this.checked)">
       <span data-i18n="exercices.drill.priorite">Jouer en priorité les lignes ratées</span>
     </label>
+    <label class="ex-drill-priority" data-i18n-title="exercices.drill.priorite_neuves_title" title="Une ligne jamais terminée en entier revient plus souvent, pour voir vite toutes les lignes d'un groupe — jusqu'à sa première partie terminée.">
+      <input type="checkbox" id="ex-drill-priorite-neuves" onchange="exDrillSavePrioritizeNewPref(this.checked)">
+      <span data-i18n="exercices.drill.priorite_neuves">Jouer en priorité les lignes jamais jouées</span>
+    </label>
+    <span class="aide-panier-icone" data-action="ex_aide_drill_priorite" data-i18n-title="exercices.drill.aide_icone_title" title="Aide sur les priorités du Drill">?</span>
     <button id="ex-drill-btn" class="btn btn-reprendre ex-drill-btn-launch" data-action="ex_lancer_drill" data-i18n="exercices.drill">🎲 Drill</button>
   </div>
   <div id="ex-ouvertures-list" class="ex-ouvertures-list"></div>

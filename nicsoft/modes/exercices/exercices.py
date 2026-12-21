@@ -1484,7 +1484,8 @@ class DrillSession(ExerciceSession):
     def __init__(self, nl_inst, lignes: list[dict],
                  human_color: str = "white",
                  engine=None,
-                 prioritize_missed: bool = False) -> None:
+                 prioritize_missed: bool = False,
+                 prioritize_new: bool = False) -> None:
         # Construire une ouverture synthétique pour ExerciceSession
         init = common_init_moves(lignes)
         camp = lignes[0].get("camp_suggere", human_color) if lignes else human_color
@@ -1507,6 +1508,10 @@ class DrillSession(ExerciceSession):
         # Issue #443 : case « Jouer en priorité les lignes ratées » — décochée
         # par défaut (comportement inchangé, choix à poids égaux).
         self._prioritize_missed = bool(prioritize_missed)
+        # Issue #449 : case « Jouer en priorité les lignes jamais jouées » —
+        # indépendante de la précédente, combinable avec elle (voir
+        # _fork_weight ci-dessous).
+        self._prioritize_new    = bool(prioritize_new)
 
     def _get_book_moves(self, board) -> list:
         """Cherche dans le livre virtuel les coups possibles pour la position."""
@@ -1531,13 +1536,13 @@ class DrillSession(ExerciceSession):
     def _pick_book_move(self, board) -> chess.Move | None:
         """Choisit parmi les coups du livre virtuel — au hasard à poids
         égaux (comportement d'origine), ou pondéré vers les lignes/positions
-        récemment ratées si la case « Jouer en priorité les lignes ratées »
-        est cochée (issue #443, voir _fork_weight)."""
+        récemment ratées et/ou jamais jouées si l'une des deux cases
+        correspondantes est cochée (issues #443 et #449, voir _fork_weight)."""
         import random
         entries = self._get_book_moves(board)
         if not entries:
             return None
-        if not self._prioritize_missed:
+        if not self._prioritize_missed and not self._prioritize_new:
             # Pondération du choix d'ouverture, jamais un secret
             return random.choice(entries).move  # noqa: S311  # nosec B311
         weights = [self._fork_weight(board, e.move) for e in entries]
@@ -1552,20 +1557,39 @@ class DrillSession(ExerciceSession):
         return entries[-1].move
 
     def _fork_weight(self, board, move: chess.Move) -> float:
-        """Poids d'un coup adverse à un embranchement du Drill quand la
-        priorité aux lignes ratées est active : 1.0 (poids normal) si aucune
-        ligne menée par ce coup n'a été récemment ratée, jusqu'à
-        _DRILL_PRIORITY_CAP si elle l'a été souvent — jamais moins que 1.0,
-        pour qu'une ligne jamais ratée garde toujours une vraie chance
-        d'être jouée. Le score se base sur les derniers passages de chaque
-        position de la ligne (moyenne mobile), pas sur tout l'historique :
-        des réussites répétées le font redescendre progressivement vers la
-        normale (issue #443)."""
+        """Poids d'un coup adverse à un embranchement du Drill selon les
+        cases cochées : 1.0 (poids normal) si aucune règle active ne
+        favorise une ligne menée par ce coup, jusqu'à _DRILL_PRIORITY_CAP
+        si l'une d'elles la favorise au maximum — jamais moins que 1.0, pour
+        qu'une ligne jamais favorisée garde toujours une vraie chance d'être
+        jouée.
+
+        « Lignes ratées » (issue #443) : score = moyenne mobile de rate
+        récent (0..1), qui redescend progressivement vers 0 après des
+        réussites — jamais toute l'historique.
+
+        « Lignes jamais jouées » (issue #449) : score = 1.0 tant qu'aucune
+        des lignes menées par ce coup n'a été terminée une seule fois
+        (ExerciceStats.line_ever_played), 0.0 dès qu'une ligne a été jouée
+        jusqu'au bout — contrairement à la règle précédente, ce score ne
+        redescend jamais progressivement, il bascule net à la 1ère fin de
+        ligne.
+
+        Les deux cases cochées ensemble ne s'additionnent pas : le score
+        retenu est le plus grand des deux (une ligne neuve pèse alors
+        autant qu'une ligne très ratée, jamais plus)."""
         if self._stats is None:
             return 1.0
         played = [m.uci() for m in board.move_stack] + [move.uci()]
         line_keys = self._stats_possible_lines(played)
         if not line_keys:
             return 1.0
-        score = max(self._stats.line_recent_miss_score(k, _DRILL_PRIORITY_DECAY) for k in line_keys)
+        score = 0.0
+        if self._prioritize_missed:
+            score = max(score, max(
+                self._stats.line_recent_miss_score(k, _DRILL_PRIORITY_DECAY) for k in line_keys
+            ))
+        if self._prioritize_new:
+            if any(not self._stats.line_ever_played(k) for k in line_keys):
+                score = 1.0
         return 1.0 + score * (_DRILL_PRIORITY_CAP - 1.0)

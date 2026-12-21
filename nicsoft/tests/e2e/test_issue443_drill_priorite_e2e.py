@@ -103,7 +103,10 @@ def test_infobulle_sans_jargon_present(mes_lignes_state):
     page = mes_lignes_state
     attendu = page.evaluate("() => t('exercices.drill.priorite_title')")
     assert attendu  # sanity : la clé existe dans les 3 locales (I18N.md)
-    titre = page.locator(".ex-drill-priority").get_attribute("title")
+    # Locator scopé à CE label précis — depuis l'issue #449, une 2e case
+    # (.ex-drill-priority elle aussi) existe à côté pour « lignes jamais
+    # jouées », voir test_issue449_drill_priorite_neuves_e2e.py.
+    titre = page.locator("label.ex-drill-priority:has(#ex-drill-priorite)").get_attribute("title")
     assert titre == attendu
 
 

@@ -1525,20 +1525,27 @@ def on_exercice_bilan_get(data):
 
 @socketio.on("exercice_stats_reset")
 def on_exercice_stats_reset(data):
-    """Remise à zéro des statistiques — totale (scope="all") ou d'un seul
-    groupe (scope="group", groupe=<nom>) — issue #442. Renvoie le bilan à
-    jour (même payload que exercice_bilan_get) pour rafraîchir l'écran."""
+    """Remise à zéro des statistiques — totale (scope="all"), d'un seul
+    groupe (scope="group", groupe=<nom>, issue #442) ou d'une seule ligne
+    (scope="line", source=<clé "source" de la ligne>, issue #449). Renvoie
+    le bilan à jour (même payload que exercice_bilan_get) pour rafraîchir
+    l'écran."""
     from nicsoft.modes.exercices import stats as ex_stats
     from nicsoft.modes.exercices.exercices import get_mes_lignes
     data        = data or {}
     locale      = data.get("locale", "fr")
     mes_lignes  = get_mes_lignes()
     exstats     = ex_stats.ExerciceStats.load()
-    if data.get("scope") == "group":
+    scope = data.get("scope")
+    if scope == "group":
         groupe = data.get("groupe", "")
         keys = {l.get("source") for l in mes_lignes
                 if l.get("source") and (l.get("nom") or "?") == groupe}
         exstats.reset(keys)
+    elif scope == "line":
+        source = data.get("source", "")
+        if source:
+            exstats.reset({source})
     else:
         exstats.reset(None)
     report = ex_stats.build_report(exstats, mes_lignes, locale)

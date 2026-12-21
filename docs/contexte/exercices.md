@@ -49,6 +49,21 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   (persisté client en `localStorage`, jamais côté serveur) — poids 1.0..`_DRILL_PRIORITY_CAP`
   par moyenne mobile (`_ema_miss_rate`, décroît vers 1.0 après des réussites) sur les passages
   de chaque ligne encore possible à l'embranchement ; jamais appliqué si décoché ou hors Drill.
+- **Case indépendante « lignes jamais jouées »** (`#ex-drill-priorite-neuves`,
+  `DrillSession._prioritize_new`, `ExerciceStats.line_ever_played`, issue #449) : poids
+  `_DRILL_PRIORITY_CAP` net (pas de moyenne mobile) tant qu'aucune des lignes menées par le coup
+  n'a été terminée une seule fois ; retombe à 1.0 dès la 1ère fin de ligne (abandon exclu, même
+  notion que `_finalize_line_stats`). Combinable avec la case « lignes ratées » : `_fork_weight`
+  retient le MAX des deux scores, jamais leur somme. Même mécanisme `localStorage` indépendant
+  (`niclink_drill_prioritize_new`). Aide « ? » commune aux deux cases : modal i18n
+  `exercices.drill.aide_*`, même pattern que `ouvrirAidePanier()`.
+- **Remise à zéro par ligne** (`exercice_stats_reset` avec `scope: "line", source: <clé>`,
+  bouton par ligne dans « Mes points faibles », issue #449) : réutilise `ExerciceStats.reset`
+  avec un ensemble à une seule clé — mêmes garanties que la remise à zéro par groupe (positions
+  partagées conservées si une autre ligne les rend encore possibles), `reset_at` global jamais
+  modifié. Une ligne remise à zéro (seule ou via son groupe) redevient aussitôt « jamais jouée »
+  pour la case ci-dessus. La date « Depuis le … » affichée par l'écran reste celle du dernier
+  `reset(None)` TOTAL — une remise à zéro partielle (ligne ou groupe) ne l'avance jamais.
 - **Grand V de fin de ligne** (`#ex-line-done-check`, issue #448) : overlay translucide
   superposé à `#ex-board` (dans `#ex-board-box`, jamais vidé par `exBuildBoard()`), affiché par
   `exShowLineDoneCheck()` sur `exercice_end_of_line`, retiré par `exHideLineDoneCheck()` au début

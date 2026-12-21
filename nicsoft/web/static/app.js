@@ -108,6 +108,9 @@ document.addEventListener("click", (e) => {
     case "ex_lancer_drill":
       exLancerDrill();
       break;
+    case "ex_aide_drill_priorite":
+      exOuvrirAideDrillPriorite();
+      break;
     case "exercice_sync":
       sendAction({ type: "exercice_sync" });
       break;
@@ -9131,11 +9134,46 @@ function exDrillSavePrioritizePref(checked) {
   localStorage.setItem("niclink_drill_prioritize_missed", _exDrillPrioritizeMissed ? "true" : "false");
 }
 
-// Initialise la checkbox depuis localStorage à chaque (ré)affichage de
+// Case « Jouer en priorité les lignes jamais jouées » (issue #449) —
+// indépendante de la précédente, combinable avec elle ; même mécanisme de
+// mémorisation (localStorage, jamais côté serveur).
+let _exDrillPrioritizeNew = localStorage.getItem("niclink_drill_prioritize_new") === "true";
+
+function exDrillSavePrioritizeNewPref(checked) {
+  _exDrillPrioritizeNew = !!checked;
+  localStorage.setItem("niclink_drill_prioritize_new", _exDrillPrioritizeNew ? "true" : "false");
+}
+
+// Initialise les 2 checkboxes depuis localStorage à chaque (ré)affichage de
 // l'écran Exercices (même pattern que _virtInitLegalCheckbox).
 function _exDrillInitPrioritizeCheckbox() {
   const chk = document.getElementById("ex-drill-priorite");
   if (chk) chk.checked = _exDrillPrioritizeMissed;
+  const chkNew = document.getElementById("ex-drill-priorite-neuves");
+  if (chkNew) chkNew.checked = _exDrillPrioritizeNew;
+}
+
+// Aide « ? » sur les 2 règles de priorité du Drill (issue #449) — modal
+// purement informatif, même pattern que ouvrirAidePanier() ci-dessous.
+function exOuvrirAideDrillPriorite() {
+  document.getElementById("modal-title").textContent = t("exercices.drill.aide_titre");
+  const sub = document.getElementById("modal-subtitle");
+  if (sub) {
+    sub.innerHTML =
+      '<div style="text-align:left; word-break:normal; line-height:1.5;">'
+      + t("exercices.drill.aide_contenu") + '</div>';
+  }
+  const btn = document.getElementById("modal-confirm");
+  btn.textContent = t("exercices.drill.aide_fermer");
+  btn.className = "btn btn-reprendre";
+  btn.onclick = () => fermerModal();
+  const std  = document.getElementById("modal-btns-standard");
+  const coul = document.getElementById("modal-btns-couleur");
+  if (std)  std.style.display  = "flex";
+  if (coul) coul.style.display = "none";
+  const cancel = document.getElementById("modal-cancel");
+  if (cancel) cancel.style.display = "none";
+  document.getElementById("modal-overlay").classList.add("open");
 }
 
 function exLancerDrill() {
@@ -9146,7 +9184,7 @@ function exLancerDrill() {
   const camp = firstLigne?.camp_suggere || "white";
   sendAction({
     type: "start_drill", ligne_ids: ids, human_color: camp, variete: ids.length,
-    prioritize_missed: _exDrillPrioritizeMissed,
+    prioritize_missed: _exDrillPrioritizeMissed, prioritize_new: _exDrillPrioritizeNew,
   });
 }
 
@@ -9280,6 +9318,25 @@ function exResetGroupConfirm(groupId) {
   );
 }
 
+// Remise à zéro d'UNE seule ligne (issue #449) — ne touche ni aux autres
+// lignes ni à la ligne elle-même (ses coups restent dans Mes lignes) ; la
+// confirmation nomme la ligne (son libellé condensé, voir _line_label côté
+// Python). Une ligne remise à zéro redevient "jamais jouée" — voir
+// ExerciceStats.reset/line_ever_played.
+function exResetLineConfirm(source, label) {
+  const rappel = _exBilanCopie ? "" : t("exercices.points_faibles.reset_confirm_rappel");
+  _exModalCustom(
+    t("exercices.points_faibles.reset_confirm_titre"),
+    (rappel ? rappel + "\n" : "") + t("exercices.points_faibles.reset_ligne_nom", { label }),
+    t("exercices.points_faibles.reset_ligne"), "btn-warning",
+    () => {
+      _exPendingResetMsg = true;
+      _exBilanCopie = false;
+      socket.emit("exercice_stats_reset", { scope: "line", source, locale: i18n.locale() });
+    },
+  );
+}
+
 function _exBilanPeriodeHtml(resetAt) {
   if (resetAt) {
     const d = new Date(resetAt);
@@ -9334,8 +9391,16 @@ function _exRenderLigneBilan(l) {
   row.style.cssText = "margin:4px 0 6px 14px;";
   const statsTxt = esc(t("exercices.ligne.stats", { flawless: l.flawless, played: l.played }));
   const head = document.createElement("div");
-  head.style.cssText = "color:#cdd; font-size:0.8rem;";
-  head.innerHTML = `<b>${esc(l.label)}</b> — ${statsTxt}`;
+  head.style.cssText = "color:#cdd; font-size:0.8rem; display:flex; justify-content:space-between; align-items:center; gap:8px;";
+  const headTxt = document.createElement("span");
+  headTxt.innerHTML = `<b>${esc(l.label)}</b> — ${statsTxt}`;
+  head.appendChild(headTxt);
+  const resetBtn = document.createElement("button");
+  resetBtn.className = "btn";
+  resetBtn.style.cssText = "margin:0; padding:2px 6px; font-size:0.68rem; background:#5a2a2a; flex-shrink:0;";
+  resetBtn.textContent = t("exercices.points_faibles.reset_ligne");
+  resetBtn.addEventListener("click", () => exResetLineConfirm(l.source, l.label));
+  head.appendChild(resetBtn);
   row.appendChild(head);
 
   if (!l.top_errors || !l.top_errors.length) {
