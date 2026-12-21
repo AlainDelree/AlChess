@@ -1,0 +1,531 @@
+"""
+nicsoft/modes/finales/finale_tablebase.py — AlChess (issue #458, socle A)
+Portage quasi à l'identique de finale_tablebase.py (ChessCoach, issues
+#193/#194). Mode "Finales aléatoires (tables)" : Alain choisit le matériel
+de chaque camp (tableau dame/tour/fou/cavalier/pion), une position légale
+est tirée au hasard avec ce matériel, jugée par le service GRATUIT de
+tables de Lichess (host `tablebase.lichess.ovh`, endpoint `/standard`,
+jusqu'à 7 pièces rois compris) puis jouée jusqu'au mat/à la nulle contre un
+adversaire qui répond TOUJOURS le meilleur coup des tables — jamais
+Stockfish pour juger ou jouer ici. Repli sur les tables Syzygy LOCALES déjà
+utilisées par syzygy_tables.py (5 pièces maximum, verdict + meilleur coup
+seulement — jamais la distance au mat, indisponible dans ces fichiers hors
+ligne) si le service est injoignable.
+
+Aucune donnée personnelle envoyée : seul le FEN de la position, aucune clé
+ni jeton (service public, n'en demande aucun — ne jamais en ajouter).
+Adresse vérifiée en https par nicsoft.utils.net_safety.ensure_https avant
+toute ouverture (famille B de l'audit sécurité, comme le reste d'AlChess).
+
+Convention de catégorie : "gain"/"perte limité(e) par la règle des 50 coups"
+(catégories Lichess "cursed-win"/"blessed-loss") compte comme NULLE pour
+tous les filtres/affichages de ce module. "maybe-win"/"maybe-loss"/
+"unknown" (7 pièces sans DTZ précis, verdict WDL non sûr) sont classées
+"incertain" et jamais proposées par generer_position — un verdict sûr est
+le point de départ même de ce mode.
+
+Convention DTM : demi-coups, point de vue du camp au trait — dtm=1 pour un
+mat en 1 coup, dtm=3 pour un mat en 2 coups (coup Blanc, coup Noir, mat
+Blanc = 3 demi-coups), toujours impair quand le camp au trait est celui qui
+mate. "Mat pas avant N coups complets" ⟺ dtm >= 2*N - 1.
+
+Aucune connaissance ici de nicsoft.web (comme finale_hasard.py/
+syzygy_tables.py, ARC-001) : chaque fonction réseau/fichier est isolée et
+peut être testée sans serveur ni réseau (urlopen/syzygy_tables injectables
+ou monkeypatchés par les tests).
+"""
+
+import json
+import logging
+import random
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import chess
+
+from nicsoft import config
+from nicsoft.modes.finales import syzygy_tables
+from nicsoft.utils.net_safety import ensure_https
+
+logger = logging.getLogger("FinaleTablebase")
+
+# Rois compris — limite du service en ligne (tables Syzygy standard
+# jusqu'à 7 pièces).
+MAX_PIECES_TOTAL = 7
+MAX_PAWNS_PAR_CAMP = 8
+
+_PIECE_CHAMPS = (
+    ("dame", chess.QUEEN),
+    ("tour", chess.ROOK),
+    ("fou", chess.BISHOP),
+    ("cavalier", chess.KNIGHT),
+    ("pion", chess.PAWN),
+)
+
+# Catégories Lichess → résultat pour le camp AU TRAIT dans la position
+# interrogée (voir commentaire de module : les catégories "limitées par la
+# règle des 50 coups" comptent comme nulle). Absente du dict (maybe-win/
+# maybe-loss/unknown) → "incertain", jamais un verdict sûr.
+_CATEGORIE_VERS_RESULTAT = {
+    "win": "gagnant",
+    "loss": "perdant",
+    "draw": "nulle",
+    "cursed-win": "nulle",
+    "blessed-loss": "nulle",
+}
+
+# Coup qui PRÉSERVE le résultat courant : catégorie attendue de l'ENFANT
+# (position après ce coup, point de vue de l'adversaire qui doit alors
+# jouer) pour chaque résultat du camp au trait avant le coup.
+_RESULTAT_ENFANT_ATTENDU = {"gagnant": "perdant", "perdant": "gagnant", "nulle": "nulle"}
+
+# Résultat d'un camp vu par l'AUTRE camp (même position) — réutilisé par
+# generer_position/verdict_pour_alain pour convertir le résultat du camp AU
+# TRAIT en résultat du point de vue d'Alain, quand ce n'est pas le même
+# camp (trait de départ donné à l'adversaire).
+_RESULTAT_OPPOSE = {"gagnant": "perdant", "perdant": "gagnant", "nulle": "nulle"}
+
+
+# ── Matériel (interface) ─────────────────────────────────────────────────
+
+def valider_materiel(materiel: dict) -> tuple[bool, str | None]:
+    """materiel = {"dame": {"blancs": int, "noirs": int}, ...} (une entrée
+    par PIECE_CHAMPS, les rois ne sont jamais dans ce dict). Vérifie le
+    total <= MAX_PIECES_TOTAL pièces (rois compris) et <= MAX_PAWNS_PAR_CAMP
+    pions par camp. Retourne (True, None) si valide, (False, message clair)
+    sinon — jamais d'exception, l'appelant désactive le tirage sur message."""
+    total = 2  # les deux rois, toujours présents
+    for champ, _ in _PIECE_CHAMPS:
+        for camp in ("blancs", "noirs"):
+            try:
+                n = int((materiel.get(champ) or {}).get(camp, 0) or 0)
+            except (TypeError, ValueError):
+                return False, "Nombre de pièces invalide."
+            if n < 0:
+                return False, "Nombre de pièces invalide."
+            if champ == "pion" and n > MAX_PAWNS_PAR_CAMP:
+                return False, f"Maximum {MAX_PAWNS_PAR_CAMP} pions par camp."
+            total += n
+    if total > MAX_PIECES_TOTAL:
+        return False, f"Maximum {MAX_PIECES_TOTAL} pièces au total (rois compris) — {total} demandées."
+    return True, None
+
+
+def _pieces_liste(materiel: dict) -> list[tuple[int, bool]]:
+    """Liste (piece_type, color) hors rois, à partir du tableau de matériel."""
+    pieces = []
+    for champ, piece_type in _PIECE_CHAMPS:
+        for camp, color in (("blancs", chess.WHITE), ("noirs", chess.BLACK)):
+            n = int((materiel.get(champ) or {}).get(camp, 0) or 0)
+            pieces.extend([(piece_type, color)] * n)
+    return pieces
+
+
+def materiel_insuffisant(materiel: dict) -> bool:
+    """Roi seul contre roi, ou roi + une seule pièce légère (fou/cavalier)
+    contre roi seul (matériel explicitement écarté du tirage) — ne couvre
+    QUE ces deux cas, pas la notion générale de matériel insuffisant (ex.
+    deux fous de même couleur, qui reste acceptée ici mais sera de toute
+    façon écartée au tirage par la détection de fin de partie immédiate,
+    voir generer_position)."""
+    pieces = _pieces_liste(materiel)
+    if len(pieces) == 0:
+        return True
+    if len(pieces) == 1 and pieces[0][0] in (chess.BISHOP, chess.KNIGHT):
+        return True
+    return False
+
+
+def _choisir_camp(pref: str, rng) -> bool:
+    """`pref` : "blancs"/"noirs" imposent la couleur, toute autre valeur
+    (dont "hasard") tire au sort — réutilisée à la fois pour le camp
+    d'Alain et pour le trait de départ (indépendants l'un de l'autre, voir
+    generer_position)."""
+    if pref == "blancs":
+        return chess.WHITE
+    if pref == "noirs":
+        return chess.BLACK
+    return rng.choice((chess.WHITE, chess.BLACK))
+
+
+def _tirer_position(pieces: list[tuple[int, bool]], trait_color: bool, rng) -> chess.Board | None:
+    """Place les deux rois + `pieces` sur un échiquier vide, une case libre
+    tirée au hasard à la fois (jamais deux pièces sur la même case), en
+    excluant la 1ère et la 8e rangée pour un pion — même mécanique que
+    finale_hasard._tirer_position. `trait_color` : camp au trait sur la
+    position tirée — pas forcément le camp d'Alain (voir generer_position :
+    si c'est l'adversaire, il joue immédiatement son meilleur coup avant
+    qu'Alain ne voie la position). Retourne None si une pièce ne trouve
+    plus aucune case candidate (matériel qui sature presque l'échiquier)."""
+    board = chess.Board.empty()
+    board.turn = trait_color
+    cases_libres = set(chess.SQUARES)
+    toutes_pieces = [(chess.KING, chess.WHITE), (chess.KING, chess.BLACK)] + pieces
+    for piece_type, color in toutes_pieces:
+        candidats = cases_libres
+        if piece_type == chess.PAWN:
+            candidats = {sq for sq in cases_libres if chess.square_rank(sq) not in (0, 7)}
+        if not candidats:
+            return None
+        sq = rng.choice(sorted(candidats))
+        board.set_piece_at(sq, chess.Piece(piece_type, color))
+        cases_libres.discard(sq)
+    return board
+
+
+# ── Interrogation du service en ligne / repli local ─────────────────────────
+
+def _requete_lichess(path: str, fen: str, timeout: float | None = None) -> dict | None:
+    """GET https://tablebase.lichess.ovh<path>?fen=... — retourne le JSON
+    décodé, ou None sur TOUTE erreur (réseau, timeout, HTTP, JSON invalide) :
+    jamais d'exception propagée, l'appelant doit alors se comporter comme si
+    le service était indisponible. Service public SANS clé ni jeton — n'en
+    envoie ni n'en demande jamais. Seule donnée transmise : le FEN (aucune
+    donnée personnelle)."""
+    if timeout is None:
+        timeout = config.FINALE_TABLEBASE_TIMEOUT_S
+    url = f"{config.FINALE_TABLEBASE_URL}{path}?{urllib.parse.urlencode({'fen': fen})}"
+    ensure_https(url)
+    req = urllib.request.Request(url, headers={"User-Agent": "AlChess/1.0"})
+    try:
+        # Adresse vérifiée en https par ensure_https juste au-dessus ; FEN
+        # seul transmis, service public sans authentification.
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
+            return json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, OSError):
+        logger.info("finale_tablebase : service Lichess injoignable (%s)", path, exc_info=True)
+        return None
+
+
+def _resultat_depuis_categorie(categorie) -> str:
+    return _CATEGORIE_VERS_RESULTAT.get(categorie, "incertain")
+
+
+def _resultat_depuis_dtz(dtz: int) -> str:
+    if dtz > 0:
+        return "gagnant"
+    if dtz < 0:
+        return "perdant"
+    return "nulle"
+
+
+def _info_depuis_lichess_json(data: dict) -> dict:
+    """Normalise la réponse brute de /standard : {"resultat", "dtm_demi_coups",
+    "moves": [{"uci","resultat","dtz"}, ...] (point de vue de l'ENFANT, donc
+    de l'adversaire du camp au trait avant le coup — même convention que le
+    repli local ci-dessous), "meilleur_coup_uci"}. Les coups sont déjà
+    classés "le meilleur en premier" par le service — aucun second tri ici."""
+    resultat = _resultat_depuis_categorie(data.get("category"))
+    moves = [
+        {"uci": m["uci"], "resultat": _resultat_depuis_categorie(m.get("category")), "dtz": m.get("dtz")}
+        for m in (data.get("moves") or [])
+        if m.get("uci")
+    ]
+    return {
+        "resultat": resultat,
+        "dtm_demi_coups": data.get("dtm") if resultat == "gagnant" else None,
+        "moves": moves,
+        "meilleur_coup_uci": moves[0]["uci"] if moves else None,
+    }
+
+
+def _meilleur_coup_local(resultat: str, moves: list[dict]) -> str | None:
+    """Les coups du repli local ne sont PAS pré-triés (simple parcours des
+    coups légaux, voir _info_depuis_syzygy) — classement explicite ici,
+    parmi les coups qui préservent `resultat` : le plus rapide si gagnant,
+    le plus lent (meilleure défense) si perdant, alphabétique (déterministe)
+    si nul — même convention de départage que syzygy_tables.coup_le_plus_
+    rapide/coup_le_plus_lent."""
+    attendu = _RESULTAT_ENFANT_ATTENDU.get(resultat)
+    candidats = [m for m in moves if m["resultat"] == attendu]
+    if not candidats:
+        return None
+    if resultat == "gagnant":
+        return sorted(candidats, key=lambda m: (abs(m["dtz"]), m["uci"]))[0]["uci"]
+    if resultat == "perdant":
+        return sorted(candidats, key=lambda m: (-abs(m["dtz"]), m["uci"]))[0]["uci"]
+    return sorted(candidats, key=lambda m: m["uci"])[0]["uci"]
+
+
+def _info_depuis_syzygy(board: chess.Board) -> dict | None:
+    """Repli local (≤5 pièces, syzygy_tables) : même forme normalisée que
+    _info_depuis_lichess_json, SANS dtm_demi_coups (indisponible dans ces
+    fichiers — seule la distance DTZ existe). Retourne None si hors
+    périmètre local ou si UNE SEULE sonde échoue (repli total, jamais une
+    liste de coups incomplète — même garantie que syzygy_tables.py)."""
+    dtz_avant = syzygy_tables.probe_dtz(board)
+    if dtz_avant is None:
+        return None
+    resultat = _resultat_depuis_dtz(dtz_avant)
+    moves = []
+    for move in board.legal_moves:
+        board.push(move)
+        d = syzygy_tables.probe_dtz(board)
+        board.pop()
+        if d is None:
+            return None
+        moves.append({"uci": move.uci(), "resultat": _resultat_depuis_dtz(d), "dtz": d})
+    return {
+        "resultat": resultat,
+        "dtm_demi_coups": None,
+        "moves": moves,
+        "meilleur_coup_uci": _meilleur_coup_local(resultat, moves),
+    }
+
+
+def nb_coups_preservant(info: dict) -> int | None:
+    """Nombre de coups légaux (parmi `info["moves"]`) qui préservent le
+    résultat courant — None si `info["resultat"]` est "incertain" (pas de
+    notion de "préserver" un verdict qui n'est déjà pas sûr)."""
+    attendu = _RESULTAT_ENFANT_ATTENDU.get(info.get("resultat"))
+    if attendu is None:
+        return None
+    return sum(1 for m in info["moves"] if m["resultat"] == attendu)
+
+
+def coups_preservant_uci(info: dict) -> list[str]:
+    """UCI de tous les coups qui préservent le résultat courant — utilisé
+    pour afficher "les coups qui gardent la nulle"."""
+    attendu = _RESULTAT_ENFANT_ATTENDU.get(info.get("resultat"))
+    if attendu is None:
+        return []
+    return [m["uci"] for m in info["moves"] if m["resultat"] == attendu]
+
+
+def interroger_position(fen: str) -> dict:
+    """Point d'entrée pour une requête en PARTIE DÉJÀ LANCÉE (coup de
+    l'adversaire, indice, "Voir la solution") : essaie le service en ligne
+    à CHAQUE appel, jamais de mémoire d'un échec précédent — c'est ce qui
+    fait disparaître l'avertissement hors connexion dès que le service
+    répond de nouveau. `generer_position` ci-dessous a sa PROPRE logique,
+    volontairement différente (un seul essai réseau par tirage, pour borner
+    le délai d'une génération à essais multiples).
+
+    Retourne le dict normalisé (voir _info_depuis_lichess_json/
+    _info_depuis_syzygy) avec en plus "source" ("online"/"local") et
+    "erreur" (None si disponible, sinon "trop_de_pieces_hors_connexion" ou
+    "indisponible" — jamais les deux présents en même temps qu'un résultat
+    exploitable)."""
+    board = chess.Board(fen)
+    total_pieces = chess.popcount(board.occupied)
+    if total_pieces <= MAX_PIECES_TOTAL:
+        data = _requete_lichess("/standard", fen)
+        if data is not None:
+            info = _info_depuis_lichess_json(data)
+            info["source"] = "online"
+            info["erreur"] = None
+            return info
+    if total_pieces > syzygy_tables.MAX_PIECES:
+        return {"source": None, "erreur": "trop_de_pieces_hors_connexion"}
+    info = _info_depuis_syzygy(board)
+    if info is None:
+        return {"source": None, "erreur": "indisponible"}
+    info["source"] = "local"
+    info["erreur"] = None
+    return info
+
+
+def verdict_pour_alain(fen: str, camp_alain: str) -> dict | None:
+    """Verdict sûr DU POINT DE VUE D'ALAIN pour une position quelconque (pas
+    forcément tirée par ce module) — réutilisable pour "Montrer le résultat"/
+    "Signaler mes erreurs" en mode "À la main" quand la position a 7 pièces
+    ou moins (rois compris). `interroger_position` ci-dessus donne un
+    résultat du point de vue du camp AU TRAIT dans `fen` ; ce camp n'est pas
+    forcément celui d'Alain (ex. juste après le coup d'ouverture automatique
+    de l'adversaire) — retourné/inversé ici pour toujours parler du point de
+    vue d'Alain. None si hors périmètre (plus de 7 pièces) ou service/
+    tables indisponibles, ou verdict non sûr ("incertain")."""
+    try:
+        board = chess.Board(fen)
+    except Exception:
+        return None
+    if chess.popcount(board.occupied) > MAX_PIECES_TOTAL:
+        return None
+    info = interroger_position(fen)
+    if info.get("erreur"):
+        return None
+    resultat_mover = info.get("resultat")
+    if resultat_mover in (None, "incertain"):
+        return None
+    camp_alain_color = chess.WHITE if camp_alain == "blancs" else chess.BLACK
+    resultat_alain = resultat_mover if board.turn == camp_alain_color else _RESULTAT_OPPOSE[resultat_mover]
+    return {"resultat": resultat_alain, "source": info.get("source")}
+
+
+def obtenir_mainline(fen: str) -> list[str] | None:
+    """/standard/mainline — ligne complète de coups UCI jusqu'au mat
+    (gagnant/perdant uniquement, service EN LIGNE uniquement : aucune
+    notion de ligne complète hors connexion). Retourne None si
+    indisponible/non applicable."""
+    data = _requete_lichess("/standard/mainline", fen)
+    if not data or not data.get("mainline"):
+        return None
+    return [m["uci"] for m in data["mainline"] if m.get("uci")]
+
+
+# ── Tirage + filtrage ────────────────────────────────────────────────────
+
+def generer_position(
+    materiel: dict,
+    camp_alain_pref: str,
+    resultat_voulu: str,
+    mat_pas_avant_coups: int,
+    un_seul_coup: bool,
+    rng=random,
+    max_essais: int | None = None,
+    trait_pref: str = "camp",
+) -> dict:
+    """Tire une position légale avec `materiel` (voir valider_materiel) et
+    ne garde que celles qui respectent les réglages demandés :
+      - `camp_alain_pref` : "blancs"/"noirs"/"hasard" ;
+      - `trait_pref` : "camp" (défaut — le trait est TOUJOURS celui
+        d'Alain) / "blancs" / "noirs" / "hasard" — indépendant de
+        `camp_alain_pref`. Si le trait de départ revient à l'adversaire,
+        celui-ci joue IMMÉDIATEMENT son meilleur coup (résiste le plus
+        longtemps s'il perd) pour qu'Alain hérite toujours d'une position
+        où c'est à LUI de jouer — ce coup est intégré directement dans la
+        FEN retournée, jamais un coup à pousser côté client ;
+      - `resultat_voulu` : "gagnant"/"nulle"/"hasard" — toujours jugé du
+        POINT DE VUE D'ALAIN, quel que soit le camp au trait ; une position
+        perdante pour Alain n'est JAMAIS retenue ;
+      - `mat_pas_avant_coups` : 0 pour désactiver, sinon nombre de coups
+        COMPLETS (converti en demi-coups, voir commentaire de module) —
+        uniquement appliqué à une position gagnante jugée EN LIGNE (ignoré,
+        jamais bloquant, en repli local : pas de DTM hors ligne), évalué
+        sur la position TELLE QUE PRÉSENTÉE À ALAIN (après l'éventuel coup
+        forcé de l'adversaire ci-dessus) ;
+      - `un_seul_coup` : exactement un coup légal doit préserver le
+        résultat, sur cette même position présentée à Alain.
+
+    Un seul essai réseau est tenté, sur le TOUT PREMIER tirage légal
+    rencontré — un échec réseau bascule alors DÉFINITIVEMENT sur le repli
+    local pour le reste de CET appel (jamais un essai réseau par tirage,
+    qui pourrait multiplier les délais d'attente par
+    config.FINALE_TABLEBASE_MAX_ESSAIS). Nuance : quand le trait de départ
+    est à l'adversaire, CE tirage précis interroge la position une seconde
+    fois (après son coup forcé) — jamais un second essai réseau sur un
+    AUTRE tirage, la bascule définitive vers le repli local en cas d'échec
+    s'applique toujours de la même façon. Si le matériel dépasse les 5
+    pièces du repli local, un échec réseau est alors immédiatement fatal
+    (message clair : jamais de position à plus de 5 pièces proposée en
+    repli).
+
+    Retourne {"fen", "camp_alain", "trait_depart", "resultat", "source",
+    "essais", "degrade", "degrade_raison", "mat_pas_avant_ignore"} en cas de
+    succès, ou {"erreur": <code>, "message": <texte>, ...} sinon."""
+    if max_essais is None:
+        max_essais = config.FINALE_TABLEBASE_MAX_ESSAIS
+
+    ok, message = valider_materiel(materiel)
+    if not ok:
+        return {"erreur": "materiel_invalide", "message": message}
+    if materiel_insuffisant(materiel):
+        return {
+            "erreur": "materiel_insuffisant",
+            "message": "Ce matériel ne permet jamais de mater (roi seul, ou roi + une seule pièce légère, contre roi seul).",
+        }
+
+    pieces = _pieces_liste(materiel)
+    total_pieces = len(pieces) + 2
+    source = "online"
+    degrade_raison = None
+
+    def _interroger(fen: str, board: chess.Board) -> dict | None:
+        nonlocal source, degrade_raison
+        if source == "online":
+            data = _requete_lichess("/standard", fen)
+            if data is not None:
+                return _info_depuis_lichess_json(data)
+            if total_pieces > syzygy_tables.MAX_PIECES:
+                return None
+            source = "local"
+            degrade_raison = "lichess_injoignable"
+            return _info_depuis_syzygy(board)
+        return _info_depuis_syzygy(board)
+
+    for essai in range(1, max_essais + 1):
+        camp_alain_color = _choisir_camp(camp_alain_pref, rng)
+        trait_color = camp_alain_color if trait_pref == "camp" else _choisir_camp(trait_pref, rng)
+        board = _tirer_position(pieces, trait_color, rng)
+        if board is None or not board.is_valid() or board.is_game_over():
+            continue
+
+        fen = board.fen()
+        source_avant = source
+        info = _interroger(fen, board)
+        if info is None:
+            if source_avant == "online" and source == "online":
+                return {
+                    "erreur": "hors_connexion_trop_de_pieces",
+                    "message": (
+                        "Service en ligne injoignable, et ce matériel dépasse "
+                        f"{syzygy_tables.MAX_PIECES} pièces (rois compris), limite du repli local."
+                    ),
+                }
+            return {
+                "erreur": "service_indisponible",
+                "message": "Service en ligne et tables Syzygy locales indisponibles.",
+            }
+
+        resultat_mover = info["resultat"]
+        if resultat_mover == "incertain":
+            continue
+        resultat_alain = resultat_mover if trait_color == camp_alain_color else _RESULTAT_OPPOSE[resultat_mover]
+        if resultat_alain == "perdant":
+            continue
+        if resultat_voulu != "hasard" and resultat_alain != resultat_voulu:
+            continue
+
+        info_pour_filtres = info
+        if trait_color != camp_alain_color:
+            # Le trait de départ revient à l'adversaire : il joue
+            # immédiatement (coup déjà classé "le meilleur" par le service/
+            # le repli local, voir _meilleur_coup_local) pour qu'Alain
+            # hérite d'une position où c'est à LUI de jouer.
+            coup = info.get("meilleur_coup_uci")
+            if not coup:
+                continue
+            try:
+                mv = chess.Move.from_uci(coup)
+            except Exception:
+                continue
+            if mv not in board.legal_moves:
+                continue
+            board.push(mv)
+            if board.is_game_over():
+                continue
+            fen = board.fen()
+            info_pour_filtres = _interroger(fen, board)
+            if info_pour_filtres is None:
+                continue
+
+        if un_seul_coup and nb_coups_preservant(info_pour_filtres) != 1:
+            continue
+
+        mat_pas_avant_ignore = False
+        if resultat_alain == "gagnant" and mat_pas_avant_coups:
+            if source == "online":
+                dtm = info_pour_filtres.get("dtm_demi_coups")
+                if dtm is None or dtm < 2 * mat_pas_avant_coups - 1:
+                    continue
+            else:
+                mat_pas_avant_ignore = True
+
+        return {
+            "fen": fen,
+            "camp_alain": "blancs" if camp_alain_color == chess.WHITE else "noirs",
+            "trait_depart": "blancs" if trait_color == chess.WHITE else "noirs",
+            "resultat": resultat_alain,
+            "source": source,
+            "essais": essai,
+            "degrade": source == "local",
+            "degrade_raison": degrade_raison,
+            "mat_pas_avant_ignore": mat_pas_avant_ignore,
+        }
+
+    return {
+        "erreur": "impossible",
+        "message": "Impossible de générer une position valable avec ce matériel et ces réglages.",
+        "essais": max_essais,
+    }

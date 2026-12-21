@@ -1,0 +1,50 @@
+# AlChess — Mode Finales (`nicsoft/modes/finales/`)
+
+Lire avant toute tâche sur `modes/finales/` ou sur la suite du portage ChessCoach (issue #458 et suivantes).
+
+## But
+
+Portage du mode « Finales » de ChessCoach : apprendre une technique de finale par étapes (démonstration, répétition, adversaire varié, position au hasard), avec un verdict sûr quand les tables le permettent. Socle A (issue #458) : logique pure seulement, **aucun écran, pas de branchement menu** — dossier conceptuel complet : `~/NicLink/data/import_chesscoach/Finales_dossier_conceptuel_et_fonctionnel_pour_le_portage_vers_AlChess.md` (hors dépôt).
+
+## Modules du paquet
+
+| Module | Rôle | Fonctions passées en paramètre (jamais d'appel moteur/réseau direct) |
+|---|---|---|
+| `syzygy_tables.py` | Sondage direct des tables Syzygy (`chess.syzygy`), distances DTZ | — |
+| `finale_tablebase.py` | Service Lichess (`tablebase.lichess.ovh`) + repli Syzygy local, tirage par matériel | — |
+| `finale_stockfish_hasard.py` | Tirage/verdict estimé (WDL) hors périmètre des tables | `evaluer_fn(board) -> (int,int,int)\|None`, `jouer_fn(board) -> chess.Move\|None` |
+| `finale_hasard.py` | Étape 5 : même matériel au hasard, verdict préservé | `verifier_position(board, camp_alain) -> dict` ({"game_over_info","verdict","verdict_source"}) |
+| `finale_adversaire_varie.py` | Choix d'une défense variée (case « Adversaire varié ») | `obtenir_top_coups_moteur() -> list[{"move","cp","mate"}]` |
+
+Aucun de ces modules n'importe `nicsoft.web` (ARC-001, garde `test_no_web_import.py`, découverte automatique).
+
+## Réglages (`nicsoft/config.py`)
+
+`SYZYGY_PATH` (= `DATA_DIR/"syzygy"`, réglable) ; `FINALE_TABLEBASE_URL/_TIMEOUT_S/_MAX_ESSAIS/_MAT_PAS_AVANT_DEFAUT` ; `FINALE_STOCKFISH_MAX_ESSAIS/_GENERATION_TEMPS_S/_SEUIL_GAGNANT/_SEUIL_PERDANT/_SEUIL_ECRASANT/_MARGE_ERREUR` ; `FINALE_HASARD_MAX_ESSAIS/_DISTANCE_MIN_DEMI_COUPS` ; `FINALE_ADVERSAIRE_VARIE_MARGE_DEMI_COUPS/_CP` — mêmes noms/valeurs que ChessCoach.
+
+## Données
+
+Tables Syzygy 3-4-5 pièces : `SYZYGY_PATH` (292 fichiers, déposés manuellement par Alain, jamais dans le dépôt). Dossier absent/vide (ex. Windows) : repli silencieux (`syzygy_tables._get_tablebase()` capture toute exception), avertissement journalisé, jamais une erreur — le mode continue avec le service en ligne puis Stockfish seul.
+
+## Moteur (`nicsoft/engine/`)
+
+- `uci_engine.finale_engine_options()` : Threads/Hash (`analysis_engine_options()`) + option UCI `SyzygyPath` si `SYZYGY_PATH` existe et contient au moins un fichier (sinon avertissement, jamais d'exception).
+- `EngineAnalysisMixin.get_move_full_strength(board, think_time)` : coup via `_engine_eval.play()` — pleine force, jamais le moteur bridé (`_engine_play`, Elo limité) des parties pédagogiques.
+- `EngineManager.get_multipv(board, n, depth)` (déjà existant) : N meilleurs coups `{"move","cp","mate","pv"}` → `obtenir_top_coups_moteur`.
+- `EngineManager.evaluate(board)["wdl"]` (déjà existant) : probabilités gain/nulle/perte → `evaluer_fn`.
+
+Rien de tout cela n'est branché par défaut : un futur appelant du mode Finales passe `engine_options=finale_engine_options()` explicitement. Maia/Rodent et le moteur pédagogique bridé restent inchangés (aucune table, jamais pleine force).
+
+## Ordre de priorité des sources de verdict
+
+1. Service de tables Lichess (`tablebase.lichess.ovh`, sans clé, ≤7 pièces) — sûr, DTM + DTZ.
+2. Tables Syzygy locales (≤5 pièces) — sûr, DTZ seulement.
+3. Stockfish, probabilités WDL — estimé, aucune distance.
+
+`win`/`loss` Lichess → gagnant/perdant ; `draw`/`cursed-win`/`blessed-loss` → nulle (règle des 50 coups) ; `maybe-*`/`unknown` → incertain (jamais un verdict sûr).
+
+## Conventions de signe
+
+- **DTZ** (`syzygy_tables.probe_dtz`) : point de vue du camp **au trait**, positif s'il gagne, négatif s'il perd, 0 si nulle ; magnitude en demi-coups.
+- **WDL** (`evaluer_fn`) : probabilités (victoire, nulle, défaite) /1000 du point de vue du camp au trait — réorientées **du point de vue d'Alain** par `finale_stockfish_hasard.info_pour_alain`.
+- **DTM** (service Lichess) : demi-coups, point de vue du camp au trait ; « mat pas avant N coups complets » ⟺ `dtm >= 2*N-1`.

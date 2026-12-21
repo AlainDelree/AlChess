@@ -11,6 +11,7 @@ import chess.engine
 import threading
 import logging
 
+from nicsoft.config import SYZYGY_PATH
 from nicsoft.engine.engine_analysis import EngineAnalysisMixin
 from nicsoft.platform_utils import available_memory_bytes
 
@@ -49,6 +50,34 @@ def analysis_engine_options() -> dict:
         else ANALYSIS_HASH_MB_DEFAUT
     )
     return {"Threads": threads, "Hash": hash_mb}
+
+
+def finale_engine_options() -> dict:
+    """Réglages de l'instance moteur du futur mode Finales (issue #458,
+    socle A) : Threads/Hash (voir analysis_engine_options ci-dessus) +
+    option UCI SyzygyPath si config.SYZYGY_PATH existe et contient au
+    moins un fichier. Jamais pour le moteur pédagogique/Maia/Rodent
+    (comportement inchangé) — seul un futur appelant du mode Finales
+    passera ce dict en `engine_options`, appliqué comme toujours
+    uniquement à `_engine_eval` et seulement si le moteur déclare
+    l'option (_apply_engine_options).
+
+    Dossier absent, illisible ou vide (ex. Windows sans tables copiées) :
+    aucune option SyzygyPath ajoutée, avec un avertissement journalisé —
+    jamais une exception. L'appelant (nicsoft.modes.finales) se replie
+    alors sur le service en ligne puis sur Stockfish seul, voir
+    docs/contexte/finales.md."""
+    options = analysis_engine_options()
+    try:
+        a_des_fichiers = SYZYGY_PATH.is_dir() and any(SYZYGY_PATH.iterdir())
+    except OSError:
+        a_des_fichiers = False
+        logger.warning("Tables Syzygy illisibles (%s) : moteur Finales sans tables.", SYZYGY_PATH, exc_info=True)
+    if a_des_fichiers:
+        options["SyzygyPath"] = str(SYZYGY_PATH)
+    else:
+        logger.warning("Tables Syzygy absentes/vides (%s) : moteur Finales sans tables.", SYZYGY_PATH)
+    return options
 
 
 class EngineManager(EngineAnalysisMixin):

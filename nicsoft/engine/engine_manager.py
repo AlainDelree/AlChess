@@ -29,6 +29,7 @@ from nicsoft.engine.uci_engine import (
     ELO_DEFAUT,
     EngineManager,
     analysis_engine_options,
+    finale_engine_options,
 )
 from nicsoft.engine.engine_detection import (
     find_stockfish,
@@ -56,6 +57,7 @@ __all__ = [
     "SEUIL_BON", "SEUIL_IMPRECISION", "SEUIL_ERREUR",
     "classifier_coup", "score_to_cp",
     "ELO_MIN", "ELO_MAX", "ELO_DEFAUT", "EngineManager", "analysis_engine_options",
+    "finale_engine_options",
     "find_stockfish", "find_lc0", "find_rodent", "find_maia_weights", "MAIA_LEVELS",
     "stockfish_available", "maia_available", "rodent_available",
     "MaiaEngine",

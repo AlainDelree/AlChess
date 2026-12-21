@@ -28,8 +28,9 @@ Début session : `git status`, branche `master`, `TESTS.md`. Tests : `python -m 
 - `analyse_post_partie.md` — calcul flèches/éval, orientation des noms. Lire avant toute tâche sur `review_multipv.py`/écran d'analyse.
 - `exercices.md` — statistiques d'essais/erreurs par ligne et par coup (Drill, lignes perso). Lire avant toute tâche sur `modes/exercices/`.
 - `moteurs.md` — détection Stockfish/Maia/Rodent. Lire avant toute tâche sur `engine_manager.py`.
-- `gros_fichiers_audit.md` — règle ARC-004 (pas de découpage pour la taille seule), `.audit.json`. Lire avant de proposer une exception d'audit.
+- `gros_fichiers_audit.md` — ARC-004 (jamais découper pour taille), `.audit.json`. Avant exception d'audit.
 - `interface.md` — unité de base (rem/vw/vh), `--bd-size`, palier `res-small`. Lire avant toute tâche sur les dimensions/la disposition du frontend.
+- `finales.md` — verdict (tables/Lichess/WDL), moteur plein. `modes/finales/`.
 
 Fichiers de référence : `TESTS.md`, `INSTALLATION_ALCHESS.md`, `I18N.md`, `THIRD_PARTY_NOTICES.md`, `CLAUDE.md` (auto-chargé).
 

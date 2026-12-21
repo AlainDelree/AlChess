@@ -1,0 +1,363 @@
+"""
+nicsoft/tests/test_issue458_finale_tablebase.py — AlChess (issue #458)
+
+Socle du mode Finales (portage ChessCoach, voir docs/contexte/finales.md) :
+mode "Finales aléatoires (tables)" (nicsoft/modes/finales/finale_tablebase.py).
+Aucun accès réseau ici (consigne de l'issue) : toute réponse du service
+Lichess est simulée via unittest.mock.patch sur
+finale_tablebase._requete_lichess — jamais un vrai urlopen ni un vrai
+jeton. Les tests de repli local simulent aussi syzygy_tables.probe_dtz,
+jamais une vraie table.
+"""
+
+import random
+from unittest.mock import patch
+
+import chess
+import pytest
+
+from nicsoft.modes.finales import finale_tablebase as ft
+
+# K + T (tour h1) contre K isolé, trait aux Blancs — 3 pièces, dans le
+# périmètre du repli local (syzygy_tables.MAX_PIECES=5) ET du service en
+# ligne (finale_tablebase.MAX_PIECES_TOTAL=7).
+FEN_KR_VS_K = "4k3/8/4K3/8/8/8/8/7R w - - 0 1"
+
+MATERIEL_KQ = {"dame": {"blancs": 1, "noirs": 0}}
+MATERIEL_KR = {"tour": {"blancs": 1, "noirs": 0}}
+
+
+def _reponse(categorie, dtm=None, moves=None):
+    """Fabrique une réponse Lichess /standard simulée."""
+    return {"category": categorie, "dtm": dtm, "dtz": dtm, "moves": moves or []}
+
+
+def _coup(uci, categorie, dtz):
+    return {"uci": uci, "san": uci, "category": categorie, "dtm": dtz, "dtz": dtz}
+
+
+# ── Matériel ──────────────────────────────────────────────────────────────
+
+def test_materiel_valide():
+    assert ft.valider_materiel(MATERIEL_KQ) == (True, None)
+
+
+def test_materiel_trop_de_pieces_au_total():
+    materiel = {
+        "dame": {"blancs": 1, "noirs": 1}, "tour": {"blancs": 1, "noirs": 1},
+        "fou": {"blancs": 1, "noirs": 1}, "cavalier": {"blancs": 1, "noirs": 0},
+    }
+    ok, msg = ft.valider_materiel(materiel)
+    assert not ok
+    assert "7 pièces" in msg
+
+
+def test_materiel_trop_de_pions_par_camp():
+    ok, msg = ft.valider_materiel({"pion": {"blancs": 9, "noirs": 0}})
+    assert not ok
+    assert "8 pions" in msg
+
+
+def test_materiel_insuffisant_roi_seul_contre_roi():
+    assert ft.materiel_insuffisant({})
+
+
+def test_materiel_insuffisant_roi_plus_cavalier():
+    assert ft.materiel_insuffisant({"cavalier": {"blancs": 1, "noirs": 0}})
+
+
+def test_materiel_insuffisant_roi_plus_fou():
+    assert ft.materiel_insuffisant({"fou": {"blancs": 0, "noirs": 1}})
+
+
+def test_materiel_suffisant_roi_plus_tour():
+    assert not ft.materiel_insuffisant(MATERIEL_KR)
+
+
+def test_materiel_suffisant_deux_pieces_legeres():
+    assert not ft.materiel_insuffisant({"fou": {"blancs": 1, "noirs": 0}, "cavalier": {"blancs": 1, "noirs": 0}})
+
+
+# ── Génération : légalité + filtres, service simulé ─────────────────────
+
+def test_position_toujours_legale_non_terminale_trait_a_alain():
+    with patch.object(ft, "_requete_lichess",
+                      return_value=_reponse("win", dtm=11, moves=[_coup("a1a2", "loss", -10)])):
+        for seed in range(15):
+            random.seed(seed)
+            res = ft.generer_position(MATERIEL_KQ, "hasard", "hasard", 0, False, max_essais=50)
+            assert "erreur" not in res, f"seed={seed}"
+            board = chess.Board(res["fen"])
+            assert board.is_valid()
+            assert not board.is_game_over()
+            for sq, piece in board.piece_map().items():
+                if piece.piece_type == chess.PAWN:
+                    assert chess.square_rank(sq) not in (0, 7)
+            camp_alain_color = chess.WHITE if res["camp_alain"] == "blancs" else chess.BLACK
+            assert board.turn == camp_alain_color, "le trait doit toujours être à Alain"
+
+
+def test_camp_alain_impose_est_respecte():
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("win", dtm=11, moves=[])):
+        random.seed(1)
+        res = ft.generer_position(MATERIEL_KQ, "noirs", "hasard", 0, False, max_essais=20)
+    assert "erreur" not in res
+    assert res["camp_alain"] == "noirs"
+
+
+def test_jamais_de_position_perdante_pour_alain():
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("loss", dtm=None, moves=[])):
+        random.seed(2)
+        res = ft.generer_position(MATERIEL_KQ, "hasard", "hasard", 0, False, max_essais=5)
+    assert res["erreur"] == "impossible"
+
+
+def test_filtre_resultat_voulu_nulle_accepte():
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("draw", moves=[_coup("a1a2", "draw", 0)])):
+        random.seed(3)
+        res = ft.generer_position(MATERIEL_KQ, "hasard", "nulle", 0, False, max_essais=10)
+    assert res["resultat"] == "nulle"
+
+
+def test_filtre_resultat_voulu_rejette_mauvais_resultat():
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("draw", moves=[])):
+        random.seed(4)
+        res = ft.generer_position(MATERIEL_KQ, "hasard", "gagnant", 0, False, max_essais=5)
+    assert res["erreur"] == "impossible"
+
+
+def test_mat_pas_avant_rejette_mat_trop_rapide():
+    # dtm=1 (mat en 1 demi-coup) < 2*4-1=7 exigé pour "mat pas avant 4 coups".
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("win", dtm=1, moves=[_coup("a1a2", "loss", 0)])):
+        random.seed(5)
+        res = ft.generer_position(MATERIEL_KQ, "hasard", "gagnant", 4, False, max_essais=5)
+    assert res["erreur"] == "impossible"
+
+
+def test_mat_pas_avant_accepte_mat_assez_lent():
+    # dtm=7 >= 2*4-1=7 : accepté tout juste.
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("win", dtm=7, moves=[_coup("a1a2", "loss", -6)])):
+        random.seed(6)
+        res = ft.generer_position(MATERIEL_KQ, "hasard", "gagnant", 4, False, max_essais=5)
+    assert "erreur" not in res
+
+
+def test_un_seul_coup_rejette_plusieurs_coups_preservants():
+    with patch.object(ft, "_requete_lichess", return_value=_reponse(
+        "win", dtm=5, moves=[_coup("a1a2", "loss", -4), _coup("a1b1", "loss", -6)],
+    )):
+        random.seed(7)
+        res = ft.generer_position(MATERIEL_KQ, "hasard", "gagnant", 0, True, max_essais=5)
+    assert res["erreur"] == "impossible"
+
+
+def test_un_seul_coup_accepte_un_seul_coup_preservant():
+    with patch.object(ft, "_requete_lichess", return_value=_reponse(
+        "win", dtm=5, moves=[_coup("a1a2", "loss", -4), _coup("a1b1", "draw", 0)],
+    )):
+        random.seed(8)
+        res = ft.generer_position(MATERIEL_KQ, "hasard", "gagnant", 0, True, max_essais=5)
+    assert "erreur" not in res
+
+
+def test_materiel_invalide_rejete_sans_tirage():
+    res = ft.generer_position({"dame": {"blancs": 9, "noirs": 0}}, "hasard", "hasard", 0, False)
+    assert res["erreur"] == "materiel_invalide"
+
+
+def test_materiel_insuffisant_rejete_sans_tirage():
+    res = ft.generer_position({}, "hasard", "hasard", 0, False)
+    assert res["erreur"] == "materiel_insuffisant"
+
+
+def test_hors_connexion_trop_de_pieces_message_clair():
+    materiel = {"dame": {"blancs": 1, "noirs": 1}, "tour": {"blancs": 1, "noirs": 1},
+                "fou": {"blancs": 1, "noirs": 0}}  # 7 pièces au total
+    with patch.object(ft, "_requete_lichess", return_value=None):
+        random.seed(9)
+        res = ft.generer_position(materiel, "hasard", "hasard", 0, False, max_essais=10)
+    assert res["erreur"] == "hors_connexion_trop_de_pieces"
+
+
+def test_un_seul_essai_reseau_puis_repli_local_pour_le_reste_du_tirage():
+    # Matériel dans le périmètre du repli local (<=5 pièces) : UN seul
+    # échec réseau doit faire basculer en "local" pour tout le reste de
+    # l'appel — jamais un essai réseau par tirage.
+    appels = {"n": 0}
+
+    def requete_qui_echoue_toujours(*a, **k):
+        appels["n"] += 1
+        return None
+
+    with patch.object(ft, "_requete_lichess", side_effect=requete_qui_echoue_toujours), \
+         patch.object(ft.syzygy_tables, "probe_dtz", return_value=10):
+        random.seed(10)
+        res = ft.generer_position(MATERIEL_KR, "hasard", "hasard", 0, False, max_essais=30)
+    assert "erreur" not in res
+    assert res["source"] == "local"
+    assert res["degrade"]
+    assert appels["n"] == 1, "un seul essai réseau attendu, jamais un par tirage"
+
+
+# ── Catégorie Lichess ────────────────────────────────────────────────────
+
+def test_cursed_win_compte_comme_nulle():
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("cursed-win", dtm=50)):
+        info = ft.interroger_position(FEN_KR_VS_K)
+    assert info["resultat"] == "nulle"
+    assert info["dtm_demi_coups"] is None
+
+
+def test_blessed_loss_compte_comme_nulle():
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("blessed-loss", dtm=-50)):
+        info = ft.interroger_position(FEN_KR_VS_K)
+    assert info["resultat"] == "nulle"
+
+
+def test_maybe_win_est_incertain_jamais_un_verdict_sur():
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("maybe-win")):
+        info = ft.interroger_position(FEN_KR_VS_K)
+    assert info["resultat"] == "incertain"
+
+
+def test_win_pur_porte_bien_la_distance_au_mat():
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("win", dtm=11)):
+        info = ft.interroger_position(FEN_KR_VS_K)
+    assert info["resultat"] == "gagnant"
+    assert info["dtm_demi_coups"] == 11
+
+
+def test_choix_du_coup_adverse_en_ligne_est_le_premier_de_la_liste():
+    with patch.object(ft, "_requete_lichess", return_value=_reponse(
+        "loss", moves=[_coup("h1h8", "win", 9), _coup("h1a1", "win", 20)],
+    )):
+        info = ft.interroger_position(FEN_KR_VS_K)
+    assert info["meilleur_coup_uci"] == "h1h8"
+
+
+# ── Repli local (syzygy_tables simulé) ───────────────────────────────────
+
+def test_repli_local_choisit_le_coup_le_plus_rapide():
+    ref_board = chess.Board(FEN_KR_VS_K)
+    moves_uci = [m.uci() for m in ref_board.legal_moves]
+    assert len(moves_uci) >= 2
+    rapide_uci, lent_uci = moves_uci[0], moves_uci[1]
+
+    def fake_probe(b):
+        if not b.move_stack:
+            return 10  # position de départ : gagnante pour le camp au trait
+        dernier = b.move_stack[-1].uci()
+        if dernier == rapide_uci:
+            return -2  # mat très proche après ce coup
+        return -8      # les autres coups gagnent aussi, mais plus lentement
+
+    with patch.object(ft.syzygy_tables, "probe_dtz", side_effect=fake_probe), \
+         patch.object(ft, "_requete_lichess", return_value=None):
+        info = ft.interroger_position(FEN_KR_VS_K)
+
+    assert info["erreur"] is None
+    assert info["source"] == "local"
+    assert info["resultat"] == "gagnant"
+    assert info["dtm_demi_coups"] is None, "jamais de DTM hors ligne"
+    assert info["meilleur_coup_uci"] == rapide_uci
+
+
+def test_repli_local_indisponible_au_dela_de_cinq_pieces():
+    fen_6_pieces = "4k3/8/4K3/8/8/8/2RRRR2/8 w - - 0 1"
+    board = chess.Board(fen_6_pieces)
+    assert board.is_valid()
+    assert chess.popcount(board.occupied) == 6
+    with patch.object(ft, "_requete_lichess", return_value=None):
+        info = ft.interroger_position(fen_6_pieces)
+    assert info["erreur"] == "trop_de_pieces_hors_connexion"
+    assert info["source"] is None
+
+
+def test_indisponible_si_tables_locales_aussi_en_echec():
+    with patch.object(ft.syzygy_tables, "probe_dtz", return_value=None), \
+         patch.object(ft, "_requete_lichess", return_value=None):
+        info = ft.interroger_position(FEN_KR_VS_K)
+    assert info["erreur"] == "indisponible"
+    assert info["source"] is None
+
+
+# ── trait_pref / verdict_pour_alain (issue ChessCoach #194) ──────────────
+
+def test_trait_pref_camp_reproduit_le_comportement_par_defaut():
+    appels = {"n": 0}
+
+    def side_effect(path, fen, timeout=None):
+        appels["n"] += 1
+        return _reponse("win", dtm=11, moves=[])
+
+    with patch.object(ft, "_requete_lichess", side_effect=side_effect):
+        random.seed(7)
+        res = ft.generer_position(MATERIEL_KR, "blancs", "gagnant", 0, False)
+
+    assert "erreur" not in res
+    assert res["camp_alain"] == "blancs"
+    assert res["trait_depart"] == "blancs"
+    assert appels["n"] == 1
+    board = chess.Board(res["fen"])
+    assert board.turn == chess.WHITE
+
+
+def test_trait_pref_adversaire_coup_force_avant_alain():
+    appels = {"n": 0}
+
+    def side_effect(path, fen, timeout=None):
+        appels["n"] += 1
+        board_fen = chess.Board(fen)
+        coup = next(iter(board_fen.legal_moves)).uci()
+        if appels["n"] == 1:
+            return _reponse("loss", moves=[_coup(coup, "win", 9)])
+        return _reponse("win", dtm=9, moves=[])
+
+    with patch.object(ft, "_requete_lichess", side_effect=side_effect):
+        random.seed(13)
+        res = ft.generer_position(MATERIEL_KR, "blancs", "gagnant", 0, False, trait_pref="noirs")
+
+    assert "erreur" not in res
+    assert res["camp_alain"] == "blancs"
+    assert res["trait_depart"] == "noirs"
+    assert res["resultat"] == "gagnant"
+    assert appels["n"] == 2
+    board = chess.Board(res["fen"])
+    assert board.is_valid()
+    assert board.turn == chess.WHITE
+
+
+def test_verdict_pour_alain_inverse_si_trait_adverse():
+    # K+D (Blancs) vs K (Noirs), trait aux Noirs : perdante pour le mover
+    # (Noirs), donc gagnante pour Alain s'il joue les Blancs.
+    fen = "7k/8/6K1/8/8/8/8/1Q6 b - - 0 1"
+    assert chess.Board(fen).is_valid()
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("loss", moves=[])):
+        verdict = ft.verdict_pour_alain(fen, "blancs")
+    assert verdict is not None
+    assert verdict["resultat"] == "gagnant"
+
+
+def test_verdict_pour_alain_none_au_dela_de_sept_pieces():
+    fen = "4k3/8/8/8/3pppp1/3PPPP1/8/4K3 w - - 0 1"
+    board = chess.Board(fen)
+    assert board.is_valid()
+    assert chess.popcount(board.occupied) > ft.MAX_PIECES_TOTAL
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("win", dtm=5, moves=[])):
+        verdict = ft.verdict_pour_alain(fen, "blancs")
+    assert verdict is None
+
+
+def test_verdict_pour_alain_none_si_incertain():
+    fen = "7k/8/6K1/8/8/8/8/1Q6 w - - 0 1"
+    with patch.object(ft, "_requete_lichess", return_value=_reponse("maybe-win", moves=[])):
+        verdict = ft.verdict_pour_alain(fen, "blancs")
+    assert verdict is None
+
+
+# ── Adresse https vérifiée avant tout urlopen (famille B de l'audit) ─────
+
+def test_requete_lichess_refuse_une_adresse_non_https(monkeypatch):
+    monkeypatch.setattr(ft.config, "FINALE_TABLEBASE_URL", "http://tablebase.lichess.ovh")
+    with pytest.raises(ValueError):
+        ft._requete_lichess("/standard", FEN_KR_VS_K)
