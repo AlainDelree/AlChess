@@ -38,10 +38,10 @@ from pathlib import Path
 import chess
 import pytest
 
+from nicsoft.tests.js_source import app_scripts_text
 from nicsoft.tests.test_issue311_lichess_sequencing import _make_bare_game
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-APP_JS = REPO_ROOT / "nicsoft" / "web" / "static" / "app.js"
 INDEX_HTML = REPO_ROOT / "nicsoft" / "web" / "templates" / "index.html"
 
 
@@ -226,7 +226,7 @@ def test_nouvelle_cle_i18n_nulle_acceptee(locale):
 
 
 def test_appjs_wiring_nulle_acceptee():
-    src = APP_JS.read_text(encoding="utf-8")
+    src = app_scripts_text()
     assert 'socket.on("lichess_draw_accepted"' in src
 
 
@@ -272,7 +272,7 @@ def test_nouvelle_cle_i18n_attente_premier_coup(locale):
 
 
 def test_appjs_bascule_vers_lichess_wait_first_move_construit_l_echiquier():
-    src = APP_JS.read_text(encoding="utf-8")
+    src = app_scripts_text()
     assert '_buildBoardPosInit(false, "board-lichess-wait-first-move", "lwfm")' in src
     assert 'renderBoardPosInit(' in src
     assert '"lwfm"' in src
@@ -281,7 +281,7 @@ def test_appjs_bascule_vers_lichess_wait_first_move_construit_l_echiquier():
 # ── Exécution réelle (Node) des fonctions app.js généralisées ──────────────
 
 def _extract(pattern: str, label: str, flags=re.DOTALL) -> str:
-    src = APP_JS.read_text(encoding="utf-8")
+    src = app_scripts_text()
     m = re.search(pattern, src, flags)
     assert m, f"{label} introuvable dans app.js — a-t-elle été renommée ?"
     return m.group(0)
@@ -358,7 +358,7 @@ def test_appjs_flip_board_echange_aussi_les_pendules():
     """flipBoard() doit échanger le drapeau de pendules juste à côté de
     l'échange des noms, et redessiner les pendules immédiatement — pas
     seulement attendre la prochaine poussée serveur (issue #316, point 3)."""
-    src = APP_JS.read_text(encoding="utf-8")
+    src = app_scripts_text()
     m = re.search(r"function flipBoard\(\)\s*\{.*?\n\}", src, re.DOTALL)
     assert m, "flipBoard() introuvable dans app.js"
     body = m.group(0)
@@ -443,7 +443,7 @@ def test_lichess_render_clock_suit_le_drapeau_de_retournement():
 def test_appjs_lichess_init_reinitialise_le_drapeau_de_retournement():
     """Une nouvelle partie Lichess ne doit jamais hériter d'un retournement
     manuel de la partie précédente."""
-    src = APP_JS.read_text(encoding="utf-8")
+    src = app_scripts_text()
     m = re.search(r'socket\.on\("lichess_init",\s*\(data\)\s*=>\s*\{.*?\n\}\);', src, re.DOTALL)
     assert m, "handler lichess_init introuvable dans app.js"
     body = m.group(0)

@@ -368,6 +368,6 @@ def test_appjs_minuterie_config_lichess_reutilisee_jamais_une_seconde(at_config_
     """Aucune minuterie dédiée à l'indicateur n'est créée : il suit
     passivement la minuterie déjà existante de #368/#375
     (LICHESS_NETWORK_CHECK_INTERVAL_MS) et le sondage de #410."""
-    from pathlib import Path
-    app_js = (Path(__file__).resolve().parents[3] / "nicsoft" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    from nicsoft.tests.js_source import app_scripts_text
+    app_js = app_scripts_text()
     assert app_js.count("setInterval(_lichessNetworkCheckNow") == 1

@@ -39,6 +39,7 @@ from nicsoft.modes.lichess.errors import (
 )
 from nicsoft.modes.lichess.game import LichessGame
 from nicsoft.modes.lichess.game_client import GameClient
+from nicsoft.tests.js_source import app_scripts_text
 from nicsoft.tests.test_issue309_lichess_l2a import (
     FakeBoard,
     FakeTransport,
@@ -778,7 +779,7 @@ def test_nouvelles_cles_i18n_reprise_presentes(locale):
 # ═══════════════════════════════════════════════════════════════════════
 
 def _read_appjs():
-    return (REPO_ROOT / "nicsoft" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    return app_scripts_text()
 
 
 def test_appjs_wiring_reprise_present():

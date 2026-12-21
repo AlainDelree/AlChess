@@ -26,9 +26,10 @@ de ce type.
 import re
 from pathlib import Path
 
+from nicsoft.tests.js_source import app_scripts_text
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NICSOFT_DIR = REPO_ROOT / "nicsoft"
-APP_JS = NICSOFT_DIR / "web" / "static" / "app.js"
 
 # Violations connues à la date de l'issue #359, toutes corrigées par #360
 # (détail : CHANGELOG-360.md) — liste blanche vide, conservée pour accueillir
@@ -50,7 +51,7 @@ def _evenements_emis_par_python():
 
 
 def _evenements_geres_par_js():
-    src = APP_JS.read_text(encoding="utf-8")
+    src = app_scripts_text()
     return set(_JS_HANDLER_RE.findall(src))
 
 

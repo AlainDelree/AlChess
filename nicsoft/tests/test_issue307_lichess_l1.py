@@ -769,9 +769,8 @@ def test_nouvelles_cles_i18n_presentes(locale):
 # ── app.js : jamais d'innerHTML pour le texte du nouveau test ──────────────
 
 def test_appjs_resultat_test_partie_utilise_textcontent():
-    from pathlib import Path
-    path = Path(__file__).resolve().parents[2] / "nicsoft" / "web" / "static" / "app.js"
-    src = path.read_text(encoding="utf-8")
+    from nicsoft.tests.js_source import app_scripts_text
+    src = app_scripts_text()
     assert "function lichessTesterPartie()" in src
     assert 'socket.on("lichess_test_game_result"' in src
     # Bloc du nouveau test : uniquement des affectations textContent.

@@ -30,10 +30,10 @@ from pathlib import Path
 import pytest
 
 from nicsoft.modes.lichess.transport import StreamHandle
+from nicsoft.tests.js_source import app_scripts_text
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HTML_PATH = REPO_ROOT / "nicsoft" / "web" / "templates" / "index.html"
-APP_JS_PATH = REPO_ROOT / "nicsoft" / "web" / "static" / "app.js"
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -145,7 +145,7 @@ def _html():
 
 
 def _app_js():
-    return APP_JS_PATH.read_text(encoding="utf-8")
+    return app_scripts_text()
 
 
 def test_bouton_annuler_recherche_et_bouton_retour_menu_portent_le_meme_data_action():

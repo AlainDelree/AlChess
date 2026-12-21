@@ -262,9 +262,8 @@ def test_nouvelles_cles_i18n_presentes(locale):
 
 def test_appjs_indicateur_cle_utilise_has_llm_api_key():
     import re
-    from pathlib import Path
-    path = Path(__file__).resolve().parents[2] / "nicsoft" / "web" / "static" / "app.js"
-    src = path.read_text(encoding="utf-8")
+    from nicsoft.tests.js_source import app_scripts_text
+    src = app_scripts_text()
     assert "_explHasApiKey = !!data.has_llm_api_key;" in src
     # La clé elle-même (pas son indicateur/indice) ne doit plus être lue sur
     # l'objet config reçu du serveur.

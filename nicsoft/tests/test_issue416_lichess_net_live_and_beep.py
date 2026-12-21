@@ -38,10 +38,10 @@ from nicsoft.tests.test_issue309_lichess_l2a import FakeTransport, _ok
 from nicsoft.tests.test_issue331_lichess_opponent_alerts import (
     _AlertBoard, _make_game, _started, isolated_config,
 )
+from nicsoft.tests.js_source import app_scripts_text
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NICSOFT_DIR = REPO_ROOT / "nicsoft"
-APP_JS = NICSOFT_DIR / "web" / "static" / "app.js"
 HTML_PATH = NICSOFT_DIR / "web" / "templates" / "index.html"
 I18N_DIR = NICSOFT_DIR / "web" / "static" / "i18n"
 
@@ -247,7 +247,7 @@ def test_nouvelles_cles_stabilite_presentes_dans_les_trois_locales():
 
 
 def test_appjs_affiche_et_masque_la_ligne_de_stabilite():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert "_lichessNetRenderStabilityCap" in js
     assert "lichess-net-modal-stability" in js
 
@@ -264,13 +264,13 @@ def test_html_contient_lelement_de_stabilite_et_la_liste_dhistorique():
 # ═══════════════════════════════════════════════════════════════════════
 
 def test_appjs_intervalle_rapide_defini_et_plus_court_que_le_normal():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert "LICHESS_NETWORK_CHECK_INTERVAL_FAST_MS = 10000" in js
     assert "LICHESS_NETWORK_CHECK_INTERVAL_MS = 20000" in js
 
 
 def test_appjs_etats_degrades_denis_pour_l_intervalle_rapide():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     bloc = js[js.index("_LICHESS_NET_SLOW_STATES_FOR_INTERVAL"):]
     for state in ("lente", "tres_lente", "execrable", "pas_de_connexion"):
         assert f'"{state}"' in bloc[:300]

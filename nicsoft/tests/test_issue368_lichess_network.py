@@ -29,6 +29,7 @@ import pytest
 
 import nicsoft.core.game_manager_modes.lichess as lichess_launcher
 import nicsoft.modes.lichess.client as lichess_client
+from nicsoft.tests.js_source import app_scripts_text
 
 
 @pytest.fixture(autouse=True)
@@ -42,7 +43,6 @@ def _reset_indicator_history():
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NICSOFT_DIR = REPO_ROOT / "nicsoft"
-APP_JS = NICSOFT_DIR / "web" / "static" / "app.js"
 ALCHESS_PY = NICSOFT_DIR / "web" / "alchess.py"
 HTML_PATH = NICSOFT_DIR / "web" / "templates" / "index.html"
 I18N_DIR = NICSOFT_DIR / "web" / "static" / "i18n"
@@ -294,23 +294,23 @@ def test_alchess_py_verifie_le_reseau_a_l_ouverture_de_l_ecran_lichess():
 # ═══════════════════════════════════════════════════════════════════════
 
 def test_appjs_gere_l_evenement_lichess_network_status():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert 'socket.on("lichess_network_status"' in js
 
 
 def test_appjs_bandeau_reseau_pilote_par_la_fonction_dediee():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert 'getElementById("lichess-network-banner")' in js
     assert "function _applyLichessNetworkState()" in js
 
 
 def test_appjs_grisage_generique_data_needs_network():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert 'document.querySelectorAll("#screen-config-lichess [data-needs-network]")' in js
 
 
 def test_appjs_minuterie_raisonnable_une_seule_verification_a_la_fois():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert "LICHESS_NETWORK_CHECK_INTERVAL_MS" in js
     assert "_lichessNetworkCheckPending" in js
     # Intervalle raisonnable : ni en rafale (quelques secondes), ni trop
@@ -322,13 +322,13 @@ def test_appjs_minuterie_raisonnable_une_seule_verification_a_la_fois():
 
 
 def test_appjs_ecoute_les_evenements_online_offline_du_navigateur():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert 'window.addEventListener("online"' in js
     assert 'window.addEventListener("offline"' in js
 
 
 def test_appjs_timer_demarre_et_arrete_avec_l_ecran_lichess():
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert "_lichessNetworkCheckTimer = setInterval" in js
     assert "clearInterval(_lichessNetworkCheckTimer)" in js
     assert "_onLichessConfigScreen" in js
@@ -339,7 +339,7 @@ def test_appjs_boutons_lancement_puzzle_et_partie_combinent_reseau():
     calculs dédiés (board + jeton + réseau combinés) — jamais par la
     boucle générique data-needs-network, qui écraserait leur état selon
     l'ordre d'exécution (second mécanisme interdit, voir architecture.md)."""
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert '!_lichessNetworkAvailable' in js
     bloc_puzzle = js[js.index("function _applyLichessPuzzleBoardState()"):]
     assert "_lichessNetworkAvailable" in bloc_puzzle[:600]
@@ -356,7 +356,7 @@ def test_appjs_case_classee_combine_type_adversaire_et_reseau():
     btn-start-lichess-puzzle par #368 (voir test ci-dessus). Son calcul
     combiné (type d'adversaire ET réseau) vit dans selectOpponentTypeLichess()
     et _applyLichessNetworkState()."""
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     bloc_select = js[js.index("function selectOpponentTypeLichess("):js.index("function lichessToggleRated(")]
     assert "_lichessNetworkAvailable" in bloc_select
     bloc_network = js[js.index("function _applyLichessNetworkState()"):]

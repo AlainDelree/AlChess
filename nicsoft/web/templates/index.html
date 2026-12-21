@@ -7,7 +7,7 @@
   <title>AlChess</title>
   <script src="/static/vendor/socket.io/socket.io.min.js"></script>
   <script src="/static/vendor/chess.js/chess.min.js"></script>
-  <script src="/static/i18n.js"></script>
+  <script src="/static/i18n.js?v={{ i18n_js_version }}"></script>
   <link rel="stylesheet" href="/static/css/main.css">
   <script>
     // Bascule de disposition — applique res-small sur <html> en dessous de
@@ -2770,7 +2770,7 @@
 <div id="toast" class="toast"></div>
 
 
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v={{ app_js_version }}"></script>
 
 <!-- Overlay de démarrage -->
 <div id="startup-overlay" style="

@@ -86,8 +86,8 @@ def test_back_config_lichess_distinct_de_back_menu_dans_app_js():
     le literal 'sendAction({ type: "back_menu" })' déjà gardé par le test
     de l'issue #383 (compte figé à 1) — vérifie juste la présence d'un
     envoi distinct pour "back_config_lichess"."""
-    import pathlib
-    app_js = (pathlib.Path(__file__).parent.parent / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    from nicsoft.tests.js_source import app_scripts_text
+    app_js = app_scripts_text()
     assert 'sendAction({ type: "back_config_lichess" })' in app_js
     assert app_js.count('sendAction({ type: "back_menu" })') == 1
 

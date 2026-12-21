@@ -859,10 +859,8 @@ def test_annulation_avant_debut_reste_une_hypothese_jamais_une_cause_affirmee(lo
 # ── app.js : jamais le jeton, jamais d'innerHTML pour du texte Lichess ─────
 
 def _read_appjs():
-    from pathlib import Path
-    return Path(__file__).resolve().parents[2].joinpath(
-        "nicsoft", "web", "static", "app.js"
-    ).read_text(encoding="utf-8")
+    from nicsoft.tests.js_source import app_scripts_text
+    return app_scripts_text()
 
 
 def test_appjs_wiring_present():

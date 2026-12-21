@@ -22,6 +22,8 @@ reproduirait exactement le défaut de #screen-config-lichess.
 import re
 from pathlib import Path
 
+from nicsoft.tests.js_source import app_scripts_text
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _CONST_GETBYID_RE = re.compile(r'const\s+(\w+)\s*=\s*document\.getElementById\("([\w-]+)"\)')
@@ -70,14 +72,14 @@ def _css_selector_present(css_src: str, token: str) -> bool:
 
 def test_extraction_trouve_bien_des_ecrans_connus():
     """Garde-fou sur l'extraction elle-même."""
-    appjs = (REPO_ROOT / "nicsoft" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    appjs = app_scripts_text()
     screens = _screens_toggled_flex_or_grid(appjs)
     for attendu in ("screen-menu", "screen-config-lichess", "screen-config-humain", "screen-game"):
         assert attendu in screens, f"extraction incomplète : {attendu!r} non trouvé"
 
 
 def test_chaque_ecran_flex_ou_grid_a_une_regle_de_mise_en_page_css():
-    appjs = (REPO_ROOT / "nicsoft" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    appjs = app_scripts_text()
     html = (REPO_ROOT / "nicsoft" / "web" / "templates" / "index.html").read_text(encoding="utf-8")
     css = (REPO_ROOT / "nicsoft" / "web" / "static" / "css" / "main.css").read_text(encoding="utf-8")
 

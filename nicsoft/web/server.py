@@ -406,9 +406,38 @@ def on_download_rodent(_data):
 
 # ── Routes ────────────────────────────────────────────────────────────────────
 
+_STATIC_DIR = pathlib.Path(__file__).resolve().parent / "static"
+_STATIC_VERSION_CACHE: dict = {}
+
+
+def _static_file_version(filename: str) -> str:
+    """Numéro de version anti-cache (empreinte du contenu, 8 caractères) pour
+    un fichier de /static — ajouté en `?v=...` sur sa balise <script> pour
+    qu'un navigateur ne garde jamais une ancienne version en cache après une
+    modification. Recalculé seulement si la date de modification du fichier
+    a changé (évite de relire/hacher le fichier à chaque requête)."""
+    path = _STATIC_DIR / filename
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return "0"
+    cached = _STATIC_VERSION_CACHE.get(filename)
+    if cached is not None and cached[0] == mtime:
+        return cached[1]
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+    _STATIC_VERSION_CACHE[filename] = (mtime, digest)
+    return digest
+
+
 @app.route("/")
 def index():
-    return render_template("index.html", test_mode=TEST_MODE, autoupdate_active=not NO_UPDATE_FILE.exists())
+    return render_template(
+        "index.html",
+        test_mode=TEST_MODE,
+        autoupdate_active=not NO_UPDATE_FILE.exists(),
+        app_js_version=_static_file_version("app.js"),
+        i18n_js_version=_static_file_version("i18n.js"),
+    )
 
 @app.route("/logs")
 def get_logs():

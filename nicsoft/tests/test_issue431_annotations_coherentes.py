@@ -35,15 +35,12 @@ coherentes.py. Le format [%eval]/[%clk] n'est pas touché par cette issue
 (couvert par les tests existants #421/#424/#426, non modifiés).
 """
 import re
-from pathlib import Path
 
 import chess
 
 from nicsoft.engine.engine_analysis import EngineAnalysisMixin, _MATE_CP_AFFICHAGE
 from nicsoft.engine.move_quality import REVIEW_PASS2_SEUIL_CP
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-APP_JS = REPO_ROOT / "nicsoft" / "web" / "static" / "app.js"
+from nicsoft.tests.js_source import app_scripts_text
 
 
 class _FakeAnalyser(EngineAnalysisMixin):
@@ -220,7 +217,7 @@ def test_appjs_seuil_miroir_coherent_avec_review_pass2_seuil_cp():
     """app.js précalcule _REVIEW_PASS2_SEUIL_CP (pour écrire "position déjà
     décidée" sans aller-retour serveur) — doit toujours valoir
     move_quality.REVIEW_PASS2_SEUIL_CP, seule source de vérité."""
-    js = APP_JS.read_text(encoding="utf-8")
+    js = app_scripts_text()
     m = re.search(r"_REVIEW_PASS2_SEUIL_CP\s*=\s*(\d+)\s*;", js)
     assert m, "constante _REVIEW_PASS2_SEUIL_CP introuvable dans app.js"
     assert int(m.group(1)) == REVIEW_PASS2_SEUIL_CP

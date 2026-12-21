@@ -14,11 +14,12 @@ import json
 import re
 from pathlib import Path
 
+from nicsoft.tests.js_source import app_scripts_text
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 I18N_DIR = REPO_ROOT / "nicsoft" / "web" / "static" / "i18n"
 HTML_PATH = REPO_ROOT / "nicsoft" / "web" / "templates" / "index.html"
 CSS_PATH = REPO_ROOT / "nicsoft" / "web" / "static" / "css" / "main.css"
-JS_PATH = REPO_ROOT / "nicsoft" / "web" / "static" / "app.js"
 
 NOUVELLES_CLES = ["banner.board_absent_menu", "banner.board_absent_session"]
 
@@ -97,12 +98,12 @@ def test_css_board_warning_banner():
 # ── (d) JS — bascule effective selon l'état d'erreur de l'échiquier ────────
 
 def test_js_applique_la_classe_absence_et_le_titre_sur_le_pill():
-    js = JS_PATH.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert 'pill.classList.toggle("pill-board-absent", _boardError)' in js
     assert "pill.title" in js
 
 
 def test_js_bascule_les_bandes_selon_boarderror():
-    js = JS_PATH.read_text(encoding="utf-8")
+    js = app_scripts_text()
     assert '.board-warning-banner' in js
     assert '"hidden", !_boardError' in js

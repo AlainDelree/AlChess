@@ -47,10 +47,11 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 
+from nicsoft.tests.js_source import app_scripts_text
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HTML_PATH = REPO_ROOT / "nicsoft/web/templates/index.html"
 CSS_PATH = REPO_ROOT / "nicsoft/web/static/css/main.css"
-JS_PATH = REPO_ROOT / "nicsoft/web/static/app.js"
 
 # CSS property (kebab-case) -> propriété JS correspondante (camelCase),
 # limité aux propriétés "cachantes" visées par le défaut de l'issue #279.
@@ -246,7 +247,7 @@ def test_aucune_regression_css_extraction_sur_style_efface():
     au lieu de lui donner une valeur explicite."""
     html_text = HTML_PATH.read_text(encoding="utf-8")
     css_text = CSS_PATH.read_text(encoding="utf-8")
-    js_text = JS_PATH.read_text(encoding="utf-8")
+    js_text = app_scripts_text()
 
     id_to_classes = _parse_id_to_classes(html_text)
     class_hiding = _class_hiding_rules(css_text)

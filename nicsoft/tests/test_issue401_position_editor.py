@@ -5,11 +5,9 @@ Issue #401, point 1 : validation de l'éditeur de position (échiquier
 virtuel), commun au laboratoire et à la retranscription.
 """
 import re
-from pathlib import Path
 
 from nicsoft.engine.position_editor import FINALE_PRESETS, validate_position
-
-APP_JS = Path(__file__).resolve().parents[2] / "nicsoft" / "web" / "static" / "app.js"
+from nicsoft.tests.js_source import app_scripts_text
 
 
 def test_presets_are_all_valid():
@@ -22,7 +20,7 @@ def test_presets_duplicated_in_app_js_stay_in_sync():
     """PE_PRESETS (app.js) est une copie volontaire de FINALE_PRESETS,
     documentée comme telle des deux côtés — ce test détecte toute
     divergence si l'un des deux est modifié sans l'autre."""
-    content = APP_JS.read_text(encoding="utf-8")
+    content = app_scripts_text()
     m = re.search(r"const PE_PRESETS = \{(.*?)\};", content, re.S)
     assert m, "PE_PRESETS introuvable dans app.js"
     block = m.group(1)

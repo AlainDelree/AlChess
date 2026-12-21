@@ -19,9 +19,10 @@ id précis.
 import re
 from pathlib import Path
 
+from nicsoft.tests.js_source import app_scripts_text
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CSS_PATH = REPO_ROOT / "nicsoft/web/static/css/main.css"
-JS_PATH = REPO_ROOT / "nicsoft/web/static/app.js"
 
 BANNER_ID = "retrans-resume-banner"
 
@@ -44,7 +45,7 @@ def test_js_ne_cache_ni_ne_revele_le_bandeau_en_effacant_son_style():
     doit porter une valeur explicite ("block", "none"...), jamais la chaîne
     vide ("" ou '') qui ne réviderait rien tant que la règle CSS cache
     l'élément."""
-    js_text = JS_PATH.read_text(encoding="utf-8")
+    js_text = app_scripts_text()
     lines = js_text.splitlines()
 
     assignments = []  # [(lineno, expr)]
