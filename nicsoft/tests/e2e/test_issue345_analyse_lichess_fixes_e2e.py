@@ -163,21 +163,35 @@ def test_noms_suivent_orientation_apres_chargement_pgn(at_menu):
     Noir, victoire des Noirs), échiquier resté retourné (Noirs en bas)
     depuis la partie Lichess précédente — "Vous" (Noir) doit être en bas,
     "tomatoloss" (Blanc) en haut. Avant #345, parsePgn() affectait
-    toujours top=Noir/bottom=Blanc sans regarder _boardFlipped."""
+    toujours top=Noir/bottom=Blanc sans regarder _boardFlipped.
+
+    Depuis #451, parsePgn() recalcule lui-même _boardFlipped depuis les
+    en-têtes [White]/[Black] comparés aux identités connues de
+    l'utilisateur (`_knownUserNames`) : un simple retournement manuel suivi
+    d'un rechargement du MÊME PGN ne suffit donc plus à produire le second
+    cas (l'en-tête ne correspondant encore à aucune identité connue,
+    _boardFlipped retomberait à False) — "Vous" est enregistré ici comme
+    identité connue (même mécanisme que la vraie partie Lichess précédente,
+    `data.player` de `lichess_init`), puis retiré ensuite pour ne pas
+    affecter les autres tests qui chargent la même partie fictive sans
+    s'attendre à ce que "Vous" y soit reconnu (ex. test_issue349_lichess_
+    rating_e2e.py::test_revision_pgn_affiche_les_cotes_whiteelo_blackelo)."""
     # Échiquier non flippé d'abord, pour vérifier aussi le cas par défaut
-    # (déjà chargé par _charger_pgn_colle, orientation par défaut).
+    # (déjà chargé par _charger_pgn_colle, orientation par défaut) — "Vous"
+    # n'est encore une identité connue nulle part à ce stade.
     _charger_pgn_colle(at_menu, _PGN_NOIRS)
     _reset_state(at_menu)
     at_menu.evaluate("(pgn) => parsePgn(pgn)", _PGN_NOIRS)
     noms_non_flip = _top_bottom_names(at_menu)
     assert noms_non_flip == {"top": "Vous", "bottom": "tomatoloss"}
 
-    # Puis retourné (Noirs en bas) — recharger le même PGN doit afficher
-    # "tomatoloss" en haut et "Vous" en bas.
-    _flip(at_menu)
+    # "Vous" désormais connu comme l'utilisateur — recharger le même PGN
+    # doit afficher "tomatoloss" en haut et "Vous" en bas.
+    at_menu.evaluate("() => { _reviewRegisterKnownName('Vous'); }")
     at_menu.evaluate("(pgn) => parsePgn(pgn)", _PGN_NOIRS)
     noms_flip = _top_bottom_names(at_menu)
     assert noms_flip == {"top": "tomatoloss", "bottom": "Vous"}
+    at_menu.evaluate("() => { _knownUserNames.delete('vous'); }")
 
     _reset_state(at_menu)
     _retour_menu(at_menu)

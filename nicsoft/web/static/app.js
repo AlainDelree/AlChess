@@ -29,6 +29,26 @@ function _localPlayerName(name, defaultKey) {
   return name;
 }
 
+// Issue #451 : identités connues de l'utilisateur (nom configuré en
+// AlChess, pseudo Lichess) — alimentées uniquement par ce qu'AlChess
+// connaît déjà ailleurs (voir les appels à _reviewRegisterKnownName :
+// data.player de socket.on("init")/"lichess_init", data.account de
+// socket.on("lichess_test_result")), jamais une valeur écrite en dur.
+// Réutilisées par parsePgn() pour orienter l'échiquier selon le camp de
+// l'utilisateur dans l'en-tête du PGN chargé — comparaison insensible à la
+// casse et aux espaces superflus.
+const _knownUserNames = new Set();
+
+function _reviewRegisterKnownName(name) {
+  const n = (name || "").trim().toLowerCase();
+  if (n) _knownUserNames.add(n);
+}
+
+function _reviewNameMatchesUser(name) {
+  const n = (name || "").trim().toLowerCase();
+  return n !== "" && _knownUserNames.has(n);
+}
+
 const BASE = "/static/pieces/";
 
 // ── MODE DEBUG ────────────────────────────────────────────
@@ -3065,6 +3085,10 @@ socket.on("init", (data) => {
   currentFen   = data.fen || currentFen;
   const isWhite   = data.color === "white";
   const opponent  = data.opponent || `Stockfish ~${data.elo || data.level * 100}elo`;
+  // Issue #451 : nom du joueur AlChess (config pédagogique) — réutilisé par
+  // parsePgn() pour orienter l'échiquier d'un PGN chargé selon le camp de
+  // l'utilisateur dans son en-tête.
+  _reviewRegisterKnownName(data.player);
   // Issue #399 : début de partie Pédagogique — oriente l'échiquier à
   // l'écran avec la couleur du joueur en bas, comme lichess_init (#315) —
   // jusqu'ici _boardFlipped n'était jamais touché ici (seuls les noms
@@ -3762,6 +3786,10 @@ socket.on("lichess_seek_network", (data) => {
 socket.on("lichess_init", (data) => {
   _gameMode = "lichess";
   _basketSource = "Lichess";
+  // Issue #451 : pseudo Lichess réel (game.py::_apply_game_full) —
+  // réutilisé par parsePgn() pour orienter l'échiquier d'un PGN chargé
+  // selon le camp de l'utilisateur dans son en-tête.
+  _reviewRegisterKnownName(data.player);
   currentPlayerColor = data.color || "white";
   _lichessLevel = data.level || 1;
   _lichessClockRowsSwapped = false;
@@ -7070,6 +7098,22 @@ function parsePgn(pgn) {
     const white  = _localPlayerName(headers.White, "config.blancs") + _lichessRatingSuffix(whiteElo, false);
     const black  = _localPlayerName(headers.Black, "config.noirs") + _lichessRatingSuffix(blackElo, false);
     const result = headers.Result || "*";
+    // Issue #451 : oriente l'échiquier avec les Noirs en bas si le joueur
+    // Noir de l'en-tête est l'utilisateur (nom AlChess configuré OU pseudo
+    // Lichess connu, voir _reviewRegisterKnownName) et pas le joueur Blanc
+    // — Blancs en bas dans tous les autres cas (aucun des deux ne
+    // correspond, les deux correspondent, ou en-tête absent), comme avant
+    // cette issue. Recalculé à CHAQUE chargement de PGN (coller, fichier,
+    // bibliothèque, "Mes parties AlChess", classeur — seul chemin :
+    // parsePgn(), voir #440) ; un retournement manuel fait ensuite par
+    // l'utilisateur (bouton de retournement) reste respecté tant qu'aucun
+    // autre PGN n'est chargé.
+    const whiteIsUser = _reviewNameMatchesUser(headers.White);
+    const blackIsUser = _reviewNameMatchesUser(headers.Black);
+    _boardFlipped = blackIsUser && !whiteIsUser;
+    buildBoard();
+    const flipBtnPgn = document.getElementById("btn-flip");
+    if (flipBtnPgn) flipBtnPgn.title = t(_boardFlipped ? "game.flip_blancs" : "game.flip_noirs");
     // Issue #421, point 4 : en-têtes d'origine conservés tels quels (White/
     // Black/Result restent toujours recalculés selon l'orientation réelle
     // de l'échiquier, voir _reviewWhiteBlackFromTopBottom) — jamais une
@@ -7163,9 +7207,9 @@ function parsePgn(pgn) {
     const dejaAnalyse = allComments.length === history.length && moves.every(m => m.delta_cp !== null);
     _isAnalysed = dejaAnalyse || moves.some(m => m.qualite && m.qualite !== "bon");
     // Afficher les noms (issue #345 : selon l'orientation réelle de
-    // l'échiquier, pas toujours "Noir en haut" — l'orientation peut être
-    // restée retournée depuis la partie précédente, ex. Lichess avec
-    // Alain aux Noirs).
+    // l'échiquier, pas toujours "Noir en haut" — _boardFlipped vient d'être
+    // recalculé ci-dessus selon le camp de l'utilisateur dans l'en-tête,
+    // issue #451).
     _reviewSetTopBottomNames(white, black);
     document.getElementById("gameover-title").textContent  = t("game.revision_pgn");
     document.getElementById("gameover-result").textContent = result;
@@ -12745,9 +12789,14 @@ socket.on("lichess_test_result", (data) => {
   const result = document.getElementById("lichess-test-result");
   if (btn) { btn.disabled = false; btn.textContent = t("parametres.lichess.tester"); }
   if (gameBtn) gameBtn.disabled = !_lichessHasToken;
+  const status = data && data.status;
+  // Issue #451 : pseudo Lichess issu du jeton configuré (client.py::
+  // test_token) — réutilisé par parsePgn() pour orienter l'échiquier d'un
+  // PGN chargé selon le camp de l'utilisateur dans son en-tête. Enregistré
+  // indépendamment de la présence de #lichess-test-result dans le DOM.
+  if (status === "ok") _reviewRegisterKnownName(data.account);
   if (!result) return;
 
-  const status = data && data.status;
   if (status === "ok") {
     result.className = "parametres-lichess-result " + (data.has_board_play ? "is-success" : "is-warning");
     const lignes = [t("parametres.lichess.resultat.compte", { compte: data.account || "" })];

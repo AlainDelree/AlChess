@@ -131,13 +131,24 @@ def test_revision_pgn_affiche_les_cotes_whiteelo_blackelo(at_menu):
 
 
 def test_revision_pgn_cotes_suivent_lorientation_retournee(at_menu):
+    """Depuis #451, parsePgn() recalcule lui-même _boardFlipped depuis les
+    en-têtes [White]/[Black] comparés aux identités connues de
+    l'utilisateur — un simple retournement manuel suivi d'un rechargement
+    du MÊME PGN ne suffit plus à obtenir l'orientation retournée (l'en-tête
+    ne correspondant encore à aucune identité connue). "Vous" est donc
+    enregistré ici comme identité connue (même mécanisme que la vraie
+    partie Lichess précédente, data.player de lichess_init), puis retiré
+    ensuite pour ne pas affecter test_revision_pgn_affiche_les_cotes_
+    whiteelo_blackelo ci-dessus (même PGN, orientation par défaut
+    attendue)."""
     page = at_menu
     _reset_orientation(page)
     _charger_pgn_colle(page, _PGN_AVEC_COTES)
-    page.locator("button[data-action=\"flip_board\"]").click()
+    page.evaluate("() => { _reviewRegisterKnownName('Vous'); }")
     page.evaluate("(pgn) => parsePgn(pgn)", _PGN_AVEC_COTES)
     noms = _top_bottom_names(page)
     assert noms == {"top": "tomatoloss (1500)", "bottom": "Vous (1400)"}
+    page.evaluate("() => { _knownUserNames.delete('vous'); }")
     _reset_orientation(page)
     _retour_menu(page)
 
