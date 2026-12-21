@@ -4,7 +4,7 @@ Lire avant toute tâche sur `modes/finales/` ou sur la suite du portage ChessCoa
 
 ## But
 
-Portage du mode « Finales » de ChessCoach : apprendre une technique de finale par étapes (démonstration, répétition, adversaire varié, position au hasard), avec un verdict sûr quand les tables le permettent. Socle A (issue #458) : logique pure seulement, **aucun écran, pas de branchement menu** — dossier conceptuel complet : `~/NicLink/data/import_chesscoach/Finales_dossier_conceptuel_et_fonctionnel_pour_le_portage_vers_AlChess.md` (hors dépôt).
+Portage du mode « Finales » de ChessCoach : apprendre une technique de finale par étapes (démonstration, répétition, adversaire varié, position au hasard), avec un verdict sûr quand les tables le permettent. Socle A (issue #458) et socle B bis (issue #464) : logique pure seulement, **aucun écran, pas de branchement menu** — dossier conceptuel complet : `~/NicLink/data/import_chesscoach/Finales_dossier_conceptuel_et_fonctionnel_pour_le_portage_vers_AlChess.md` (hors dépôt).
 
 ## Modules du paquet
 
@@ -15,16 +15,22 @@ Portage du mode « Finales » de ChessCoach : apprendre une technique de finale 
 | `finale_stockfish_hasard.py` | Tirage/verdict estimé (WDL) hors périmètre des tables | `evaluer_fn(board) -> (int,int,int)\|None`, `jouer_fn(board) -> chess.Move\|None` |
 | `finale_hasard.py` | Étape 5 : même matériel au hasard, verdict préservé | `verifier_position(board, camp_alain) -> dict` ({"game_over_info","verdict","verdict_source"}) |
 | `finale_adversaire_varie.py` | Choix d'une défense variée (case « Adversaire varié ») | `obtenir_top_coups_moteur() -> list[{"move","cp","mate"}]` |
+| `finales.py` (#464) | Bibliothèque JSON de positions-types (`FINALES_PATH`) + mats fournis, fusion idempotente par id | — |
+| `finale_demos.py` (#464) | Recherche/validation/choix d'une ligne de démonstration PGN (`FINALE_DEMOS_DIR`), commentaires | — |
+| `finale_pgn_import.py` (#464) | Import d'un PGN quelconque (texte brut) : parties, validation, navigation, écriture d'une démo | — |
+| `finale_demo_add.py` (#464) | Ajout d'une recette PGN à une finale déjà choisie de la bibliothèque | — |
 
 Aucun de ces modules n'importe `nicsoft.web` (ARC-001, garde `test_no_web_import.py`, découverte automatique).
 
 ## Réglages (`nicsoft/config.py`)
 
-`SYZYGY_PATH` (= `DATA_DIR/"syzygy"`, réglable) ; `FINALE_TABLEBASE_URL/_TIMEOUT_S/_MAX_ESSAIS/_MAT_PAS_AVANT_DEFAUT` ; `FINALE_STOCKFISH_MAX_ESSAIS/_GENERATION_TEMPS_S/_SEUIL_GAGNANT/_SEUIL_PERDANT/_SEUIL_ECRASANT/_MARGE_ERREUR` ; `FINALE_HASARD_MAX_ESSAIS/_DISTANCE_MIN_DEMI_COUPS` ; `FINALE_ADVERSAIRE_VARIE_MARGE_DEMI_COUPS/_CP` — mêmes noms/valeurs que ChessCoach.
+`SYZYGY_PATH` (= `DATA_DIR/"syzygy"`, réglable) ; `FINALE_TABLEBASE_URL/_TIMEOUT_S/_MAX_ESSAIS/_MAT_PAS_AVANT_DEFAUT` ; `FINALE_STOCKFISH_MAX_ESSAIS/_GENERATION_TEMPS_S/_SEUIL_GAGNANT/_SEUIL_PERDANT/_SEUIL_ECRASANT/_MARGE_ERREUR` ; `FINALE_HASARD_MAX_ESSAIS/_DISTANCE_MIN_DEMI_COUPS` ; `FINALE_ADVERSAIRE_VARIE_MARGE_DEMI_COUPS/_CP` ; `FINALE_DEMO_AJOUT_MAX_OCTETS` (200 000) ; `FINALE_IMPORT_SEUIL_NULLE_CP` (30) ; `FINALE_REPETITION_MARGE_CP` (30) — mêmes noms/valeurs que ChessCoach. `FINALES_PATH`/`FINALE_DEMOS_DIR` : mêmes noms, mais emplacement propre à AlChess (voir "Données" ci-dessous).
 
 ## Données
 
 Tables Syzygy 3-4-5 pièces : `SYZYGY_PATH` (292 fichiers, déposés manuellement par Alain, jamais dans le dépôt). Dossier absent/vide (ex. Windows) : repli silencieux (`syzygy_tables._get_tablebase()` capture toute exception), avertissement journalisé, jamais une erreur — le mode continue avec le service en ligne puis Stockfish seul.
+
+Bibliothèque de positions (`FINALES_PATH` = `DATA_DIR/"finales"/"finales.json"`) : même format JSON que ChessCoach (entrées `id`/`nom`/`fen`/`camp_alain`/`description`, `categorie` optionnelle — `"finale"` par défaut), chargé **sans conversion** (`finales.get_finales`). Mats fournis (9 mats classiques, `finales._MATS_FOURNIS`) fusionnés par `id` au démarrage, jamais par nom, jamais en écrasant une entrée d'Alain (`fusionner_mats_fournis`). Recettes PGN (`FINALE_DEMOS_DIR` = `DATA_DIR/"finales"/"demos"`) : un fichier `.pgn` par ligne, étiquettes `SetUp`/`FEN`, commentaires `{...}` entre coups — association à une finale par disposition des pièces + trait (compteurs ignorés), jamais par nom de fichier. Sécurité des noms : un nom fourni par un futur appelant (nom de finale, texte libre) n'est **jamais** utilisé tel quel comme nom de fichier — toujours un slug nettoyé (`[a-z0-9_]` seulement) ou un numéro généré par le programme, avec vérification que le chemin final reste bien DANS `FINALE_DEMOS_DIR` avant toute écriture (défense en profondeur contre la traversée de chemin) ; jamais d'écrasement d'un fichier existant (suffixe numérique croissant en cas de collision).
 
 ## Moteur (`nicsoft/engine/`)
 

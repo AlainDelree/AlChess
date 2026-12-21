@@ -67,3 +67,31 @@ FINALE_STOCKFISH_SEUIL_GAGNANT = 600
 FINALE_STOCKFISH_SEUIL_PERDANT = 600
 FINALE_STOCKFISH_SEUIL_ECRASANT = 950
 FINALE_STOCKFISH_MARGE_ERREUR = 150
+
+# Mode Finales (issue #464, socle B bis — portage ChessCoach) : bibliothèque
+# JSON de positions-types (finales.py) et dossier des recettes PGN
+# (finale_demos.py) — mêmes formats que ChessCoach pour que les données
+# existantes d'Alain se chargent sans conversion, mais emplacements propres
+# à AlChess (sous-dossier "finales" de DATA_DIR) plutôt que ceux de
+# ChessCoach (voir docs/contexte/finales.md).
+FINALES_PATH = DATA_DIR / "finales" / "finales.json"
+FINALE_DEMOS_DIR = DATA_DIR / "finales" / "demos"
+
+# Bouton "Ajouter une recette PGN" : taille maximale acceptée pour le texte
+# PGN fourni (fichier choisi ou texte collé), en octets UTF-8 — même valeur
+# que ChessCoach.
+FINALE_DEMO_AJOUT_MAX_OCTETS = 200_000
+
+# Import PGN du mode "Travail de finales" : en dehors du périmètre des
+# tables Syzygy, en-dessous de ce seuil (centipawns, valeur absolue, du
+# point de vue du camp d'Alain), la position est considérée comme une
+# estimation de nulle plutôt que gagnante/perdante — même valeur que
+# ChessCoach.
+FINALE_IMPORT_SEUIL_NULLE_CP = 30
+
+# "Répétition guidée" : hors du périmètre des tables Syzygy, un coup hors
+# recette est jugé "aussi valable" si l'évaluation Stockfish de la position
+# qui en résulte ne perd pas plus de cette marge (centipawns) par rapport à
+# celle du coup de la recette — même valeur que ChessCoach (délibérément
+# distincte de FINALE_ADVERSAIRE_VARIE_MARGE_CP, deux décisions différentes).
+FINALE_REPETITION_MARGE_CP = 30
