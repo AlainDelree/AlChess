@@ -152,23 +152,39 @@ def test_reset_groupe_partiel_ne_touche_pas_les_autres(isole_stats):
     assert es.data["reset_at"] is None
 
 
-def test_weakpoints_tries_du_plus_rate_au_moins_rate(isole_stats):
+def test_line_top_errors_isole_par_ligne_et_trie(isole_stats):
+    """Issue #448 : les erreurs agrégées par ligne ne comptent, pour une
+    position partagée, que les passages où CETTE ligne était encore
+    possible — jamais celles d'une autre ligne qui partage la position."""
     es = ex_stats.ExerciceStats.load()
-    es.record_passage("peu_ratee", ["d2d4"], "d7d5", ["e2e4"], ["a.pgn"])
-    es.record_passage("tres_ratee", ["g1f3"], "d7d5", ["e2e4"], ["a.pgn"])
-    es.record_passage("tres_ratee", ["g1f3"], "d7d5", ["c2c4"], ["a.pgn"])
-    es.record_passage("jamais_ratee", ["c2c4"], "c7c5", [], ["a.pgn"])
+    es.record_passage("posA", ["d2d4"], "d7d5", ["g8f6"], ["a.pgn"])
+    es.record_passage("posA", ["d2d4"], "d7d5", ["g8f6", "e7e5"], ["a.pgn", "b.pgn"])
+    es.record_passage("posB", ["d2d4", "d7d5"], "c2c4", ["g1f3"], ["a.pgn"])
 
-    wp = es.weakpoints()
-    keys = [w["pos_key"] for w in wp]
-    assert keys == ["tres_ratee", "peu_ratee"]  # jamais_ratee absente (0 erreur)
-    assert wp[0]["total_wrong"] == 2
-    assert wp[0]["passages"] == 2
+    top_a, total_a = es.line_top_errors("a.pgn")
+    assert total_a == 4
+    assert top_a[0]["wrong_san"] == "Nf6" and top_a[0]["count"] == 2  # la plus fréquente en tête
+    assert top_a[0]["move_no"] == "1..."
+
+    top_b, total_b = es.line_top_errors("b.pgn")
+    assert total_b == 2  # seul le passage où b.pgn était encore possible compte, jamais posB
+    assert {e["wrong_san"] for e in top_b} == {"Nf6", "e5"}
+
+
+def test_line_top_errors_limite_a_cinq(isole_stats):
+    es = ex_stats.ExerciceStats.load()
+    for i, wrong in enumerate(["g8f6", "e7e5", "c7c5", "c7c6", "e7e6", "g8h6"]):
+        es.record_passage(f"pos{i}", ["d2d4"], "d7d5", [wrong], ["a.pgn"])
+
+    top, total = es.line_top_errors("a.pgn")
+    assert total == 6
+    assert len(top) == 5
 
 
 def test_contenu_texte_copie_en_et_fr(isole_stats):
     es = ex_stats.ExerciceStats.load()
     es.record_line("l1.pgn", "Chigorine", True, 75)
+    es.record_line("l1.pgn", "Chigorine", False, 80)
     # Position après 1.d4 d5, coup attendu c4, un mauvais coup (e4) joué avant.
     es.record_passage(
         ex_stats.position_key(chess.Board("rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2")),
@@ -178,17 +194,15 @@ def test_contenu_texte_copie_en_et_fr(isole_stats):
 
     report_en = ex_stats.build_report(es, mes_lignes, locale="en")
     text_en = report_en["clipboard_text"]
-    assert "Chigorine: 1 attempt(s), 1 flawless" in text_en
-    assert "1.d4 d5 ?" in text_en
-    assert "expected c4" in text_en
-    assert "wrong moves: e4" in text_en
-    assert "1st 0 / 2nd 1 / 3rd+ 0" in text_en
+    assert "Chigorine: 2 attempt(s), 1 flawless" in text_en
+    assert "1.d4 d5 2.c4 — passed 1 out of 2 attempt(s)" in text_en
+    assert "2. expected c4 — played e4" in text_en
 
     report_fr = ex_stats.build_report(es, mes_lignes, locale="fr")
     text_fr = report_fr["clipboard_text"]
-    assert "Chigorine : 1 passage(s), 1 sans faute" in text_fr
-    assert "attendu c4" in text_fr
-    assert "mauvais coups : e4" in text_fr
+    assert "Chigorine : 2 passage(s), 1 sans faute" in text_fr
+    assert "1.d4 d5 2.c4 — réussie 1 fois sur 2 essai(s)" in text_fr
+    assert "2. attendu c4 — joué e4" in text_fr
 
 
 def test_nom_piege_traverse_le_bilan_sans_erreur(isole_stats):
@@ -204,6 +218,41 @@ def test_nom_piege_traverse_le_bilan_sans_erreur(isole_stats):
     report = ex_stats.build_report(es, mes_lignes, locale="fr")
     assert report["groups"][0]["nom"] == nom_piege
     assert nom_piege in report["clipboard_text"]
+
+
+def test_aucune_ligne_terminee_message_quand_rien_n_est_fini(isole_stats):
+    """Issue #448, point 2 : si des positions sont enregistrées (données
+    d'avant cette issue, ou passages bufférisés jamais finalisés) mais
+    qu'aucune ligne n'a jamais été comptée "jouée", le bilan l'affiche
+    clairement plutôt que de laisser croire à un bug."""
+    es = ex_stats.ExerciceStats.load()
+    es.record_passage("posA", ["d2d4"], "d7d5", ["g8f6"], ["a.pgn"])
+    mes_lignes = [_ligne("a.pgn", "Groupe", ["d2d4", "d7d5"])]
+
+    report = ex_stats.build_report(es, mes_lignes, locale="fr")
+    assert report["groups"] == []
+    assert "aucune ligne terminée sur cette période" in report["clipboard_text"]
+
+
+def test_build_report_lignes_triees_de_la_plus_ratee_a_la_moins_ratee(isole_stats):
+    """Issue #448, point 1 : au sein d'un groupe, les lignes condensées
+    sont triées de la plus ratée à la moins ratée (nombre total d'erreurs),
+    jamais par ordre d'enregistrement ni par nom."""
+    es = ex_stats.ExerciceStats.load()
+    es.record_line("peu_ratee.pgn", "Groupe", True, 10)
+    es.record_line("tres_ratee.pgn", "Groupe", False, 10)
+    es.record_passage("posA", ["d2d4"], "d7d5", ["g8f6", "e7e5"], ["tres_ratee.pgn"])
+    es.record_passage("posB", ["d2d4"], "d7d5", ["g8f6"], ["peu_ratee.pgn"])
+    mes_lignes = [
+        _ligne("peu_ratee.pgn", "Groupe", ["d2d4", "d7d5"]),
+        _ligne("tres_ratee.pgn", "Groupe", ["d2d4", "d7d5"]),
+    ]
+
+    report = ex_stats.build_report(es, mes_lignes, locale="fr")
+    lignes = report["groups"][0]["lines"]
+    assert [l["source"] for l in lignes] == ["tres_ratee.pgn", "peu_ratee.pgn"]
+    assert len(lignes[0]["top_errors"]) == 2
+    assert len(lignes[1]["top_errors"]) == 1
 
 
 def test_lignes_summary_map_ne_contient_que_les_lignes_jouees(isole_stats):
@@ -238,15 +287,20 @@ def backend(monkeypatch):
 
 def test_essais_1er_2e_3e_via_session_reelle(isole_stats, backend):
     """Rejoue l'exemple de l'issue : deux mauvais coups légaux puis le bon
-    — UN passage, réussi au 3e essai, les deux mauvais coups enregistrés."""
-    ligne = _ligne("l1.pgn", "Test", ["d2d4", "d7d5", "c2c4", "c7c6"])
+    — UN passage, réussi au 3e essai, les deux mauvais coups enregistrés.
+    La ligne est menée jusqu'à son terme naturel (issue #448 : depuis cette
+    issue, un passage réussi n'est écrit dans les statistiques qu'à la fin
+    réelle de la ligne, jamais avant — voir
+    test_ligne_abandonnee_avec_erreurs_ne_laisse_aucune_trace ci-dessous
+    pour le cas où elle ne l'atteint pas)."""
+    ligne = _ligne("l1.pgn", "Test", ["d2d4", "d7d5"])
     session = ExerciceSession(VirtualBoard(), ligne, "white", 1)
     backend.action_queue.put({"type": "exercice_sync"})
     thread = _run_and_wait(session, backend)
     try:
         _play_and_settle(session.nl_inst, "e2e4")   # 1er essai : hors théorie
         _play_and_settle(session.nl_inst, "g1f3")   # 2e essai : hors théorie
-        _play_and_settle(session.nl_inst, "d2d4", 1.5)  # 3e essai : bon coup (+ réponse adverse)
+        _play_and_settle(session.nl_inst, "d2d4", 1.5)  # 3e essai : bon coup (+ réponse adverse, fin de ligne)
     finally:
         _abandon(backend, thread)
 
@@ -255,8 +309,9 @@ def test_essais_1er_2e_3e_via_session_reelle(isole_stats, backend):
     start_pos = next(iter(positions.values()))
     assert start_pos["passages"][0]["attempts"] == 3
     assert start_pos["passages"][0]["wrong_uci"] == ["e2e4", "g1f3"]
-    # Ligne non terminée (abandon après le 1er coup) : jamais comptée "jouée".
-    assert session._stats.data["lines"] == {}
+    # Ligne terminée naturellement : comptée "jouée" (avec faute, donc non "sans faute").
+    assert session._stats.data["lines"]["l1.pgn"]["played"] == 1
+    assert session._stats.data["lines"]["l1.pgn"]["flawless"] == 0
 
 
 def test_ligne_jouee_sans_faute_et_duree_moyenne(isole_stats, backend):
@@ -277,22 +332,42 @@ def test_ligne_jouee_sans_faute_et_duree_moyenne(isole_stats, backend):
 
 
 def test_ligne_abandonnee_ne_compte_pas_dans_les_lignes(isole_stats, backend):
-    """Un coup juste est enregistré (passage de position complet), mais
-    l'abandon qui suit ne doit jamais incrémenter les statistiques de LIGNE
-    (ni "jouée", ni temps moyen) — seule une vraie fin de ligne les compte."""
+    """Issue #448, décision d'Alain : une ligne abandonnée avant sa fin ne
+    laisse AUCUNE trace — ni essai de ligne, ni passage de position, même
+    pour une position déjà réussie du premier coup avant l'abandon (avant
+    cette issue, ce passage était écrit immédiatement — seule la ligne
+    restait non comptée)."""
     ligne = _ligne("l1.pgn", "Test", ["d2d4", "d7d5", "c2c4"])
     session = ExerciceSession(VirtualBoard(), ligne, "white", 1)
     backend.action_queue.put({"type": "exercice_sync"})
     thread = _run_and_wait(session, backend)
     try:
-        _play_and_settle(session.nl_inst, "d2d4")  # correct — passage de position enregistré
+        _play_and_settle(session.nl_inst, "d2d4")  # correct, mais ligne pas terminée
     finally:
         _abandon(backend, thread)
 
     assert session._stats.data["lines"] == {}
-    positions = session._stats.data["positions"]
-    assert len(positions) == 1
-    assert next(iter(positions.values()))["passages"][0]["attempts"] == 1
+    assert session._stats.data["positions"] == {}
+
+
+def test_ligne_abandonnee_avec_erreurs_ne_laisse_aucune_trace(isole_stats, backend):
+    """Même décision, avec un mauvais coup avant la réussite sur la
+    position abandonnée ensuite : le passage bufférisé (avec son/ses
+    mauvais coups) est jeté en bloc, jamais écrit — c'est exactement le
+    scénario décrit dans l'issue (ligne quittée avant la fin après une ou
+    plusieurs erreurs)."""
+    ligne = _ligne("l1.pgn", "Test", ["d2d4", "d7d5", "c2c4", "c7c6"])
+    session = ExerciceSession(VirtualBoard(), ligne, "white", 1)
+    backend.action_queue.put({"type": "exercice_sync"})
+    thread = _run_and_wait(session, backend)
+    try:
+        _play_and_settle(session.nl_inst, "e2e4")        # hors théorie
+        _play_and_settle(session.nl_inst, "d2d4", 1.5)    # bon coup (+ réponse adverse) — ligne pas finie
+    finally:
+        _abandon(backend, thread)
+
+    assert session._stats.data["lines"] == {}
+    assert session._stats.data["positions"] == {}
 
 
 def test_position_partagee_par_plusieurs_lignes_via_drill(isole_stats, backend):
@@ -344,6 +419,33 @@ def test_handler_exercice_bilan_get_emet_le_rapport(isole_stats, monkeypatch):
     assert event == "exercice_bilan_data"
     assert data["groups"][0]["nom"] == "Groupe"
     assert "Groupe: 1 attempt(s), 1 flawless" in data["clipboard_text"]
+
+
+def test_handler_exercice_bilan_get_groupe_limite_le_texte_copie(isole_stats, monkeypatch):
+    """Issue #448 : le champ "groupe" (bouton 📋 d'un groupe précis,
+    exCopyGroupBilan côté JS) doit limiter le rapport — donc le texte
+    copié — à ce seul groupe, jamais au bilan global (avant cette issue,
+    ce champ était ignoré par le serveur : le bouton par groupe copiait le
+    même texte que le bouton "Copier le bilan" général)."""
+    import nicsoft.web.server as server
+
+    captured = []
+    monkeypatch.setattr(server, "emit", lambda event, data: captured.append((event, data)))
+    monkeypatch.setattr(
+        "nicsoft.modes.exercices.exercices.get_mes_lignes",
+        lambda: [_ligne("a.pgn", "Groupe A", ["d2d4"]), _ligne("b.pgn", "Groupe B", ["e2e4"])],
+    )
+    es = ex_stats.ExerciceStats.load()
+    es.record_line("a.pgn", "Groupe A", True, 10)
+    es.record_line("b.pgn", "Groupe B", True, 20)
+
+    server.on_exercice_bilan_get({"locale": "en", "groupe": "Groupe A"})
+
+    event, data = captured[-1]
+    assert event == "exercice_bilan_data"
+    assert [g["nom"] for g in data["groups"]] == ["Groupe A"]
+    assert "Groupe A" in data["clipboard_text"]
+    assert "Groupe B" not in data["clipboard_text"]
 
 
 def test_handler_exercice_stats_reset_scope_group(isole_stats, monkeypatch):

@@ -22,7 +22,7 @@ from pathlib import Path
 import chess
 
 from nicsoft.config import DATA_DIR
-from nicsoft.engine.board_utils import san_ep
+from nicsoft.engine.board_utils import pgn_move_number, san_ep
 
 logger = logging.getLogger("NL exercices.stats")
 
@@ -117,11 +117,12 @@ def _ema_miss_rate(passages: list, decay: float) -> float:
     return score
 
 
-def _path_to_board_and_pgn(path_uci: list) -> tuple:
+def _path_to_board_and_pgn(path_uci: list, question: bool = True) -> tuple:
     """Rejoue path_uci depuis le début et retourne (texte_pgn, board_après).
     texte_pgn est la suite de coups en notation anglaise avec numérotation
-    PGN, terminée par ' ?' (position où le coup attendu doit être joué) —
-    ex. '1.d4 d5 2.c4 c6 3.Nc3 Nf6 4.e3 Bf5 5.Qb3 ?'."""
+    PGN — ex. '1.d4 d5 2.c4 c6 3.Nc3 Nf6 4.e3 Bf5 5.Qb3 ?' (question=True,
+    position où le coup attendu doit être joué) ou sans le ' ?' final
+    (question=False, label d'une ligne entière — voir _line_label)."""
     board = chess.Board()
     parts = []
     for uci in path_uci or []:
@@ -136,8 +137,33 @@ def _path_to_board_and_pgn(path_uci: list) -> tuple:
         else:
             parts.append(san_ep(board, move))
         board.push(move)
-    parts.append("?")
+    if question:
+        parts.append("?")
     return " ".join(parts), board
+
+
+def _move_no_label(half_moves: int, white_to_move: bool) -> str:
+    """Numéro de coup PGN affiché devant une erreur de ligne — '5.' si les
+    blancs doivent jouer à cette position, '5...' si ce sont les noirs."""
+    n = pgn_move_number(half_moves)
+    return f"{n}." if white_to_move else f"{n}..."
+
+
+def _line_label(ligne: dict) -> str:
+    """Libellé compact d'une ligne personnelle dans le bilan condensé —
+    sa description (commentaire du 1er coup du PGN) si renseignée, sinon
+    la suite de coups elle-même (tronquée), pour distinguer deux lignes
+    partageant le même nom de groupe (issue #448)."""
+    desc = (ligne.get("desc") or "").strip()
+    if desc:
+        return desc
+    moves = ligne.get("line", ligne.get("init", []))
+    if not moves:
+        return ligne.get("nom") or ligne.get("source") or "?"
+    text, _board = _path_to_board_and_pgn(moves, question=False)
+    if not text:
+        return ligne.get("nom") or ligne.get("source") or "?"
+    return text if len(text) <= 60 else text[:57] + "…"
 
 
 class ExerciceStats:
@@ -270,52 +296,55 @@ class ExerciceStats:
             "last_played": line.get("last_played"),
         }
 
-    def weakpoints(self, limit: int = 50) -> list:
-        """Positions triées de la plus ratée à la moins ratée — une position
-        jamais ratée (0 mauvais coup sur tous les passages) n'apparaît pas."""
-        result = []
+    def _line_error_rows(self, line_key: str) -> list:
+        """Erreurs agrégées PAR LIGNE (issue #448) — une ligne de résultat
+        par (position, mauvais coup), triée de la plus fréquente à la moins
+        fréquente. Ne regarde, pour chaque position, que les passages où
+        `line_key` était encore une ligne possible (`position_key` : une
+        position partagée par plusieurs lignes ne mélange pas leurs
+        statistiques respectives)."""
+        rows = []
         for pos_key, pos in self.data["positions"].items():
-            passages = pos.get("passages", [])
-            total_wrong = sum(len(p.get("wrong_uci", [])) for p in passages)
-            if total_wrong == 0:
+            passages = [p for p in pos.get("passages", []) if line_key in p.get("line_keys", [])]
+            if not passages:
                 continue
-            first_try  = sum(1 for p in passages if p.get("attempts") == 1)
-            second_try = sum(1 for p in passages if p.get("attempts") == 2)
-            third_plus = sum(1 for p in passages if p.get("attempts", 0) >= 3)
             wrong_counts: dict = {}
-            line_keys: set = set()
             for p in passages:
                 for uci in p.get("wrong_uci", []):
                     wrong_counts[uci] = wrong_counts.get(uci, 0) + 1
-                line_keys.update(p.get("line_keys", []))
-            path_str, board_after = _path_to_board_and_pgn(pos.get("path_uci", []))
+            if not wrong_counts:
+                continue
+            path_uci = pos.get("path_uci", [])
+            _path_str, board_after = _path_to_board_and_pgn(path_uci)
+            move_no = _move_no_label(len(path_uci), board_after.turn == chess.WHITE)
             try:
                 expected_san = san_ep(board_after, chess.Move.from_uci(pos["expected_uci"]))
             except Exception:
                 expected_san = pos.get("expected_uci", "?")
-            wrong_moves = []
-            for uci, count in sorted(wrong_counts.items(), key=lambda kv: -kv[1]):
+            for uci, count in wrong_counts.items():
                 try:
-                    san = san_ep(board_after, chess.Move.from_uci(uci))
+                    wrong_san = san_ep(board_after, chess.Move.from_uci(uci))
                 except Exception:
-                    san = uci
-                wrong_moves.append({"san": san, "count": count})
-            result.append({
-                "pos_key":      pos_key,
-                "fen":          board_after.fen(),
-                "path_uci":     pos.get("path_uci", []),
-                "path":         path_str,
-                "expected_san": expected_san,
-                "wrong_moves":  wrong_moves,
-                "line_keys":    sorted(line_keys),
-                "total_wrong":  total_wrong,
-                "passages":     len(passages),
-                "first_try":    first_try,
-                "second_try":   second_try,
-                "third_plus":   third_plus,
-            })
-        result.sort(key=lambda r: (-r["total_wrong"], -r["passages"]))
-        return result[:limit]
+                    wrong_san = uci
+                rows.append({
+                    "pos_key":      pos_key,
+                    "move_no":      move_no,
+                    "expected_san": expected_san,
+                    "wrong_san":    wrong_san,
+                    "count":        count,
+                    "fen":          board_after.fen(),
+                    "path_uci":     path_uci,
+                })
+        rows.sort(key=lambda r: -r["count"])
+        return rows
+
+    def line_top_errors(self, line_key: str, limit: int = 5) -> tuple:
+        """Les `limit` erreurs les plus fréquentes de cette ligne (issue
+        #448), et le nombre total d'erreurs toutes confondues (pour trier
+        les lignes entre elles, voir build_report) — (top_errors, total)."""
+        rows = self._line_error_rows(line_key)
+        total = sum(r["count"] for r in rows)
+        return rows[:limit], total
 
 
 def lignes_summary_map(mes_lignes: list, exstats: "ExerciceStats" = None) -> dict:
@@ -380,35 +409,70 @@ def _fmt_duration(sec, locale: str) -> str:
     return _t("exercices.bilan.duree_sec", locale, s=s)
 
 
+def _fmt_wrong(san: str, count: int, locale: str) -> str:
+    if count > 1:
+        return _t("exercices.bilan.mauvais_coup_fois", locale, san=san, count=count)
+    return san
+
+
+def _line_reports(exstats: "ExerciceStats", lignes: list, locale: str) -> list:
+    """Entrées condensées PAR LIGNE (issue #448) pour un groupe — triées de
+    la plus ratée à la moins ratée (nombre total d'erreurs, toutes
+    confondues, pas seulement le top 5 affiché). Une ligne jamais terminée
+    (abandonnée avant la fin, ou jamais jouée) n'apparaît pas du tout —
+    aucune trace, voir ExerciceSession._finalize_line_stats."""
+    reports = []
+    for ligne in lignes:
+        key = ligne.get("source")
+        if not key:
+            continue
+        summary = exstats.line_summary(key)
+        if not summary:
+            continue
+        top_errors, total_wrong = exstats.line_top_errors(key)
+        reports.append({
+            "source":      key,
+            "label":       _line_label(ligne),
+            "played":      summary["played"],
+            "flawless":    summary["flawless"],
+            "top_errors":  top_errors,
+            "_total_wrong": total_wrong,
+        })
+    reports.sort(key=lambda l: (-l["_total_wrong"], l["flawless"] / l["played"]))
+    for l in reports:
+        del l["_total_wrong"]
+    return reports
+
+
 def build_report(exstats: "ExerciceStats", mes_lignes: list, locale: str = "fr") -> dict:
     """Construit les données structurées du bilan (« Mes points faibles »)
-    et le texte brut prêt à copier (issue #442), dans la locale demandée."""
+    et le texte brut prêt à copier (issue #448 — condensé PAR LIGNE,
+    remplace l'ancien affichage par position de l'issue #442), dans la
+    locale demandée."""
     groups: dict = {}
     for ligne in mes_lignes:
         nom = ligne.get("nom") or "?"
-        groups.setdefault(nom, []).append(ligne.get("source"))
+        groups.setdefault(nom, []).append(ligne)
 
     group_reports = []
-    for nom, sources in groups.items():
-        keys = [s for s in sources if s]
+    for nom, lignes in groups.items():
+        keys = [l.get("source") for l in lignes if l.get("source")]
         summary = exstats.group_summary(keys)
         if summary["played"] == 0:
             continue
-        group_reports.append({"nom": nom, "line_keys": keys, **summary})
+        lines_report = _line_reports(exstats, lignes, locale)
+        group_reports.append({"nom": nom, "line_keys": keys, "lines": lines_report, **summary})
     group_reports.sort(key=lambda g: g["nom"].lower())
 
-    weakpoints = exstats.weakpoints()
-
-    text = _render_clipboard_text(exstats.data.get("reset_at"), group_reports, weakpoints, locale)
+    text = _render_clipboard_text(exstats.data.get("reset_at"), group_reports, locale)
     return {
         "reset_at":       exstats.data.get("reset_at"),
         "groups":         group_reports,
-        "weakpoints":     weakpoints,
         "clipboard_text": text,
     }
 
 
-def _render_clipboard_text(reset_at, group_reports: list, weakpoints: list, locale: str) -> str:
+def _render_clipboard_text(reset_at, group_reports: list, locale: str) -> str:
     now = _now_iso()
     lines = [_t("exercices.bilan.titre", locale)]
     if reset_at:
@@ -426,19 +490,15 @@ def _render_clipboard_text(reset_at, group_reports: list, weakpoints: list, loca
             nom=g["nom"], played=g["played"], flawless=g["flawless"],
             duree=_fmt_duration(g["avg_duration_sec"], locale),
         ))
-    lines.append("")
-    lines.append(_t("exercices.bilan.section_points_faibles", locale))
-    if not weakpoints:
-        lines.append(_t("exercices.bilan.aucune_erreur", locale))
-    for w in weakpoints:
-        mauvais = ", ".join(
-            _t("exercices.bilan.mauvais_coup_fois", locale, san=m["san"], count=m["count"])
-            if m["count"] > 1 else m["san"]
-            for m in w["wrong_moves"]
-        )
-        lines.append(_t(
-            "exercices.bilan.position_ligne", locale,
-            path=w["path"], attendu=w["expected_san"], mauvais=mauvais,
-            e1=w["first_try"], e2=w["second_try"], e3=w["third_plus"],
-        ))
+        for l in g["lines"]:
+            lines.append(_t(
+                "exercices.bilan.ligne_detail", locale,
+                label=l["label"], flawless=l["flawless"], played=l["played"],
+            ))
+            for e in l["top_errors"]:
+                mauvais = _fmt_wrong(e["wrong_san"], e["count"], locale)
+                lines.append(_t(
+                    "exercices.bilan.ligne_erreur", locale,
+                    move_no=e["move_no"], attendu=e["expected_san"], mauvais=mauvais,
+                ))
     return "\n".join(lines)

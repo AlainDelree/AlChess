@@ -628,6 +628,14 @@ class ExerciceSession:
         self._cur_wrong        = []       # coups ratés de la position en cours
         self._line_timer_start = None     # time.monotonic() du 1er coup humain de la ligne
         self._this_line_bilan  = []       # passages de CETTE ligne (pour le bilan de fin)
+        # Passages de positions de CETTE ligne, en attente d'écriture dans les
+        # statistiques persistées — jamais écrits tant que la ligne n'est pas
+        # terminée (_finalize_line_stats) : un abandon (retour menu, exercice
+        # quitté avant la fin) les jette purement et simplement, pour ne
+        # laisser AUCUNE trace d'une tentative inachevée (issue #448, décision
+        # d'Alain — avant cette issue, chaque position réussie était écrite
+        # immédiatement, même si la ligne finissait ensuite abandonnée).
+        self._this_line_passages = []
 
         # Livre associé à l'ouverture (champ 'book') ou fallback gm2001.bin
         book_name = ouverture.get('book', '')
@@ -687,7 +695,12 @@ class ExerciceSession:
 
     def _record_stats_success(self, move: chess.Move) -> None:
         """Le coup théorique attendu vient d'être trouvé — clôt le passage
-        en cours sur cette position (appelé AVANT de pousser `move`)."""
+        en cours sur cette position (appelé AVANT de pousser `move`).
+        Le passage n'est que BUFFÉRISÉ (self._this_line_passages) : il n'est
+        écrit dans les statistiques persistées qu'à la fin réelle de la
+        ligne (_finalize_line_stats ci-dessous) — un abandon avant la fin ne
+        doit laisser aucune trace, même pour une position déjà réussie
+        (issue #448)."""
         if not self._stats_enabled or self._stats is None:
             return
         path_uci  = [m.uci() for m in self.board.move_stack]
@@ -703,10 +716,13 @@ class ExerciceSession:
             except Exception as e:
                 logger.debug(f"_record_stats_success : SAN d'un coup raté échouée : {e}")
                 wrong_sans.append(uci)
-        self._stats.record_passage(
-            ex_stats.position_key(self.board), path_uci, move.uci(),
-            list(self._cur_wrong), line_keys,
-        )
+        self._this_line_passages.append({
+            "pos_key":    ex_stats.position_key(self.board),
+            "path_uci":   path_uci,
+            "expected_uci": move.uci(),
+            "wrong_uci":  list(self._cur_wrong),
+            "line_keys":  line_keys,
+        })
         self._this_line_bilan.append({
             "expected_san": expected_san,
             "wrong_sans":   wrong_sans,
@@ -716,11 +732,17 @@ class ExerciceSession:
 
     def _finalize_line_stats(self) -> dict | None:
         """Appelé UNIQUEMENT à une vraie fin de ligne (jamais sur abandon,
-        retour menu ou changement d'ouverture) : enregistre la/les lignes
-        personnelles correspondant exactement aux coups joués, et retourne
-        le bilan de cette ligne pour l'évènement exercice_end_of_line."""
+        retour menu ou changement d'ouverture) : écrit dans les statistiques
+        persistées tous les passages de position bufférisés depuis le début
+        de cette ligne, enregistre la/les lignes personnelles correspondant
+        exactement aux coups joués, et retourne le bilan de cette ligne pour
+        l'évènement exercice_end_of_line."""
         if not self._stats_enabled or self._stats is None:
             return None
+        for p in self._this_line_passages:
+            self._stats.record_passage(
+                p["pos_key"], p["path_uci"], p["expected_uci"], p["wrong_uci"], p["line_keys"],
+            )
         duration = None
         if self._line_timer_start is not None:
             duration = time.monotonic() - self._line_timer_start
@@ -737,18 +759,22 @@ class ExerciceSession:
             "errors":       [b for b in self._this_line_bilan if b["attempts"] > 1],
             "duration_sec": duration,
         }
-        self._line_timer_start = None
-        self._this_line_bilan  = []
-        self._cur_wrong        = []
+        self._line_timer_start   = None
+        self._this_line_bilan    = []
+        self._this_line_passages = []
+        self._cur_wrong          = []
         return bilan
 
     def _reset_stats_passage_state(self) -> None:
         """Remet à zéro l'état d'un passage/ligne en cours, sans toucher aux
         statistiques déjà enregistrées — appelé à chaque (re)départ de ligne
-        (run(), _restart()) pour ne jamais mélanger deux passages."""
-        self._cur_wrong        = []
-        self._line_timer_start = None
-        self._this_line_bilan  = []
+        (run(), _restart()) pour ne jamais mélanger deux passages. Jette
+        aussi les passages bufférisés non écrits (ligne abandonnée/
+        recommencée avant sa fin — issue #448, aucune trace)."""
+        self._cur_wrong          = []
+        self._line_timer_start   = None
+        self._this_line_passages = []
+        self._this_line_bilan    = []
 
     # ── Livre Polyglot ou ligne perso ─────────────────────────────────────────
 

@@ -291,6 +291,10 @@ SAFE_IDENTIFIERS = {
     # exRenderMesLignes()/exRenderBilan() — même principe que badge/
     # miniBoard/status ci-dessus, jamais de texte brut non échappé.
     "groupStatHtml", "statTxt", "statLine", "groupTxt",
+    # Bilan condensé par ligne (issue #448) : même principe que groupTxt
+    # ci-dessus — esc(t("exercices.ligne.stats", ...)) juste au-dessus dans
+    # _exRenderLigneBilan() (app.js).
+    "statsTxt",
     # sym[...] || "" : jamais de repli sur la valeur brute (contrairement à
     # PIECES[piece] || piece) donc toujours "" ou un glyphe fixe.
     "wsym", "bsym",

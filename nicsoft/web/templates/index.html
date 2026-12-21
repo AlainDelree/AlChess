@@ -1632,10 +1632,6 @@
     <h2 style="color:#e94560; font-size:0.9rem; margin:0.5rem 0;" data-i18n="exercices.bilan.section_lignes">— Lignes jouées par groupe —</h2>
     <div id="ex-wp-groups"></div>
   </div>
-  <div style="width:100%; max-width:50rem;">
-    <h2 style="color:#e94560; font-size:0.9rem; margin:0.5rem 0;" data-i18n="exercices.bilan.section_points_faibles">— Positions les plus ratées —</h2>
-    <div id="ex-wp-list"></div>
-  </div>
 </div>
 
 <!-- ── Écran Exercice en cours ── -->
@@ -1666,7 +1662,10 @@
       <div class="player-row exr-player-row"><span id="ex-player-top" class="exr-player-top">Noirs</span></div>
       <div class="exr-board-row">
         <div class="coord-rank" id="ex-coord-rank"></div>
-        <div id="ex-board"></div>
+        <div id="ex-board-box">
+          <div id="ex-board"></div>
+          <div id="ex-line-done-check">✓</div>
+        </div>
       </div>
       <div class="coord-file exr-coord-file" id="ex-coord-file"></div>
       <div class="player-row exr-player-row"><span id="ex-player-bottom" class="exr-player-bottom">Blancs</span></div>

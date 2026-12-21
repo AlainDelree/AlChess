@@ -1504,12 +1504,22 @@ def on_explorer_get_list(_data):
 
 @socketio.on("exercice_bilan_get")
 def on_exercice_bilan_get(data):
-    """Bilan « Mes points faibles » (issue #442) : positions les plus
-    ratées + résumé par groupe, dans la locale demandée par le client."""
+    """Bilan « Mes points faibles » (issue #442, condensé par ligne depuis
+    #448) : réussites/essais + 5 erreurs les plus fréquentes par ligne,
+    groupées par ouverture, dans la locale demandée par le client. Un champ
+    "groupe" (envoyé par le bouton 📋 d'un groupe précis, exCopyGroupBilan
+    côté JS) limite le rapport — donc son texte copiable — à ce seul groupe
+    (issue #448 : auparavant ignoré, le bouton par groupe copiait le bilan
+    GLOBAL comme le bouton "Copier le bilan" général)."""
     from nicsoft.modes.exercices import stats as ex_stats
     from nicsoft.modes.exercices.exercices import get_mes_lignes
-    locale = (data or {}).get("locale", "fr")
-    report = ex_stats.build_report(ex_stats.ExerciceStats.load(), get_mes_lignes(), locale)
+    data       = data or {}
+    locale     = data.get("locale", "fr")
+    mes_lignes = get_mes_lignes()
+    groupe     = data.get("groupe")
+    if groupe is not None:
+        mes_lignes = [l for l in mes_lignes if (l.get("nom") or "?") == groupe]
+    report = ex_stats.build_report(ex_stats.ExerciceStats.load(), mes_lignes, locale)
     emit("exercice_bilan_data", report)
 
 

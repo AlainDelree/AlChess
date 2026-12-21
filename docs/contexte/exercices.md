@@ -17,6 +17,21 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   `_finalize_line_stats()` compare `board.move_stack` (UCI) à `ligne["line"]` de chaque entrée
   de `self._lignes_for_stats` — égalité exacte requise. Pour un Drill, `_lignes_for_stats` =
   la liste réelle des lignes sélectionnées (pas l'ouverture synthétique `drill_multi`).
+- **Aucune trace sur abandon** (issue #448) : `_record_stats_success()` ne fait que buffériser
+  chaque passage de position réussi (`self._this_line_passages`) — jamais écrit dans
+  `self.data["positions"]` avant `_finalize_line_stats()`. Un abandon (`_reset_stats_passage_state()`,
+  retour menu, `exercice_retry` avant la fin) jette ce tampon : ni essai de ligne, ni passage de
+  position, même pour une position déjà réussie avant l'abandon — décision d'Alain, issue #448.
+- **Bilan condensé PAR LIGNE** (`build_report`, issue #448 — remplace l'ancien bilan par
+  position de l'issue #442) : pour chaque ligne jouée au moins une fois jusqu'au bout,
+  `ExerciceStats.line_top_errors()` agrège ses 5 erreurs les plus fréquentes (numéro de coup,
+  coup attendu, mauvais coup, nombre de fois), triées par ligne de la plus ratée à la moins
+  ratée (nombre total d'erreurs) au sein de chaque groupe. `réussites`/`essais` viennent
+  directement de `line_summary()` (`played`/`flawless`), inchangés depuis #442 — aucune
+  reconstruction nécessaire pour les données déjà enregistrées. `on_exercice_bilan_get`
+  (`server.py`) filtre désormais vraiment `mes_lignes` sur `data["groupe"]` quand ce champ est
+  fourni (bouton 📋 d'un seul groupe) — avant #448 il était ignoré, le bouton par groupe copiait
+  le bilan global comme le bouton général.
 - **Temps moyen par ligne** : moyenne des durées, pauses/imprévus exclus par seuil statistique
   (`_average_duration()` — 3× la médiane, plancher 60 s), PAS par soustraction d'un temps de
   pause instrumenté (aucun évènement pause/reprise n'existe côté Exercices). L'historique brut
@@ -34,3 +49,8 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   (persisté client en `localStorage`, jamais côté serveur) — poids 1.0..`_DRILL_PRIORITY_CAP`
   par moyenne mobile (`_ema_miss_rate`, décroît vers 1.0 après des réussites) sur les passages
   de chaque ligne encore possible à l'embranchement ; jamais appliqué si décoché ou hors Drill.
+- **Grand V de fin de ligne** (`#ex-line-done-check`, issue #448) : overlay translucide
+  superposé à `#ex-board` (dans `#ex-board-box`, jamais vidé par `exBuildBoard()`), affiché par
+  `exShowLineDoneCheck()` sur `exercice_end_of_line`, retiré par `exHideLineDoneCheck()` au début
+  de la ligne suivante (`exercice_wait_position`/`exercice_init`) ou après ~1.8 s — toujours
+  `pointer-events: none`, ne bloque jamais de clic. Rien de physique (LEDs inchangées).

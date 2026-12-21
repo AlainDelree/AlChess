@@ -9294,60 +9294,87 @@ function exRenderBilan(data) {
   if (periodeEl) periodeEl.innerHTML = _exBilanPeriodeHtml(data.reset_at);
 
   const groupsEl = document.getElementById("ex-wp-groups");
-  if (groupsEl) {
-    groupsEl.innerHTML = "";
-    if (!data.groups || !data.groups.length) {
-      groupsEl.innerHTML = `<div style="color:#556; font-size:0.85rem;">${esc(t("exercices.points_faibles.aucune_ligne"))}</div>`;
-    } else {
-      data.groups.forEach(g => {
-        const groupId = _exGroupSlug(g.nom);
-        _exGroupIdToName[groupId] = g.nom;
-        const groupTxt = esc(t("exercices.groupe.stats", {
-          played: g.played, flawless: g.flawless, duree: _exFormatDuree(g.avg_duration_sec),
-        }));
-        const row = document.createElement("div");
-        row.style.cssText = "display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid #0f3460;";
-        row.innerHTML = `
-          <span style="color:#e0e0e0; font-size:0.85rem;"><b>${esc(g.nom)}</b> — ${groupTxt}</span>
-          <span style="display:flex; gap:6px; flex-shrink:0;">
-            <button class="btn" style="margin:0; padding:4px 8px; font-size:0.72rem; background:#0f3460;"
-              onclick="exCopyGroupBilan('${groupId}')" data-i18n-title="exercices.points_faibles.copier"
-              title="${esc(t("exercices.points_faibles.copier"))}">📋</button>
-            <button class="btn" style="margin:0; padding:4px 8px; font-size:0.72rem; background:#5a2a2a;"
-              onclick="exResetGroupConfirm('${groupId}')">${esc(t("exercices.points_faibles.reset_groupe"))}</button>
-          </span>`;
-        groupsEl.appendChild(row);
-      });
-    }
+  if (!groupsEl) return;
+  groupsEl.innerHTML = "";
+  if (!data.groups || !data.groups.length) {
+    groupsEl.innerHTML = `<div style="color:#556; font-size:0.85rem;">${esc(t("exercices.points_faibles.aucune_ligne"))}</div>`;
+    return;
+  }
+  data.groups.forEach(g => {
+    const groupId = _exGroupSlug(g.nom);
+    _exGroupIdToName[groupId] = g.nom;
+    const groupTxt = esc(t("exercices.groupe.stats", {
+      played: g.played, flawless: g.flawless, duree: _exFormatDuree(g.avg_duration_sec),
+    }));
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "padding:6px 0; border-bottom:1px solid #0f3460;";
+    const header = document.createElement("div");
+    header.style.cssText = "display:flex; justify-content:space-between; align-items:center; gap:8px;";
+    header.innerHTML = `
+      <span style="color:#e0e0e0; font-size:0.85rem;"><b>${esc(g.nom)}</b> — ${groupTxt}</span>
+      <span style="display:flex; gap:6px; flex-shrink:0;">
+        <button class="btn" style="margin:0; padding:4px 8px; font-size:0.72rem; background:#0f3460;"
+          onclick="exCopyGroupBilan('${groupId}')" data-i18n-title="exercices.points_faibles.copier"
+          title="${esc(t("exercices.points_faibles.copier"))}">📋</button>
+        <button class="btn" style="margin:0; padding:4px 8px; font-size:0.72rem; background:#5a2a2a;"
+          onclick="exResetGroupConfirm('${groupId}')">${esc(t("exercices.points_faibles.reset_groupe"))}</button>
+      </span>`;
+    wrap.appendChild(header);
+    (g.lines || []).forEach(l => wrap.appendChild(_exRenderLigneBilan(l)));
+    groupsEl.appendChild(wrap);
+  });
+}
+
+// Entrée condensée d'UNE ligne personnelle dans le bilan (issue #448) —
+// réussites/essais + les 5 erreurs les plus fréquentes, une par ligne de
+// texte ; chaque erreur se déplie au clic pour montrer une miniature de la
+// position (réutilise _exMiniBoardSvg, voir ligne ~8663).
+function _exRenderLigneBilan(l) {
+  const row = document.createElement("div");
+  row.style.cssText = "margin:4px 0 6px 14px;";
+  const statsTxt = esc(t("exercices.ligne.stats", { flawless: l.flawless, played: l.played }));
+  const head = document.createElement("div");
+  head.style.cssText = "color:#cdd; font-size:0.8rem;";
+  head.innerHTML = `<b>${esc(l.label)}</b> — ${statsTxt}`;
+  row.appendChild(head);
+
+  if (!l.top_errors || !l.top_errors.length) {
+    const ok = document.createElement("div");
+    ok.style.cssText = "color:#4caf50; font-size:0.74rem; margin-top:2px;";
+    ok.textContent = t("exercices.ligne.aucune_erreur");
+    row.appendChild(ok);
+    return row;
   }
 
-  const listEl = document.getElementById("ex-wp-list");
-  if (listEl) {
-    listEl.innerHTML = "";
-    if (!data.weakpoints || !data.weakpoints.length) {
-      listEl.innerHTML = `<div style="color:#556; font-size:0.85rem;">${esc(t("exercices.points_faibles.aucune_erreur"))}</div>`;
-    } else {
-      data.weakpoints.forEach(w => {
-        const row = document.createElement("div");
-        row.style.cssText = "display:flex; gap:12px; background:#16213e; border:1px solid #0f3460; border-radius:8px; padding:10px; margin-bottom:8px; align-items:center;";
-        const mauvaisTxt = w.wrong_moves.map(m =>
-          m.count > 1 ? sanToLang(m.san) + ` (x${m.count})` : sanToLang(m.san)
-        ).join(", ");
-        const miniBoard = _exMiniBoardSvg(w.path_uci);
-        row.innerHTML = `
-          <div style="flex-shrink:0;">${miniBoard}</div>
-          <div style="font-size:0.82rem; color:#cdd;">
-            <div style="color:#778; font-size:0.74rem; margin-bottom:4px;">${esc(w.path)}</div>
-            <div>${esc(t("exercices.points_faibles.attendu", { san: sanToLang(w.expected_san) }))}</div>
-            <div>${esc(t("exercices.points_faibles.mauvais_coups", { list: mauvaisTxt }))}</div>
-            <div style="color:#8aa;">${esc(t("exercices.points_faibles.essais", {
-              a: w.first_try, b: w.second_try, c: w.third_plus,
-            }))}</div>
-          </div>`;
-        listEl.appendChild(row);
-      });
-    }
-  }
+  l.top_errors.forEach(err => {
+    const mauvais = err.count > 1
+      ? t("exercices.bilan.mauvais_coup_fois", { san: sanToLang(err.wrong_san), count: err.count })
+      : sanToLang(err.wrong_san);
+    const erreurTxt = t("exercices.ligne.erreur", {
+      move_no: err.move_no, attendu: sanToLang(err.expected_san), mauvais,
+    });
+    const errRow = document.createElement("div");
+    errRow.className = "ex-wp-err-row";
+    errRow.style.cssText = "cursor:pointer; color:#8aa; font-size:0.76rem; padding:2px 0; user-select:none;";
+    errRow.textContent = "▸ " + erreurTxt;
+    errRow.addEventListener("click", () => {
+      const next = errRow.nextElementSibling;
+      if (next && next.classList.contains("ex-wp-err-board")) {
+        const showing = next.style.display === "none";
+        next.style.display = showing ? "block" : "none";
+        errRow.textContent = (showing ? "▾ " : "▸ ") + erreurTxt;
+        return;
+      }
+      const boardEl = document.createElement("div");
+      boardEl.className = "ex-wp-err-board";
+      boardEl.style.cssText = "margin:4px 0 4px 10px;";
+      boardEl.innerHTML = _exMiniBoardSvg(err.path_uci);
+      errRow.insertAdjacentElement("afterend", boardEl);
+      errRow.textContent = "▾ " + erreurTxt;
+    });
+    row.appendChild(errRow);
+  });
+  return row;
 }
 
 // Construire l'échiquier de l'exercice
@@ -9497,6 +9524,7 @@ socket.on("exercice_init", (data) => {
   // retour dans un nouvel exercice même une fois la cause corrigée.
   const fbReset = document.getElementById("ex-feedback");
   if (fbReset) { fbReset.style.display = "none"; fbReset.textContent = ""; }
+  exHideLineDoneCheck();
   _exHumanColor = data.human_color === "black" ? "b" : "w";
   _exBoardFlipped = data.human_color === "black";
   // Retourner l'échiquier selon la couleur du joueur
@@ -9588,6 +9616,7 @@ let _exSyncPending = false;
 socket.on("exercice_wait_position", (data) => {
   _exLaunching = false;
   _exOutOfBook = false;
+  exHideLineDoneCheck();
   const btnContinuer = document.getElementById("ex-btn-continuer");
   if (btnContinuer) btnContinuer.style.display = "none";
   exRenderBoard(data.fen, null, null);
@@ -9715,7 +9744,30 @@ socket.on("exercice_end_of_line", (data) => {
     (data.can_continue ? t("exercices.instructions_fin_continuer") : t("exercices.instructions_fin_restart"));
   if (data.bilan) instr += _exBilanLigneHtml(data.bilan);
   exSetInstructions(instr);
+  exShowLineDoneCheck();
 });
+
+// Grand V translucide superposé à l'échiquier en fin de ligne (issue #448,
+// point 5) — Alain reste concentré sur l'échiquier et ne voit pas toujours
+// le message "Bravo" du cadre d'instructions en haut à gauche. Disparaît
+// tout seul après un court instant, ou au plus tard au début de la ligne
+// suivante (exercice_wait_position/exercice_init ci-dessous) ; jamais de
+// pointer-events, donc ne bloque jamais le moindre clic sur l'échiquier.
+let _exLineDoneCheckTimer = null;
+
+function exShowLineDoneCheck() {
+  const el = document.getElementById("ex-line-done-check");
+  if (!el) return;
+  el.classList.add("visible");
+  if (_exLineDoneCheckTimer) clearTimeout(_exLineDoneCheckTimer);
+  _exLineDoneCheckTimer = setTimeout(exHideLineDoneCheck, 1800);
+}
+
+function exHideLineDoneCheck() {
+  if (_exLineDoneCheckTimer) { clearTimeout(_exLineDoneCheckTimer); _exLineDoneCheckTimer = null; }
+  const el = document.getElementById("ex-line-done-check");
+  if (el) el.classList.remove("visible");
+}
 
 // Bilan de fin de ligne (issue #442) — erreurs/essais de CE passage,
 // affiché dans le cadre de fin existant (exercice_end_of_line ci-dessus).
