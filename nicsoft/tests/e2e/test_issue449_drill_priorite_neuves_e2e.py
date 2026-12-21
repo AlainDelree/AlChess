@@ -211,7 +211,9 @@ def test_bouton_remise_a_zero_par_ligne_present(wp_state):
     page = wp_state
     _montrer_points_faibles(page, _BILAN_UNE_LIGNE)
     attendu = page.evaluate("() => t('exercices.points_faibles.reset_ligne')")
-    bouton = page.locator("#ex-wp-groups button", has_text=attendu)
+    # Depuis #453, le bouton de ligne est une petite icône compacte (🗑) —
+    # le texte complet n'est plus que l'infobulle (title), repérée ici.
+    bouton = page.locator(f'#ex-wp-groups button[title="{attendu}"]')
     assert bouton.count() == 1
 
 
@@ -219,7 +221,7 @@ def test_remise_a_zero_ligne_confirmation_nomme_la_ligne_et_emet_scope_line(wp_s
     page = wp_state
     _montrer_points_faibles(page, _BILAN_UNE_LIGNE)
     attendu = page.evaluate("() => t('exercices.points_faibles.reset_ligne')")
-    page.locator("#ex-wp-groups button", has_text=attendu).click()
+    page.locator(f'#ex-wp-groups button[title="{attendu}"]').click()
     page.wait_for_selector("#modal-overlay.open", timeout=5000)
 
     sous_titre = page.locator("#modal-subtitle").inner_text()

@@ -9435,14 +9435,22 @@ function _exRenderLigneBilan(l) {
   row.style.cssText = "margin:4px 0 6px 14px;";
   const statsTxt = esc(t("exercices.ligne.stats", { flawless: l.flawless, played: l.played }));
   const head = document.createElement("div");
-  head.style.cssText = "color:#cdd; font-size:0.8rem; display:flex; justify-content:space-between; align-items:center; gap:8px;";
+  head.style.cssText = "color:#cdd; font-size:0.8rem; display:flex; justify-content:space-between; align-items:flex-start; gap:8px;";
   const headTxt = document.createElement("span");
+  headTxt.style.cssText = "flex:1 1 auto; min-width:0;";
   headTxt.innerHTML = `<b>${esc(l.label)}</b> — ${statsTxt}`;
   head.appendChild(headTxt);
   const resetBtn = document.createElement("button");
   resetBtn.className = "btn";
-  resetBtn.style.cssText = "margin:0; padding:2px 6px; font-size:0.68rem; background:#5a2a2a; flex-shrink:0;";
-  resetBtn.textContent = t("exercices.points_faibles.reset_ligne");
+  // Bouton compact à droite : ne doit jamais hériter de .btn (display:block;
+  // width:100%), sinon il écrase le texte de la ligne dans une colonne étroite
+  // (issue #453 — même défaut que #447) — flex:0 0 auto + width:auto en priorité
+  // sur .btn via le style inline, même motif que le bouton 📋 d'en-tête de groupe
+  // ci-dessous (ligne ~9089).
+  resetBtn.style.cssText = "display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:auto; margin:0; padding:0.2em 0.4em; font-size:0.85rem; line-height:1; background:#5a2a2a;";
+  resetBtn.textContent = "🗑";
+  resetBtn.title = t("exercices.points_faibles.reset_ligne");
+  resetBtn.setAttribute("data-i18n-title", "exercices.points_faibles.reset_ligne");
   resetBtn.addEventListener("click", () => exResetLineConfirm(l.source, l.label));
   head.appendChild(resetBtn);
   row.appendChild(head);
