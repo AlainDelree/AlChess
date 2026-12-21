@@ -1,17 +1,19 @@
 """
-nicsoft/tests/test_issue443_drill_priorite.py — NicLink
+nicsoft/tests/test_issue443_drill_priorite.py — AlChess
 
 Tests issue #443 : case « Jouer en priorité les lignes ratées » du Drill
 (tirage pondéré, basé sur les statistiques d'erreurs de l'issue #442).
 
-Règle de poids testée : à chaque embranchement où l'adversaire choisit, un
-coup qui mène vers une ligne récemment ratée reçoit un poids entre 1.0
-(normal) et _DRILL_PRIORITY_CAP (plafond), calculé par une moyenne mobile
-sur les derniers passages de cette ligne — jamais toute l'historique, donc
-des réussites répétées le font redescendre progressivement vers 1.0.
+Réécrit par l'issue #456 : le tirage pondéré porte désormais sur UNE ligne
+entière du groupe (DrillSession._pick_drill_line/_line_weight), tirée une
+seule fois au début de chaque passage — plus un poids par embranchement
+(ancien DrillSession._fork_weight, qui favorisait mécaniquement les groupes
+se ramifiant tôt/souvent). La formule de poids (1.0 normal, jusqu'à
+_DRILL_PRIORITY_CAP, moyenne mobile qui redescend après des réussites) est
+inchangée, seule son application devient par ligne.
 
 Tout le tirage est testé sans dépendre du hasard réel : soit en appelant
-directement DrillSession._fork_weight (pur, aucun aléa), soit en
+directement DrillSession._line_weight (pur, aucun aléa), soit en
 monkeypatchant le module random (singleton global — un `import random`
 local dans exercices.py référence le même objet).
 
@@ -47,7 +49,7 @@ def _ligne(source, nom, line, camp="white", init=None):
 
 
 def _make_drill(lignes, prioritize_missed=True):
-    """Construit un DrillSession prêt pour _fork_weight/_pick_book_move,
+    """Construit un DrillSession prêt pour _line_weight/_pick_drill_line,
     sans passer par run() (pas de thread, pas de plateau réel)."""
     session = DrillSession(VirtualBoard(), lignes, "white", prioritize_missed=prioritize_missed)
     session._stats = ex_stats.ExerciceStats.load()
@@ -68,6 +70,12 @@ def _board_after_d4():
     return board
 
 
+def _apply(board, uci):
+    b = board.copy()
+    b.push(chess.Move.from_uci(uci))
+    return b
+
+
 def _record_passages(stats, pos_key, line_key, n, missed):
     """Enregistre n passages identiques (ratés si missed, réussis sinon)."""
     for _ in range(n):
@@ -79,9 +87,8 @@ def _record_passages(stats, pos_key, line_key, n, missed):
 
 def test_poids_normal_quand_aucune_stat_enregistree(isole_stats):
     session = _make_drill([_LIGNE_A, _LIGNE_B])
-    board = _board_after_d4()
-    assert session._fork_weight(board, chess.Move.from_uci("d7d5")) == pytest.approx(1.0)
-    assert session._fork_weight(board, chess.Move.from_uci("g8f6")) == pytest.approx(1.0)
+    assert session._line_weight(_LIGNE_A) == pytest.approx(1.0)
+    assert session._line_weight(_LIGNE_B) == pytest.approx(1.0)
 
 
 # ── Poids plus fort pour une ligne ratée, jamais nul pour l'autre ──────────────
@@ -92,18 +99,12 @@ def test_poids_plus_fort_pour_la_ligne_ratee(isole_stats):
     pos_key_a = ex_stats.position_key(_apply(board, "d7d5"))
     _record_passages(session._stats, pos_key_a, "a.pgn", n=3, missed=True)
 
-    poids_a = session._fork_weight(board, chess.Move.from_uci("d7d5"))
-    poids_b = session._fork_weight(board, chess.Move.from_uci("g8f6"))
+    poids_a = session._line_weight(_LIGNE_A)
+    poids_b = session._line_weight(_LIGNE_B)
 
     assert poids_a > poids_b
     assert poids_b == pytest.approx(1.0)  # jamais ratée → poids normal, jamais nul
     assert poids_a > 1.0
-
-
-def _apply(board, uci):
-    b = board.copy()
-    b.push(chess.Move.from_uci(uci))
-    return b
 
 
 # ── Poids plafonné même après de nombreux ratés d'affilée ───────────────────
@@ -114,7 +115,7 @@ def test_poids_plafonne_meme_apres_beaucoup_de_rates(isole_stats):
     pos_key_a = ex_stats.position_key(_apply(board, "d7d5"))
     _record_passages(session._stats, pos_key_a, "a.pgn", n=50, missed=True)
 
-    poids_a = session._fork_weight(board, chess.Move.from_uci("d7d5"))
+    poids_a = session._line_weight(_LIGNE_A)
 
     assert poids_a < _DRILL_PRIORITY_CAP          # jamais dépassé (asymptote)
     assert poids_a > _DRILL_PRIORITY_CAP - 0.1     # mais s'en approche fortement
@@ -127,13 +128,13 @@ def test_retour_progressif_apres_reussites_repetees(isole_stats):
     board = _board_after_d4()
     pos_key_a = ex_stats.position_key(_apply(board, "d7d5"))
     _record_passages(session._stats, pos_key_a, "a.pgn", n=5, missed=True)
-    poids_apres_rates = session._fork_weight(board, chess.Move.from_uci("d7d5"))
+    poids_apres_rates = session._line_weight(_LIGNE_A)
     assert poids_apres_rates > 2.0
 
     poids_precedent = poids_apres_rates
     for _ in range(8):
         _record_passages(session._stats, pos_key_a, "a.pgn", n=1, missed=False)
-        poids_courant = session._fork_weight(board, chess.Move.from_uci("d7d5"))
+        poids_courant = session._line_weight(_LIGNE_A)
         assert poids_courant < poids_precedent  # redescend à CHAQUE réussite, jamais d'un coup
         poids_precedent = poids_courant
 
@@ -148,20 +149,19 @@ def test_poids_egaux_apres_remise_a_zero(isole_stats):
     board = _board_after_d4()
     pos_key_a = ex_stats.position_key(_apply(board, "d7d5"))
     _record_passages(session._stats, pos_key_a, "a.pgn", n=10, missed=True)
-    assert session._fork_weight(board, chess.Move.from_uci("d7d5")) > 1.0
+    assert session._line_weight(_LIGNE_A) > 1.0
 
     session._stats.reset(None)
 
-    assert session._fork_weight(board, chess.Move.from_uci("d7d5")) == pytest.approx(1.0)
-    assert session._fork_weight(board, chess.Move.from_uci("g8f6")) == pytest.approx(1.0)
+    assert session._line_weight(_LIGNE_A) == pytest.approx(1.0)
+    assert session._line_weight(_LIGNE_B) == pytest.approx(1.0)
 
 
 # ── Case décochée : tirage inchangé (poids égaux, random.choice) ────────────
 
 def test_case_decochee_tirage_inchange(isole_stats, monkeypatch):
     session = _make_drill([_LIGNE_A, _LIGNE_B], prioritize_missed=False)
-    board = _board_after_d4()
-    pos_key_a = ex_stats.position_key(_apply(board, "d7d5"))
+    pos_key_a = ex_stats.position_key(_apply(_board_after_d4(), "d7d5"))
     _record_passages(session._stats, pos_key_a, "a.pgn", n=10, missed=True)  # ratée, sans effet
 
     def _refuse_uniform(a, b):
@@ -175,21 +175,21 @@ def test_case_decochee_tirage_inchange(isole_stats, monkeypatch):
         return real_choice(seq)
     monkeypatch.setattr(random, "choice", _tracking_choice)
 
-    move = session._pick_book_move(board)
-    assert move is not None
+    ligne = session._pick_drill_line()
+    assert ligne is not None
     assert len(chosen) == 1  # bien passé par le tirage à poids égaux d'origine
+    assert chosen[0] == [_LIGNE_A, _LIGNE_B]  # tirage sur les LIGNES, pas un coup
 
 
 # ── Case cochée : tirage pondéré, vérifié sans dépendre du hasard réel ──────
 
 def test_case_cochee_tirage_pondere_sans_alea(isole_stats, monkeypatch):
     session = _make_drill([_LIGNE_A, _LIGNE_B], prioritize_missed=True)
-    board = _board_after_d4()
-    pos_key_a = ex_stats.position_key(_apply(board, "d7d5"))
+    pos_key_a = ex_stats.position_key(_apply(_board_after_d4(), "d7d5"))
     _record_passages(session._stats, pos_key_a, "a.pgn", n=10, missed=True)
 
-    weight_a = session._fork_weight(board, chess.Move.from_uci("d7d5"))
-    weight_b = session._fork_weight(board, chess.Move.from_uci("g8f6"))
+    weight_a = session._line_weight(_LIGNE_A)
+    weight_b = session._line_weight(_LIGNE_B)
     total = weight_a + weight_b
 
     captured_bounds = {}
@@ -200,11 +200,10 @@ def test_case_cochee_tirage_pondere_sans_alea(isole_stats, monkeypatch):
     monkeypatch.setattr(random, "choice", lambda seq: (_ for _ in ()).throw(
         AssertionError("random.choice ne doit jamais être appelé case cochée")))
 
-    move = session._pick_book_move(board)
+    ligne = session._pick_drill_line()
 
     assert captured_bounds["bounds"] == pytest.approx((0.0, total))
-    # Entrées dans l'ordre du livre virtuel : d7d5 (a.pgn) ou g8f6 (b.pgn) — le
-    # tirage "juste sous la borne haute" doit retomber sur la DERNIÈRE entrée
-    # parcourue (celle dont le cumul atteint `total`), peu importe laquelle.
-    entries = session._get_book_moves(board)
-    assert move == entries[-1].move
+    # Ordre du groupe : a.pgn ou b.pgn — le tirage "juste sous la borne haute"
+    # doit retomber sur la DERNIÈRE ligne parcourue (celle dont le cumul
+    # atteint `total`), peu importe laquelle.
+    assert ligne == [_LIGNE_A, _LIGNE_B][-1]

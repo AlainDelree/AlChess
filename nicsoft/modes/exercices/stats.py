@@ -109,7 +109,10 @@ def _ema_miss_rate(passages: list, decay: float) -> float:
     Drill (DrillSession._fork_weight, issue #443). Un passage réussi
     plusieurs fois de suite fait redescendre le score progressivement
     plutôt que d'un coup, et un très vieux passage raté finit par ne plus
-    peser dans le score."""
+    peser dans le score. Depuis l'issue #456, DrillSession._line_weight
+    (renommée depuis _fork_weight) applique ce score à une ligne entière
+    tirée une fois par passage, plus à un embranchement partagé par
+    plusieurs lignes."""
     score = 0.0
     for p in passages:
         missed = 1.0 if p.get("attempts", 1) > 1 else 0.0
@@ -264,14 +267,19 @@ class ExerciceStats:
         """Score de rate récent (0..1) d'une ligne personnelle, pour le
         tirage pondéré du Drill — la pire des positions encore associées à
         cette ligne (`line_keys` des passages, voir position_key), calculée
-        UNIQUEMENT sur les passages où cette ligne était possible (une
-        position partagée par plusieurs lignes ne fait pas hériter les
-        ratés d'une ligne à l'autre). 0 si la ligne n'a aucun passage
-        enregistré (jamais jouée, ou statistiques remises à zéro) — elle
-        garde alors le poids normal."""
+        UNIQUEMENT sur les passages où cette ligne était la SEULE possible
+        (`line_keys == [line_key]` — une position partagée par plusieurs
+        lignes ne fait pas hériter les ratés d'une ligne à l'autre). Un
+        passage enregistré avant l'issue #456, quand plusieurs lignes du
+        groupe pouvaient encore être en cours à la fois (`line_keys` à
+        plusieurs entrées), est ignoré ici : on ne sait plus laquelle était
+        réellement jouée, et le compter pour chacune gonflerait leur score
+        à tort (voir _line_error_rows ci-dessous, même choix). 0 si la
+        ligne n'a aucun passage non ambigu enregistré (jamais jouée, ou
+        statistiques remises à zéro) — elle garde alors le poids normal."""
         best = 0.0
         for pos in self.data["positions"].values():
-            passages = [p for p in pos.get("passages", []) if line_key in p.get("line_keys", [])]
+            passages = [p for p in pos.get("passages", []) if p.get("line_keys", []) == [line_key]]
             if not passages:
                 continue
             score = _ema_miss_rate(passages, decay)
@@ -315,12 +323,17 @@ class ExerciceStats:
         """Erreurs agrégées PAR LIGNE (issue #448) — une ligne de résultat
         par (position, mauvais coup), triée de la plus fréquente à la moins
         fréquente. Ne regarde, pour chaque position, que les passages où
-        `line_key` était encore une ligne possible (`position_key` : une
-        position partagée par plusieurs lignes ne mélange pas leurs
-        statistiques respectives)."""
+        `line_key` était la SEULE ligne possible (`line_keys == [line_key]`
+        — une position partagée par plusieurs lignes ne mélange pas leurs
+        statistiques respectives). Un passage antérieur à l'issue #456,
+        enregistré avec plusieurs lignes encore possibles à la fois, est
+        ignoré plutôt que compté pour chacune d'elles : il n'indique plus
+        de façon fiable laquelle était réellement en cours, et l'afficher
+        sous toutes dupliquerait l'erreur (c'était le bug n°2 de l'issue
+        #456) — choix documenté dans docs/contexte/exercices.md."""
         rows = []
         for pos_key, pos in self.data["positions"].items():
-            passages = [p for p in pos.get("passages", []) if line_key in p.get("line_keys", [])]
+            passages = [p for p in pos.get("passages", []) if p.get("line_keys", []) == [line_key]]
             if not passages:
                 continue
             wrong_counts: dict = {}
@@ -369,7 +382,7 @@ class ExerciceStats:
         coup joué), triée de la plus fréquente à la moins fréquente."""
         rows = []
         for pos_key, pos in self.data["positions"].items():
-            passages = [p for p in pos.get("passages", []) if line_key in p.get("line_keys", [])]
+            passages = [p for p in pos.get("passages", []) if p.get("line_keys", []) == [line_key]]
             if not passages:
                 continue
             good_counts: dict = {}

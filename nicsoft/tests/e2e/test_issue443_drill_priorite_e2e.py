@@ -5,7 +5,7 @@ Issue #443 : case « Jouer en priorité les lignes ratées », onglet
 ★ Mes lignes de l'écran Exercices — décochée par défaut, retenue entre les
 séances (localStorage, même mécanisme que niclink_show_legal), et son état
 transmis au serveur dans l'action "start_drill" (champ prioritize_missed).
-Le tirage pondéré lui-même (Python, DrillSession._fork_weight) est testé
+Le tirage pondéré lui-même (Python, DrillSession._line_weight) est testé
 sans navigateur dans test_issue443_drill_priorite.py.
 
 Page/session socket.io PARTAGÉES avec les autres fichiers e2e (fixture

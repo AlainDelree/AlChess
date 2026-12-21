@@ -10,7 +10,7 @@ Issue #449, écran Exercices / onglet ★ Mes lignes :
   - bouton d'aide « ? » commun aux deux cases (modal informatif) ;
   - bouton de remise à zéro par LIGNE dans l'écran « Mes points faibles ».
 
-Le tirage pondéré lui-même (Python, DrillSession._fork_weight) et le
+Le tirage pondéré lui-même (Python, DrillSession._line_weight) et le
 handler socketio exercice_stats_reset(scope="line") sont testés sans
 navigateur dans test_issue449_drill_priorite_neuves.py.
 

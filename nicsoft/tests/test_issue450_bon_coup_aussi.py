@@ -404,17 +404,21 @@ def test_build_report_separe_bons_coups_aussi_des_erreurs(isole_stats):
 
 
 def test_line_top_good_moves_isole_par_ligne(isole_stats):
-    """Même isolation par ligne que line_top_errors (issue #442/#448) :
-    une position partagée ne mélange pas les "bons coups aussi" d'une
-    ligne avec ceux d'une autre."""
+    """Même isolation par ligne que line_top_errors (issue #442/#448),
+    renforcée par l'issue #456 : un passage ambigu (`line_keys` à
+    plusieurs entrées — l'ancien tirage du Drill, coup par coup, ne savait
+    pas laquelle des lignes partageant la position était réellement
+    jouée) est ignoré par cet affichage plutôt que compté pour chacune des
+    lignes qu'il liste, pour ne jamais dupliquer un « bon coup aussi »
+    sous plusieurs lignes."""
     es = ex_stats.ExerciceStats.load()
     es.record_passage("posA", ["d2d4"], "d7d5", [], ["a.pgn"], good_ucis=["g8f6"])
-    es.record_passage("posA", ["d2d4"], "d7d5", [], ["a.pgn", "b.pgn"], good_ucis=["g8f6", "e7e6"])
+    es.record_passage("posA", ["d2d4"], "d7d5", [], ["a.pgn", "b.pgn"], good_ucis=["g8f6", "e7e6"])  # ambigu, legacy
 
     top_a, total_a = es.line_top_good_moves("a.pgn")
-    assert total_a == 3
-    assert top_a[0]["played_san"] == "Nf6" and top_a[0]["count"] == 2
+    assert total_a == 1  # le passage ambigu (legacy) n'est jamais compté ici
+    assert top_a[0]["played_san"] == "Nf6" and top_a[0]["count"] == 1
 
     top_b, total_b = es.line_top_good_moves("b.pgn")
-    assert total_b == 2  # seul le passage où b.pgn était encore possible compte
-    assert {g["played_san"] for g in top_b} == {"Nf6", "e6"}
+    assert total_b == 0  # b.pgn n'a aucun passage NON ambigu → jamais affichée, jamais dupliquée
+    assert top_b == []

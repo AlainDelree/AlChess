@@ -1499,40 +1499,12 @@ def common_init_moves(lignes: list[dict]) -> list[str]:
     return common
 
 
-def build_virtual_book(lignes: list[dict]) -> dict[str, list[str]]:
-    """
-    Construit un livre virtuel depuis une liste de lignes PGN.
-    Retourne un dict {fen_key: [uci_move, ...]} où fen_key est le FEN
-    de la position (sans horloge), et les valeurs sont les coups possibles.
-    """
-    import chess
-    book = {}
-    for ligne in lignes:
-        moves = ligne.get("line", ligne.get("init", []))
-        board = chess.Board()
-        for i, uci in enumerate(moves):
-            try:
-                move = chess.Move.from_uci(uci)
-                if move not in board.legal_moves:
-                    break
-                key = board.board_fen() + ("w" if board.turn == chess.WHITE else "b")
-                if key not in book:
-                    book[key] = []
-                if uci not in book[key]:
-                    book[key].append(uci)
-                board.push(move)
-            except Exception as e:
-                logger.warning(f"build_virtual_book : construction interrompue : {e}")
-                break
-    return book
-
-
-# Issue #443 : poids maximum d'un coup menant vers une ligne/position
-# récemment ratée, par rapport au poids normal (1.0) — garde de la variété
-# même quand une ligne est très ratée, au lieu de ne plus jouer qu'elle.
+# Issue #443 : poids maximum d'une ligne récemment ratée, par rapport au
+# poids normal (1.0) — garde de la variété même quand une ligne est très
+# ratée, au lieu de ne plus jouer qu'elle.
 _DRILL_PRIORITY_CAP = 4.0
 
-# Vitesse d'oubli du score de rate récent (voir DrillSession._fork_weight) —
+# Vitesse d'oubli du score de rate récent (voir DrillSession._line_weight) —
 # poids du dernier passage dans la moyenne mobile : plus proche de 1, une
 # poignée de réussites d'affilée suffit à faire redescendre le poids vers
 # la normale ; plus proche de 0, l'historique ancien compte plus longtemps.
@@ -1556,7 +1528,10 @@ _BON_COUP_AUSSI_TIME_LIMIT = 0.5
 class DrillSession(ExerciceSession):
     """
     Session de drill multi-lignes.
-    Utilise un livre virtuel construit depuis les lignes sélectionnées.
+    Tire UNE ligne entière du groupe au début de chaque passage
+    (_pick_drill_line, issue #456) et la suit jusqu'à sa fin — jamais un
+    livre fusionné indexé par position, qui faussait le tirage et
+    empêchait certaines lignes courtes de se terminer (voir _get_book_moves).
     """
 
     def __init__(self, nl_inst, lignes: list[dict],
@@ -1577,7 +1552,6 @@ class DrillSession(ExerciceSession):
             "source":       "drill",
         }
         super().__init__(nl_inst, ouverture, human_color, variete=1, engine=engine)
-        self._virtual_book = build_virtual_book(lignes)
         self._init_only    = True  # désactive le livre Polyglot
         # Issue #442 : les statistiques s'enregistrent par ligne personnelle
         # réelle (chacune avec son propre "source"), pas sur l'ouverture
@@ -1588,86 +1562,128 @@ class DrillSession(ExerciceSession):
         self._prioritize_missed = bool(prioritize_missed)
         # Issue #449 : case « Jouer en priorité les lignes jamais jouées » —
         # indépendante de la précédente, combinable avec elle (voir
-        # _fork_weight ci-dessous).
+        # _line_weight ci-dessous).
         self._prioritize_new    = bool(prioritize_new)
+        # Issue #456 : la ligne tirée pour CE passage (un seul
+        # membre de `self._lignes_for_stats`) — voir _pick_drill_line.
+        # Tirée au tout début de chaque passage (_reset_stats_passage_state
+        # ci-dessous), jamais recalculée coup par coup : l'ancien tirage
+        # (un choix indépendant à CHAQUE embranchement, voir _get_book_moves
+        # d'avant cette issue) favorisait mécaniquement les groupes de
+        # lignes qui se ramifient tôt/souvent, au lieu de donner la même
+        # chance de base à chaque ligne entière du groupe.
+        self._current_line_ligne: dict | None = None
+
+    def _reset_stats_passage_state(self) -> None:
+        """Comme la classe de base, en tirant EN PLUS la ligne qui sera
+        suivie pour ce passage (issue #456) — un tirage par ligne
+        entière, jamais coup par coup (voir _pick_drill_line)."""
+        super()._reset_stats_passage_state()
+        self._current_line_ligne = self._pick_drill_line()
+
+    def _pick_drill_line(self) -> dict | None:
+        """Tire UNE ligne entière parmi `self._lignes_for_stats`, à poids
+        égaux (comportement d'origine : chaque ligne du groupe a la même
+        chance de base, quelle que soit la forme de son arbre de coups —
+        issue #456) ou pondérée vers les lignes récemment ratées et/ou
+        jamais jouées si l'une des cases correspondantes est cochée (issues
+        #443 et #449, voir _line_weight)."""
+        import random
+        lignes = self._lignes_for_stats
+        if not lignes:
+            return None
+        if not self._prioritize_missed and not self._prioritize_new:
+            # Tirage de la ligne à jouer, jamais un secret
+            return random.choice(lignes)  # noqa: S311  # nosec B311
+        weights = [self._line_weight(l) for l in lignes]
+        total = sum(weights)
+        # Tirage de la ligne à jouer, jamais un secret
+        r = random.uniform(0.0, total)  # noqa: S311  # nosec B311
+        cumul = 0.0
+        for ligne, weight in zip(lignes, weights):
+            cumul += weight
+            if r < cumul:
+                return ligne
+        return lignes[-1]
+
+    def _line_weight(self, ligne: dict) -> float:
+        """Poids d'une ligne entière selon les cases cochées : 1.0 (poids
+        normal) si aucune règle active ne la favorise, jusqu'à
+        _DRILL_PRIORITY_CAP si l'une d'elles la favorise au maximum — jamais
+        moins que 1.0, pour qu'une ligne jamais favorisée garde toujours une
+        vraie chance d'être tirée.
+
+        « Lignes ratées » (issue #443) : score = moyenne mobile de rate
+        récent (0..1) de CETTE ligne, qui redescend progressivement vers 0
+        après des réussites — jamais toute l'historique.
+
+        « Lignes jamais jouées » (issue #449) : score = 1.0 tant que cette
+        ligne n'a jamais été terminée une seule fois
+        (ExerciceStats.line_ever_played), 0.0 dès qu'elle l'a été —
+        contrairement à la règle précédente, ce score ne redescend jamais
+        progressivement, il bascule net à sa 1ère fin de ligne.
+
+        Les deux cases cochées ensemble ne s'additionnent pas : le score
+        retenu est le plus grand des deux (une ligne neuve pèse alors
+        autant qu'une ligne très ratée, jamais plus). Même formule que
+        l'ancien DrillSession._fork_weight (issue #456 : appliquée
+        directement à la ligne tirée, plus à un embranchement partagé par
+        plusieurs lignes — cause du tirage déséquilibré d'origine)."""
+        if self._stats is None:
+            return 1.0
+        key = ligne.get("source")
+        if not key:
+            return 1.0
+        score = 0.0
+        if self._prioritize_missed:
+            score = max(score, self._stats.line_recent_miss_score(key, _DRILL_PRIORITY_DECAY))
+        if self._prioritize_new and not self._stats.line_ever_played(key):
+            score = 1.0
+        return 1.0 + score * (_DRILL_PRIORITY_CAP - 1.0)
 
     def _get_book_moves(self, board) -> list:
-        """Cherche dans le livre virtuel les coups possibles pour la position."""
-        key = board.board_fen() + ("w" if board.turn == chess.WHITE else "b")
-        moves_uci = self._virtual_book.get(key, [])
-        if not moves_uci:
+        """Le seul coup suivant de la ligne tirée pour ce passage (issue
+        #456) — jamais un choix fusionné entre les coups possibles de
+        PLUSIEURS lignes à la position courante. Une fois la ligne tirée
+        (_pick_drill_line), l'adversaire ET le joueur suivent ses coups
+        jusqu'à la fin de CETTE ligne (liste épuisée, _is_in_book devient
+        faux), même si sa position finale est partagée avec une ligne plus
+        longue : la ligne courte s'arrête bien là où elle s'arrête, sans
+        être allongée par les coups d'une autre ligne qui transposerait sur
+        la même position (indice supplémentaire du point 1 de l'issue #456
+        — les deux lignes courtes 4.Bf4 qui ne « sortaient » jamais dans
+        les statistiques, faute de pouvoir se terminer sur une position
+        partagée avec les lignes plus longues)."""
+        ligne = self._current_line_ligne
+        if ligne is None:
+            return []
+        moves = ligne.get("line", ligne.get("init", []))
+        n = len(board.move_stack)
+        if n >= len(moves):
+            return []
+        try:
+            move = chess.Move.from_uci(moves[n])
+        except Exception as e:
+            logger.debug(f"DrillSession._get_book_moves : coup invalide : {e}")
+            return []
+        if move not in board.legal_moves:
             return []
 
         class _FakeEntry:
             def __init__(self, m): self.move = m; self.weight = 1
 
-        result = []
-        for uci in moves_uci:
-            try:
-                move = chess.Move.from_uci(uci)
-                if move in board.legal_moves:
-                    result.append(_FakeEntry(move))
-            except Exception as e:
-                logger.debug(f"DrillSession._get_book_moves : coup invalide : {e}")
-        return result
+        return [_FakeEntry(move)]
 
-    def _pick_book_move(self, board) -> chess.Move | None:
-        """Choisit parmi les coups du livre virtuel — au hasard à poids
-        égaux (comportement d'origine), ou pondéré vers les lignes/positions
-        récemment ratées et/ou jamais jouées si l'une des deux cases
-        correspondantes est cochée (issues #443 et #449, voir _fork_weight)."""
-        import random
-        entries = self._get_book_moves(board)
-        if not entries:
-            return None
-        if not self._prioritize_missed and not self._prioritize_new:
-            # Pondération du choix d'ouverture, jamais un secret
-            return random.choice(entries).move  # noqa: S311  # nosec B311
-        weights = [self._fork_weight(board, e.move) for e in entries]
-        total = sum(weights)
-        # Pondération du choix d'ouverture, jamais un secret
-        r = random.uniform(0.0, total)  # noqa: S311  # nosec B311
-        cumul = 0.0
-        for entry, weight in zip(entries, weights):
-            cumul += weight
-            if r < cumul:
-                return entry.move
-        return entries[-1].move
-
-    def _fork_weight(self, board, move: chess.Move) -> float:
-        """Poids d'un coup adverse à un embranchement du Drill selon les
-        cases cochées : 1.0 (poids normal) si aucune règle active ne
-        favorise une ligne menée par ce coup, jusqu'à _DRILL_PRIORITY_CAP
-        si l'une d'elles la favorise au maximum — jamais moins que 1.0, pour
-        qu'une ligne jamais favorisée garde toujours une vraie chance d'être
-        jouée.
-
-        « Lignes ratées » (issue #443) : score = moyenne mobile de rate
-        récent (0..1), qui redescend progressivement vers 0 après des
-        réussites — jamais toute l'historique.
-
-        « Lignes jamais jouées » (issue #449) : score = 1.0 tant qu'aucune
-        des lignes menées par ce coup n'a été terminée une seule fois
-        (ExerciceStats.line_ever_played), 0.0 dès qu'une ligne a été jouée
-        jusqu'au bout — contrairement à la règle précédente, ce score ne
-        redescend jamais progressivement, il bascule net à la 1ère fin de
-        ligne.
-
-        Les deux cases cochées ensemble ne s'additionnent pas : le score
-        retenu est le plus grand des deux (une ligne neuve pèse alors
-        autant qu'une ligne très ratée, jamais plus)."""
-        if self._stats is None:
-            return 1.0
-        played = [m.uci() for m in board.move_stack] + [move.uci()]
-        line_keys = self._stats_possible_lines(played)
-        if not line_keys:
-            return 1.0
-        score = 0.0
-        if self._prioritize_missed:
-            score = max(score, max(
-                self._stats.line_recent_miss_score(k, _DRILL_PRIORITY_DECAY) for k in line_keys
-            ))
-        if self._prioritize_new:
-            if any(not self._stats.line_ever_played(k) for k in line_keys):
-                score = 1.0
-        return 1.0 + score * (_DRILL_PRIORITY_CAP - 1.0)
+    def _stats_possible_lines(self, played: list[str] | None = None) -> list[str]:
+        """Pendant un Drill, la ligne « encore possible » est TOUJOURS
+        exactement celle tirée pour ce passage (issue #456) — jamais
+        l'ensemble des lignes du groupe partageant le même préfixe de coups
+        (ExerciceSession._stats_possible_lines ci-dessus), qui faisait
+        apparaître une même erreur sous CHAQUE ligne passant par cette
+        position dans « Mes points faibles », même quand une seule ligne
+        était réellement en cours (issue #456, bug n°2)."""
+        ligne = self._current_line_ligne
+        if ligne is None:
+            return []
+        key = ligne.get("source")
+        return [key] if key else []

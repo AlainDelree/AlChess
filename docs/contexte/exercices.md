@@ -44,17 +44,28 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   `nicsoft/web/static/i18n/<locale>.json` (jamais de texte dupliqué en dur) — c'est le seul
   texte applicatif produit côté serveur plutôt que par `t()` JS, car il doit être un texte brut
   complet (presse-papiers), pas un fragment DOM.
-- **Tirage pondéré « lignes ratées en priorité » du Drill** (`DrillSession._fork_weight`,
-  `ExerciceStats.line_recent_miss_score`, issue #443) : coché via `#ex-drill-priorite`
-  (persisté client en `localStorage`, jamais côté serveur) — poids 1.0..`_DRILL_PRIORITY_CAP`
-  par moyenne mobile (`_ema_miss_rate`, décroît vers 1.0 après des réussites) sur les passages
-  de chaque ligne encore possible à l'embranchement ; jamais appliqué si décoché ou hors Drill.
+- **Tirage du Drill PAR LIGNE ENTIÈRE, jamais par embranchement** (`DrillSession._pick_drill_line`,
+  appelée une fois par passage dans `_reset_stats_passage_state`, issue #456 — remplace l'ancien
+  livre virtuel fusionné indexé par position) : une ligne tirée parmi `_lignes_for_stats` dicte
+  tous les coups (adversaire ET joueur) jusqu'à SA fin (`_get_book_moves` indexe le N-ième coup de
+  la ligne tirée, jamais une position) ; `_stats_possible_lines` renvoie alors toujours cette seule
+  ligne. Corrige 2 bugs : tirage déséquilibré (un choix par embranchement favorisait les groupes se
+  ramifiant tôt) et lignes courtes qui ne se terminaient jamais (position finale partagée par
+  transposition avec une ligne plus longue → elle en empruntait les coups). Anciennes statistiques
+  à `line_keys` multiples (plusieurs lignes possibles à la fois) : ambiguës, ignorées par
+  `line_top_errors`/`line_top_good_moves`/`line_recent_miss_score` (comparaison stricte
+  `line_keys == [line_key]`) plutôt que dupliquées sous chaque ligne — jamais migrées.
+- **Tirage pondéré « lignes ratées en priorité » du Drill** (`DrillSession._line_weight`,
+  `ExerciceStats.line_recent_miss_score`, issue #443, appliqué PAR LIGNE depuis #456) : coché via
+  `#ex-drill-priorite` (persisté client en `localStorage`, jamais côté serveur) — poids
+  1.0..`_DRILL_PRIORITY_CAP` par moyenne mobile (`_ema_miss_rate`, décroît vers 1.0 après des
+  réussites) sur les passages de la ligne ; jamais appliqué si décoché ou hors Drill.
 - **Case indépendante « lignes jamais jouées »** (`#ex-drill-priorite-neuves`,
   `DrillSession._prioritize_new`, `ExerciceStats.line_ever_played`, issue #449) : poids
-  `_DRILL_PRIORITY_CAP` net (pas de moyenne mobile) tant qu'aucune des lignes menées par le coup
-  n'a été terminée une seule fois ; retombe à 1.0 dès la 1ère fin de ligne (abandon exclu, même
-  notion que `_finalize_line_stats`). Combinable avec la case « lignes ratées » : `_fork_weight`
-  retient le MAX des deux scores, jamais leur somme. Même mécanisme `localStorage` indépendant
+  `_DRILL_PRIORITY_CAP` net (pas de moyenne mobile) tant que la ligne tirée n'a jamais été
+  terminée une seule fois ; retombe à 1.0 dès sa 1ère fin de ligne (abandon exclu, même notion
+  que `_finalize_line_stats`). Combinable avec la case « lignes ratées » : `_line_weight` retient
+  le MAX des deux scores, jamais leur somme. Même mécanisme `localStorage` indépendant
   (`niclink_drill_prioritize_new`). Aide « ? » commune aux deux cases : modal i18n
   `exercices.drill.aide_*`, même pattern que `ouvrirAidePanier()`.
 - **Remise à zéro par ligne** (`exercice_stats_reset` avec `scope: "line", source: <clé>`,

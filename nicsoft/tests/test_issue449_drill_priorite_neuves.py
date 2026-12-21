@@ -5,10 +5,12 @@ Issue #449 : case indépendante « Jouer en priorité les lignes jamais
 jouées » du Drill, aide « ? » (texte i18n) et remise à zéro d'une seule
 ligne.
 
-Règle testée (DrillSession._fork_weight / _prioritize_new) : une ligne qui
-n'a encore jamais été terminée (ExerciceStats.line_ever_played) reçoit le
-poids maximal _DRILL_PRIORITY_CAP, net (contrairement à la moyenne mobile de
-la case « lignes ratées », issue #443) — dès qu'elle a été jouée une fois
+Règle testée (DrillSession._line_weight / _prioritize_new — renommée
+depuis _fork_weight par l'issue #456, qui fait porter le tirage pondéré sur
+UNE ligne entière plutôt que sur chaque embranchement) : une ligne qui n'a
+encore jamais été terminée (ExerciceStats.line_ever_played) reçoit le poids
+maximal _DRILL_PRIORITY_CAP, net (contrairement à la moyenne mobile de la
+case « lignes ratées », issue #443) — dès qu'elle a été jouée une fois
 (même avec des erreurs), elle retombe au poids normal 1.0. Une ligne
 abandonnée (jamais finalisée, voir #448) reste "jamais jouée". Les deux
 cases cochées ensemble ne s'additionnent pas : le poids retenu est le MAX
@@ -108,15 +110,14 @@ def test_line_ever_played_redevient_faux_apres_reset(isole_stats):
     assert es.line_ever_played("a.pgn") is False
 
 
-# ── Poids « lignes jamais jouées » (pur, _fork_weight) ──────────────────────
+# ── Poids « lignes jamais jouées » (pur, _line_weight) ──────────────────────
 
 def test_ligne_jamais_jouee_recoit_le_poids_maximal(isole_stats):
     session = _make_drill([_LIGNE_A, _LIGNE_B])
     session._stats.record_line("b.pgn", "Groupe B", True, 10)  # b.pgn déjà jouée, pas a.pgn
-    board = _board_after_d4()
 
-    poids_a = session._fork_weight(board, chess.Move.from_uci("d7d5"))
-    poids_b = session._fork_weight(board, chess.Move.from_uci("g8f6"))
+    poids_a = session._line_weight(_LIGNE_A)
+    poids_b = session._line_weight(_LIGNE_B)
 
     assert poids_a == pytest.approx(_DRILL_PRIORITY_CAP)
     assert poids_b == pytest.approx(1.0)
@@ -124,19 +125,17 @@ def test_ligne_jamais_jouee_recoit_le_poids_maximal(isole_stats):
 
 def test_ligne_redevient_normale_apres_une_partie_terminee(isole_stats):
     session = _make_drill([_LIGNE_A, _LIGNE_B])
-    board = _board_after_d4()
-    assert session._fork_weight(board, chess.Move.from_uci("d7d5")) == pytest.approx(_DRILL_PRIORITY_CAP)
+    assert session._line_weight(_LIGNE_A) == pytest.approx(_DRILL_PRIORITY_CAP)
 
     session._stats.record_line("a.pgn", "Groupe A", True, 10)
 
-    assert session._fork_weight(board, chess.Move.from_uci("d7d5")) == pytest.approx(1.0)
+    assert session._line_weight(_LIGNE_A) == pytest.approx(1.0)
 
 
 def test_case_decochee_tirage_egal_meme_pour_une_ligne_neuve(isole_stats):
     session = _make_drill([_LIGNE_A, _LIGNE_B], prioritize_new=False)
-    board = _board_after_d4()
-    assert session._fork_weight(board, chess.Move.from_uci("d7d5")) == pytest.approx(1.0)
-    assert session._fork_weight(board, chess.Move.from_uci("g8f6")) == pytest.approx(1.0)
+    assert session._line_weight(_LIGNE_A) == pytest.approx(1.0)
+    assert session._line_weight(_LIGNE_B) == pytest.approx(1.0)
 
 
 # ── Combinaison des deux cases (max, pas de somme) ──────────────────────────
@@ -152,8 +151,8 @@ def test_deux_cases_cochees_ligne_neuve_pese_comme_ligne_tres_ratee(isole_stats)
         session._stats.record_passage(pos_key_a, ["d2d4"], "c2c4", ["e2e4"], ["a.pgn"])
     session._stats.record_line("a.pgn", "Groupe A", True, 10)  # a.pgn jouée → "neuve" ne s'applique plus
 
-    poids_a = session._fork_weight(board, chess.Move.from_uci("d7d5"))  # très ratée
-    poids_b = session._fork_weight(board, chess.Move.from_uci("g8f6"))  # jamais jouée
+    poids_a = session._line_weight(_LIGNE_A)  # très ratée
+    poids_b = session._line_weight(_LIGNE_B)  # jamais jouée
 
     assert poids_a < _DRILL_PRIORITY_CAP          # moyenne mobile, asymptote jamais atteinte
     assert poids_a > _DRILL_PRIORITY_CAP - 0.1

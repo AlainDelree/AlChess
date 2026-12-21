@@ -154,21 +154,29 @@ def test_reset_groupe_partiel_ne_touche_pas_les_autres(isole_stats):
 
 def test_line_top_errors_isole_par_ligne_et_trie(isole_stats):
     """Issue #448 : les erreurs agrégées par ligne ne comptent, pour une
-    position partagée, que les passages où CETTE ligne était encore
-    possible — jamais celles d'une autre ligne qui partage la position."""
+    position donnée, que les passages où CETTE ligne — et SEULEMENT elle —
+    était en cours (`line_keys == [line_key]`, issue #456 : depuis cette
+    issue, le Drill tire UNE ligne entière par passage, donc `line_keys`
+    n'a plus jamais qu'une seule entrée pour les nouveaux passages). Un
+    passage ambigu hérité d'avant l'issue #456 (`line_keys` à plusieurs
+    entrées — l'ancien tirage coup par coup ne savait plus laquelle des
+    lignes partageant la position était réellement jouée) est ignoré pour
+    cet affichage plutôt que compté pour chacune de ses lignes : jamais
+    dupliqué (voir ExerciceStats._line_error_rows, choix documenté dans
+    docs/contexte/exercices.md)."""
     es = ex_stats.ExerciceStats.load()
     es.record_passage("posA", ["d2d4"], "d7d5", ["g8f6"], ["a.pgn"])
-    es.record_passage("posA", ["d2d4"], "d7d5", ["g8f6", "e7e5"], ["a.pgn", "b.pgn"])
+    es.record_passage("posA", ["d2d4"], "d7d5", ["g8f6", "e7e5"], ["a.pgn", "b.pgn"])  # ambigu, legacy
     es.record_passage("posB", ["d2d4", "d7d5"], "c2c4", ["g1f3"], ["a.pgn"])
 
     top_a, total_a = es.line_top_errors("a.pgn")
-    assert total_a == 4
-    assert top_a[0]["wrong_san"] == "Nf6" and top_a[0]["count"] == 2  # la plus fréquente en tête
+    assert total_a == 2  # le passage ambigu (legacy) n'est jamais compté ici
+    assert top_a[0]["wrong_san"] == "Nf6" and top_a[0]["count"] == 1
     assert top_a[0]["move_no"] == "1..."
 
     top_b, total_b = es.line_top_errors("b.pgn")
-    assert total_b == 2  # seul le passage où b.pgn était encore possible compte, jamais posB
-    assert {e["wrong_san"] for e in top_b} == {"Nf6", "e5"}
+    assert total_b == 0  # b.pgn n'a aucun passage NON ambigu → jamais affichée, jamais dupliquée
+    assert top_b == []
 
 
 def test_line_top_errors_limite_a_cinq(isole_stats):
@@ -370,9 +378,18 @@ def test_ligne_abandonnee_avec_erreurs_ne_laisse_aucune_trace(isole_stats, backe
     assert session._stats.data["positions"] == {}
 
 
-def test_position_partagee_par_plusieurs_lignes_via_drill(isole_stats, backend):
-    """Une erreur sur une position commune à deux lignes du Drill doit être
-    attribuée aux DEUX lignes encore possibles à ce moment-là (issue #442)."""
+def test_erreur_sur_position_partagee_attribuee_a_la_seule_ligne_tiree(isole_stats, backend):
+    """Issue #456 (bug n°2) : une erreur sur une position commune à deux
+    lignes du Drill (ici la position de départ, partagée par toutes) n'est
+    attribuée QU'À la ligne effectivement tirée et suivie pour cette
+    passage (DrillSession._pick_drill_line) — jamais aux deux. Avant cette
+    issue, `line_keys` listait TOUTES les lignes dont le préfixe
+    correspondait encore (ExerciceSession._stats_possible_lines), ce qui
+    dupliquait l'erreur sous chaque ligne du groupe dans « Mes points
+    faibles » même quand une seule ligne était réellement en cours
+    (comportement couvert avant l'issue #456 par l'ancien
+    test_position_partagee_par_plusieurs_lignes_via_drill, qui attendait
+    justement ce doublon comme un comportement voulu)."""
     ligne_a = _ligne("a.pgn", "Groupe", ["d2d4", "d7d5"])
     ligne_b = _ligne("b.pgn", "Groupe", ["d2d4", "e7e6"])
     session = DrillSession(VirtualBoard(), [ligne_a, ligne_b], "white")
@@ -380,7 +397,7 @@ def test_position_partagee_par_plusieurs_lignes_via_drill(isole_stats, backend):
     thread = _run_and_wait(session, backend)
     try:
         _play_and_settle(session.nl_inst, "e2e4")        # hors théorie, légal
-        _play_and_settle(session.nl_inst, "d2d4", 1.5)    # partagé par a.pgn et b.pgn
+        _play_and_settle(session.nl_inst, "d2d4", 1.5)    # bon coup commun, + réponse adverse → fin de ligne
     finally:
         _abandon(backend, thread)
 
@@ -388,14 +405,16 @@ def test_position_partagee_par_plusieurs_lignes_via_drill(isole_stats, backend):
     assert len(positions) == 1
     passage = next(iter(positions.values()))["passages"][0]
     assert passage["attempts"] == 2
-    assert sorted(passage["line_keys"]) == ["a.pgn", "b.pgn"]
+    # UNE seule ligne listée — celle tirée pour cette passage — jamais les
+    # deux, même si "a.pgn" et "b.pgn" partagent cette position de départ.
+    assert len(passage["line_keys"]) == 1
+    tiree = passage["line_keys"][0]
+    assert tiree in {"a.pgn", "b.pgn"}
 
-    # Exactement UNE des deux lignes est comptée "jouée" (celle
-    # effectivement suivie jusqu'au bout, choisie au hasard par le livre
-    # virtuel pour la réponse adverse) — jamais les deux.
+    # La ligne comptée "jouée" est la MÊME que celle attribuée à l'erreur —
+    # jamais l'autre, jamais les deux.
     lines = session._stats.data["lines"]
-    assert len(lines) == 1
-    assert set(lines.keys()) <= {"a.pgn", "b.pgn"}
+    assert set(lines.keys()) == {tiree}
 
 
 # ── (c) Handlers socketio exercice_bilan_get / exercice_stats_reset ────────
