@@ -43,6 +43,14 @@ avoir basculé `_explFlipped`, même pattern que l'appel direct à
 `explChatSend` (chat LLM) ni la synthèse vocale (`explSpeak`/TTS) : aucun
 appel réel à un LLM ni à un service TTS.
 
+Issue #468, étape 5 : ajout du scénario Éditeur de position
+(`app_position_editor.js`). Composant partagé, ouvert ici par un chemin réel
+(Retranscription → « Éditeur de position », `retransSetPosSource("editor")`
+→ `peOpen`), jamais appelé directement — pose puis efface une pièce, charge
+un préréglage (`PE_PRESETS`, purement client, aucun aller-retour socket),
+puis ferme sans appliquer (`pe_cancel`) : `_peOnApply` n'est donc jamais
+invoqué et aucun FEN n'est renvoyé au serveur.
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -251,6 +259,43 @@ def _open_opening_explorer_onglets(page):
     page.wait_for_selector("#screen-opening-explorer-select", state="visible", timeout=5000)
 
 
+def _open_position_editor(page):
+    """Menu → Retranscrire → bouton « Éditeur de position » (chemin réel,
+    choix de la position de départ) — ouvre l'éditeur via
+    `retransSetPosSource("editor")` → `peOpen(onApply)`, jamais un appel
+    direct à `peOpen()`."""
+    _open_retranscription(page)
+    page.locator("#retrans-pos-editeur").click()
+    page.wait_for_selector("#pe-overlay.open", state="visible", timeout=5000)
+
+
+def _open_position_editor_onglets(page):
+    """Pose puis efface une pièce sur une case vide de la position initiale
+    (e4, `#pe-sq-4-3`, vide tant qu'aucun coup n'est joué), charge un
+    préréglage (`roi_tour_vs_roi` — vérifie que le FEN affiché change en
+    conséquence, purement client, aucun aller-retour socket), puis ferme
+    sans appliquer (`pe_cancel` → `peClose()` : `_peOnApply` n'est jamais
+    invoqué). Remet la source de position de la retranscription sur
+    « Position initiale » avant de rendre la main (état de base)."""
+    page.locator('#pe-palette button[data-piece="Q"]').click()
+    page.locator("#pe-sq-4-3").click()
+
+    page.locator("#pe-tool-erase").click()
+    page.locator("#pe-sq-4-3").click()
+
+    page.locator('button[data-action="pe_preset"][data-preset="roi_tour_vs_roi"]').click()
+    page.wait_for_function(
+        "() => document.getElementById('pe-fen-display').value.startsWith('4k3/8/8/8/8/8/8/3RK3')",
+        timeout=5000,
+    )
+
+    page.locator('button[data-action="pe_cancel"]').click()
+    page.wait_for_selector("#pe-overlay.open", state="hidden", timeout=5000)
+
+    page.locator("#retrans-pos-initiale").click()
+    page.wait_for_selector("#retrans-pos-fen-row", state="hidden", timeout=5000)
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
@@ -259,6 +304,7 @@ SCENARIOS = [
     ("retranscription", _open_retranscription, _open_retranscription_onglets),
     ("outils", _open_outils, _open_outils_onglets),
     ("opening_explorer", _open_opening_explorer, _open_opening_explorer_onglets),
+    ("position_editor", _open_position_editor, _open_position_editor_onglets),
 ]
 
 
