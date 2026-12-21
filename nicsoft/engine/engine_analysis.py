@@ -96,6 +96,33 @@ class EngineAnalysisMixin:
                 logger.error(f"Erreur evaluate : {e}")
                 return {"cp": None, "mate": None, "wdl": None, "best_move": None}
 
+    def get_move_full_strength(self, board: chess.Board, think_time: float = 1.0) -> chess.Move | None:
+        """
+        Demande le meilleur coup au moteur D'ÉVALUATION (`_engine_eval`,
+        pleine force — jamais `_engine_play`, bridé en Elo) — issue #458,
+        socle A : le futur mode Finales a besoin d'un adversaire à pleine
+        force qui utilise les tables Syzygy (option UCI SyzygyPath,
+        configurée côté appelant via `finale_engine_options()` dans
+        `uci_engine.py`, jamais ici). Jamais appelée par les autres modes
+        (pédagogique, labo) : `_engine_eval` ne sert jusqu'ici qu'à
+        l'analyse, jamais à jouer un coup — ce comportement existant reste
+        inchangé pour eux.
+
+        Retourne le coup ou None en cas d'erreur/moteur indisponible.
+        """
+        with self._lock_eval:
+            if not self._engine_eval:
+                return None
+            try:
+                result = self._engine_eval.play(
+                    board,
+                    chess.engine.Limit(time=think_time),
+                )
+                return result.move
+            except Exception as e:
+                logger.error(f"Erreur get_move_full_strength : {e}")
+                return None
+
     def evaluate_move(self, board: chess.Board, move: chess.Move,
                       depth: int = 8, n_lines: int = REVIEW_N_LINES,
                       ) -> tuple[str, int, str | None]:
