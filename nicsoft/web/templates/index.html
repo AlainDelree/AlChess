@@ -2297,6 +2297,22 @@
     <button class="btn btn-continuer" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
   </div>
 
+  <!-- Mes noms de joueur (issue #454) -->
+  <div class="outil-card parametres-card">
+    <div class="outil-card-header">
+      <span class="outil-title" data-i18n="parametres.joueur.titre">🪪 Mes noms de joueur</span>
+    </div>
+    <p class="outil-desc" data-i18n="parametres.joueur.desc">Pour orienter automatiquement l'échiquier d'analyse (Noirs en bas) dès le chargement d'une de vos parties — sans passer par Lichess ni le formulaire Pédagogique.</p>
+
+    <div class="parametres-llm-fields">
+      <div class="add-field">
+        <label class="add-label" for="param-player-names" data-i18n="parametres.joueur.champ">Mes noms (séparés par des virgules)</label>
+        <input type="text" id="param-player-names" class="add-input" data-i18n-placeholder="parametres.joueur.placeholder" placeholder="Alain, athanatos123">
+        <p class="outil-desc" data-i18n="parametres.joueur.aide">Le pseudo Lichess connu (partie en ligne, « Tester la connexion ») s'ajoute automatiquement à cette liste.</p>
+      </div>
+    </div>
+  </div>
+
   <!-- Assistant LLM -->
   <div class="outil-card parametres-card">
     <div class="outil-card-header">

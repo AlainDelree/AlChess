@@ -27,7 +27,7 @@ import time
 
 import chess
 
-from nicsoft.core.config_manager import load_config
+from nicsoft.core.config_manager import add_player_name, load_config
 from nicsoft.core.game_manager_modes.state import set_game_over_ack_pending
 from nicsoft.core.ihm_port import send_event, get_action, get_app_state, set_app_state
 from nicsoft.engine.board_utils import san_ep
@@ -1754,6 +1754,11 @@ class LichessGame(threading.Thread):
         my_display_name = (self_dict.get("name") or self_dict.get("id") or "").strip()
         if my_display_name:
             self.player_name = my_display_name
+            # Issue #454 : pseudo Lichess confirmé ici -> ajouté sans doublon
+            # à « Mes noms de joueur » (data/config.json), pour orienter
+            # l'échiquier d'analyse (#451) dès un futur redémarrage, sans
+            # jamais passer par un appel réseau à Lichess pour l'obtenir.
+            add_player_name(my_display_name)
         # Issue #344, point 3 : `rated` vient toujours de Lichess (champ
         # requis du schéma GameFullEvent), jamais deviné localement — faux
         # pour toute partie contre l'IA (confirmé par la lecture de la doc

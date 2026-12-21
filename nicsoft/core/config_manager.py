@@ -44,6 +44,7 @@ DEFAULT_CONFIG = {
     "tts_enabled": False,
     "tts_rate": 150,            # débit pyttsx3, mots par minute
     "tts_volume": 80,           # volume mpg123, 0-100
+    "player_names": [],  # issue #454 : noms/pseudos de l'utilisateur, pour orienter l'échiquier d'analyse (voir #451)
 }
 
 
@@ -78,6 +79,50 @@ def validated_engine_path(cfg: dict, key: str = "engine_path", default: str = ""
     if p and Path(p).exists():
         return p
     return default
+
+
+def normalize_player_names(names) -> list:
+    """Nettoie une liste brute de noms de joueur (issue #454) : espaces
+    superflus retirés, valeurs vides écartées, doublons fusionnés
+    (comparaison insensible à la casse et aux espaces — la première
+    orthographe rencontrée est conservée)."""
+    seen = set()
+    cleaned = []
+    for n in names or []:
+        n = (n or "").strip()
+        if not n:
+            continue
+        key = n.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(n)
+    return cleaned
+
+
+def parse_player_names_input(raw: str) -> list:
+    """Découpe le champ Paramètres « Mes noms de joueur » (une chaîne,
+    noms séparés par des virgules) en liste normalisée (issue #454)."""
+    return normalize_player_names((raw or "").split(","))
+
+
+def add_player_name(name: str) -> list:
+    """Ajoute `name` (ex. pseudo Lichess connu via une partie ou « Tester
+    la connexion ») à data/config.json::player_names s'il n'y figure pas
+    déjà — comparaison insensible à la casse et aux espaces, jamais de
+    doublon, jamais d'appel réseau (issue #454). Retourne la liste à jour,
+    déjà enregistrée."""
+    name = (name or "").strip()
+    cfg = load_config()
+    names = list(cfg.get("player_names", []))
+    if not name:
+        return names
+    key = name.lower()
+    if any((n or "").strip().lower() == key for n in names):
+        return names
+    names.append(name)
+    save_config({"player_names": names})
+    return names
 
 
 def save_config(data: dict) -> dict:

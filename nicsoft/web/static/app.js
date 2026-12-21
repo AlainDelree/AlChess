@@ -12600,6 +12600,15 @@ socket.on("config_data", (data) => {
   const ttsOn    = document.getElementById("param-tts-enabled");
   const ttsRate  = document.getElementById("param-tts-rate");
   const ttsRateVal = document.getElementById("param-tts-rate-val");
+  // Issue #454 : « Mes noms de joueur » enregistrés (data/config.json) —
+  // rechargés dès le démarrage (data.state === "menu" déclenche déjà
+  // config_get, voir socket.on("app_state")) et fusionnés dans
+  // _knownUserNames (#451) en plus des identités apprises pendant la
+  // session, jamais à leur place.
+  const playerNamesEl = document.getElementById("param-player-names");
+  const savedPlayerNames = Array.isArray(data.player_names) ? data.player_names : [];
+  savedPlayerNames.forEach(_reviewRegisterKnownName);
+  if (playerNamesEl) playerNamesEl.value = savedPlayerNames.join(", ");
   if (provider) provider.value = data.llm_provider || "claude";
   // Le champ reste toujours vide — la clé n'est jamais renvoyée par le
   // serveur (issue #304) ; seul un indice (4 derniers caractères) l'est.
@@ -12725,6 +12734,7 @@ function parametresSave() {
   const apiKey   = document.getElementById("param-llm-api-key");
   const model    = document.getElementById("param-llm-model");
   const lichessToken = document.getElementById("param-lichess-token");
+  const playerNames = document.getElementById("param-player-names");
   const ttsOn    = document.getElementById("param-tts-enabled");
   const ttsRate  = document.getElementById("param-tts-rate");
   socket.emit("config_save", {
@@ -12733,6 +12743,9 @@ function parametresSave() {
     llm_api_key:  apiKey ? apiKey.value : "",
     llm_model:    model ? model.value : "",
     lichess_token: lichessToken ? lichessToken.value : "",
+    // Issue #454 : liste brute (noms séparés par des virgules), normalisée/
+    // dédoublonnée côté serveur (config_manager.parse_player_names_input).
+    player_names: playerNames ? playerNames.value : "",
     tts_enabled:  ttsOn ? ttsOn.checked : false,
     tts_rate:     ttsRate ? parseInt(ttsRate.value, 10) : 150,
   });
@@ -12803,6 +12816,15 @@ socket.on("lichess_test_result", (data) => {
   // PGN chargé selon le camp de l'utilisateur dans son en-tête. Enregistré
   // indépendamment de la présence de #lichess-test-result dans le DOM.
   if (status === "ok") _reviewRegisterKnownName(data.account);
+  // Issue #454 : pseudo ajouté sans doublon à « Mes noms de joueur » côté
+  // serveur (config_manager.add_player_name) dès qu'il est confirmé ici —
+  // la liste à jour revient avec le résultat, reflétée tout de suite dans
+  // le champ si l'écran Paramètres est ouvert.
+  if (status === "ok" && Array.isArray(data.player_names)) {
+    data.player_names.forEach(_reviewRegisterKnownName);
+    const playerNamesEl = document.getElementById("param-player-names");
+    if (playerNamesEl) playerNamesEl.value = data.player_names.join(", ");
+  }
   if (!result) return;
 
   if (status === "ok") {

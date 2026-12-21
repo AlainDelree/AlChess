@@ -1399,7 +1399,7 @@ def on_config_save(data):
     "Supprimer") l'efface ; sinon une valeur non vide la remplace (jeton
     Lichess : espaces autour retirés avant comparaison/remplacement).
     """
-    from nicsoft.core.config_manager import save_config
+    from nicsoft.core.config_manager import parse_player_names_input, normalize_player_names, save_config
     try:
         data = dict(data or {})
         if data.pop("llm_api_key_delete", False):
@@ -1412,6 +1412,15 @@ def on_config_save(data):
             data["lichess_token"] = ""
         elif not data.get("lichess_token"):
             data.pop("lichess_token", None)
+        # Issue #454 : « Mes noms de joueur » — la page envoie le champ texte
+        # brut (une chaîne, noms séparés par des virgules) ; normalisé/dédoublonné
+        # ici avant écriture (même règle que l'ajout automatique du pseudo
+        # Lichess, voir add_player_name). Une liste déjà construite (tests) est
+        # acceptée telle quelle, normalisée de la même façon.
+        if "player_names" in data:
+            raw = data["player_names"]
+            data["player_names"] = parse_player_names_input(raw) if isinstance(raw, str) \
+                else normalize_player_names(raw if isinstance(raw, list) else [])
         save_config(data)
         emit("config_saved", {"ok": True})
     except Exception as e:
@@ -1440,6 +1449,14 @@ def on_lichess_test_connection(data):
             # Jamais le jeton ni le détail de l'exception dans les journaux.
             logger.warning(f"Échec du test de connexion Lichess ({type(exc).__name__})")
             result = {"status": "network_error"}
+        # Issue #454 : pseudo Lichess confirmé ici (account) -> ajouté sans
+        # doublon à « Mes noms de joueur » (data/config.json), puis la liste
+        # à jour est renvoyée à la page avec le résultat pour qu'elle
+        # reflète l'ajout tout de suite sur l'écran Paramètres.
+        if result.get("status") == "ok" and result.get("account"):
+            from nicsoft.core.config_manager import add_player_name
+            result = dict(result)
+            result["player_names"] = add_player_name(result["account"])
         socketio.emit("lichess_test_result", result, to=sid)
 
     threading.Thread(target=run, daemon=True).start()
