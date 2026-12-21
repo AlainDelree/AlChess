@@ -225,6 +225,52 @@ class EngineAnalysisMixin:
             logger.error(f"Erreur evaluate_move : {e}")
             return "bon", 0, None, None, None, [], False
 
+    def evaluate_move_loss_vs(self, board: chess.Board, move_played: chess.Move,
+                               move_reference: chess.Move,
+                               time_limit: float = 0.5) -> float | None:
+        """
+        Perte rapide en pions de `move_played` par rapport à `move_reference`
+        (issue #450 — Drill « bon coup aussi »), du point de vue du camp au
+        trait sur `board` (le même pour les deux coups, aucune inversion de
+        signe nécessaire). Une seule recherche limitée en TEMPS (jamais en
+        profondeur, pour s'adapter à la machine sans bloquer l'interface),
+        restreinte aux deux coups (`root_moves`) — jamais la recherche
+        complète de l'écran d'analyse (REVIEW_DEPTH), que ce soit en coût ou
+        en méthode.
+
+        Retourne `cp(move_reference) - cp(move_played)` en pions (négatif si
+        `move_played` est en fait meilleur) ou None si le moteur
+        d'évaluation est indisponible ou si l'évaluation échoue — l'appelant
+        doit alors se replier silencieusement sur le comportement d'avant
+        cette issue (coup compté comme une erreur).
+        """
+        with self._lock_eval:
+            if not self._engine_eval:
+                return None
+            try:
+                infos = self._engine_eval.analyse(
+                    board, chess.engine.Limit(time=time_limit),
+                    multipv=2, root_moves=[move_played, move_reference],
+                    info=chess.engine.INFO_SCORE,
+                )
+            except Exception as e:
+                logger.warning(f"evaluate_move_loss_vs : {e}")
+                return None
+        joueur = board.turn
+        cp_par_coup: dict[chess.Move, int] = {}
+        for info in infos:
+            pv = info.get("pv")
+            score = info.get("score")
+            if not pv or score is None:
+                continue
+            pov = score.pov(joueur)
+            cp = None if pov.is_mate() else pov.score()
+            mate = pov.mate() if pov.is_mate() else None
+            cp_par_coup[pv[0]] = _cp_equiv_affichage(cp, mate)
+        if move_played not in cp_par_coup or move_reference not in cp_par_coup:
+            return None
+        return (cp_par_coup[move_reference] - cp_par_coup[move_played]) / 100.0
+
     def get_punishment_line(self, board: chess.Board, move: chess.Move,
                              depth: int = 12, max_moves: int = 3) -> list[str]:
         """

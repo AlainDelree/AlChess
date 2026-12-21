@@ -69,3 +69,14 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   `exShowLineDoneCheck()` sur `exercice_end_of_line`, retiré par `exHideLineDoneCheck()` au début
   de la ligne suivante (`exercice_wait_position`/`exercice_init`) ou après ~1.8 s — toujours
   `pointer-events: none`, ne bloque jamais de clic. Rien de physique (LEDs inchangées).
+- **« Bon coup aussi » (issue #450)** : un coup hors théorie dont la perte vs le coup préparé
+  (`book_moves[0]`) est `< BON_COUP_AUSSI_SEUIL_PIONS` (0.3 pion, exercices.py) selon une
+  évaluation Stockfish rapide (`EngineManager.evaluate_move_loss_vs`, limite de TEMPS
+  `_BON_COUP_AUSSI_TIME_LIMIT` = 0.5 s, `multipv=2`/`root_moves=[joué, préparé]`) va dans
+  `_cur_good`/`good_uci` au lieu de `_cur_wrong`/`wrong_uci` : jamais un essai raté (`attempts`
+  reste à 1), jamais dans `line_top_errors`, la ligne reste « réussie sans faute ». Affiché à
+  part (`top_goods`/`line_top_good_moves`, clé i18n `exercices.bilan.ligne_bon_coup_aussi`),
+  jamais mélangé aux erreurs. Le coup préparé reste exigé pour continuer (comportement
+  inchangé) ; moteur absent/erreur/lent → repli silencieux sur « erreur » (comportement d'avant
+  l'issue). Portée : `_stats_enabled` uniquement (lignes perso + Drill), comme le reste de ce
+  fichier — jamais le catalogue Polyglot.

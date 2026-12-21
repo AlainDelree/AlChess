@@ -182,11 +182,15 @@ class ExerciceStats:
     # ── Enregistrement pendant une séance ───────────────────────────────────
 
     def record_passage(self, pos_key: str, path_uci: list, expected_uci: str,
-                        wrong_ucis: list, line_keys: list) -> None:
+                        wrong_ucis: list, line_keys: list,
+                        good_ucis: list | None = None) -> None:
         """Enregistre UN passage complet sur une position : le nombre
         d'essais nécessaires = len(wrong_ucis) + 1, et les coups ratés joués
         avant le bon. `line_keys` = lignes encore possibles à ce moment-là
-        (partagées en cas de position commune, issue #442)."""
+        (partagées en cas de position commune, issue #442). `good_ucis`
+        (issue #450) : coups « bons aussi » joués avant le bon — jamais
+        comptés dans `attempts`/`wrong_uci`, stockés à part pour le bilan
+        « Mes points faibles » (voir line_top_good_moves ci-dessous)."""
         pos = self.data["positions"].setdefault(pos_key, {
             "path_uci": path_uci, "expected_uci": expected_uci, "passages": [],
         })
@@ -196,6 +200,7 @@ class ExerciceStats:
         pos["passages"].append({
             "attempts": len(wrong_ucis) + 1,
             "wrong_uci": list(wrong_ucis),
+            "good_uci": list(good_ucis or []),
             "line_keys": list(line_keys),
             "ts": _now_iso(),
         })
@@ -356,6 +361,55 @@ class ExerciceStats:
         total = sum(r["count"] for r in rows)
         return rows[:limit], total
 
+    def _line_good_rows(self, line_key: str) -> list:
+        """« Bons coups aussi » agrégés PAR LIGNE (issue #450) — même
+        principe que `_line_error_rows`, mais pour les coups sous le seuil
+        Stockfish (`BON_COUP_AUSSI_SEUIL_PIONS` de exercices.py), jamais
+        mélangés aux vraies erreurs : une ligne de résultat par (position,
+        coup joué), triée de la plus fréquente à la moins fréquente."""
+        rows = []
+        for pos_key, pos in self.data["positions"].items():
+            passages = [p for p in pos.get("passages", []) if line_key in p.get("line_keys", [])]
+            if not passages:
+                continue
+            good_counts: dict = {}
+            for p in passages:
+                for uci in p.get("good_uci", []):
+                    good_counts[uci] = good_counts.get(uci, 0) + 1
+            if not good_counts:
+                continue
+            path_uci = pos.get("path_uci", [])
+            _path_str, board_after = _path_to_board_and_pgn(path_uci)
+            move_no = _move_no_label(len(path_uci), board_after.turn == chess.WHITE)
+            try:
+                expected_san = san_ep(board_after, chess.Move.from_uci(pos["expected_uci"]))
+            except Exception:
+                expected_san = pos.get("expected_uci", "?")
+            for uci, count in good_counts.items():
+                try:
+                    played_san = san_ep(board_after, chess.Move.from_uci(uci))
+                except Exception:
+                    played_san = uci
+                rows.append({
+                    "pos_key":      pos_key,
+                    "move_no":      move_no,
+                    "expected_san": expected_san,
+                    "played_san":   played_san,
+                    "count":        count,
+                    "fen":          board_after.fen(),
+                    "path_uci":     path_uci,
+                })
+        rows.sort(key=lambda r: -r["count"])
+        return rows
+
+    def line_top_good_moves(self, line_key: str, limit: int = 5) -> tuple:
+        """Les `limit` « bons coups aussi » les plus fréquents de cette
+        ligne (issue #450) et le nombre total — même forme que
+        `line_top_errors`, affichés À PART (jamais mélangés aux erreurs)."""
+        rows = self._line_good_rows(line_key)
+        total = sum(r["count"] for r in rows)
+        return rows[:limit], total
+
 
 def lignes_summary_map(mes_lignes: list, exstats: "ExerciceStats" = None) -> dict:
     """Map {source: résumé} pour les cartes de l'onglet ★ Mes lignes — ne
@@ -425,6 +479,12 @@ def _fmt_wrong(san: str, count: int, locale: str) -> str:
     return san
 
 
+def _fmt_good(san: str, count: int, locale: str) -> str:
+    if count > 1:
+        return _t("exercices.bilan.coup_fois", locale, san=san, count=count)
+    return san
+
+
 def _line_reports(exstats: "ExerciceStats", lignes: list, locale: str) -> list:
     """Entrées condensées PAR LIGNE (issue #448) pour un groupe — triées de
     la plus ratée à la moins ratée (nombre total d'erreurs, toutes
@@ -440,12 +500,14 @@ def _line_reports(exstats: "ExerciceStats", lignes: list, locale: str) -> list:
         if not summary:
             continue
         top_errors, total_wrong = exstats.line_top_errors(key)
+        top_goods, _total_good = exstats.line_top_good_moves(key)
         reports.append({
             "source":      key,
             "label":       _line_label(ligne),
             "played":      summary["played"],
             "flawless":    summary["flawless"],
             "top_errors":  top_errors,
+            "top_goods":   top_goods,
             "_total_wrong": total_wrong,
         })
     reports.sort(key=lambda l: (-l["_total_wrong"], l["flawless"] / l["played"]))
@@ -510,5 +572,13 @@ def _render_clipboard_text(reset_at, group_reports: list, locale: str) -> str:
                 lines.append(_t(
                     "exercices.bilan.ligne_erreur", locale,
                     move_no=e["move_no"], attendu=e["expected_san"], mauvais=mauvais,
+                ))
+            # « Bons coups aussi » (issue #450) — affichés à part, de façon
+            # discrète, jamais mélangés aux erreurs ci-dessus.
+            for g in l.get("top_goods", []):
+                joue = _fmt_good(g["played_san"], g["count"], locale)
+                lines.append(_t(
+                    "exercices.bilan.ligne_bon_coup_aussi", locale,
+                    move_no=g["move_no"], attendu=g["expected_san"], joue=joue,
                 ))
     return "\n".join(lines)

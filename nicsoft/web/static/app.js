@@ -9408,37 +9408,53 @@ function _exRenderLigneBilan(l) {
     ok.style.cssText = "color:#4caf50; font-size:0.74rem; margin-top:2px;";
     ok.textContent = t("exercices.ligne.aucune_erreur");
     row.appendChild(ok);
-    return row;
+  } else {
+    l.top_errors.forEach(err => {
+      const mauvais = err.count > 1
+        ? t("exercices.bilan.mauvais_coup_fois", { san: sanToLang(err.wrong_san), count: err.count })
+        : sanToLang(err.wrong_san);
+      const erreurTxt = t("exercices.ligne.erreur", {
+        move_no: err.move_no, attendu: sanToLang(err.expected_san), mauvais,
+      });
+      const errRow = document.createElement("div");
+      errRow.className = "ex-wp-err-row";
+      errRow.style.cssText = "cursor:pointer; color:#8aa; font-size:0.76rem; padding:2px 0; user-select:none;";
+      errRow.textContent = "▸ " + erreurTxt;
+      errRow.addEventListener("click", () => {
+        const next = errRow.nextElementSibling;
+        if (next && next.classList.contains("ex-wp-err-board")) {
+          const showing = next.style.display === "none";
+          next.style.display = showing ? "block" : "none";
+          errRow.textContent = (showing ? "▾ " : "▸ ") + erreurTxt;
+          return;
+        }
+        const boardEl = document.createElement("div");
+        boardEl.className = "ex-wp-err-board";
+        boardEl.style.cssText = "margin:4px 0 4px 10px;";
+        boardEl.innerHTML = _exMiniBoardSvg(err.path_uci);
+        errRow.insertAdjacentElement("afterend", boardEl);
+        errRow.textContent = "▾ " + erreurTxt;
+      });
+      row.appendChild(errRow);
+    });
   }
 
-  l.top_errors.forEach(err => {
-    const mauvais = err.count > 1
-      ? t("exercices.bilan.mauvais_coup_fois", { san: sanToLang(err.wrong_san), count: err.count })
-      : sanToLang(err.wrong_san);
-    const erreurTxt = t("exercices.ligne.erreur", {
-      move_no: err.move_no, attendu: sanToLang(err.expected_san), mauvais,
+  // « Bons coups aussi » (issue #450) — à part, de façon discrète (atténués,
+  // en italique), jamais mélangés aux erreurs ci-dessus.
+  if (l.top_goods && l.top_goods.length) {
+    l.top_goods.forEach(g => {
+      const joue = g.count > 1
+        ? t("exercices.bilan.coup_fois", { san: sanToLang(g.played_san), count: g.count })
+        : sanToLang(g.played_san);
+      const goodTxt = t("exercices.ligne.bon_coup_aussi", {
+        move_no: g.move_no, attendu: sanToLang(g.expected_san), joue,
+      });
+      const goodRow = document.createElement("div");
+      goodRow.style.cssText = "color:#789; font-size:0.72rem; padding:2px 0; font-style:italic; opacity:0.8;";
+      goodRow.textContent = "· " + goodTxt;
+      row.appendChild(goodRow);
     });
-    const errRow = document.createElement("div");
-    errRow.className = "ex-wp-err-row";
-    errRow.style.cssText = "cursor:pointer; color:#8aa; font-size:0.76rem; padding:2px 0; user-select:none;";
-    errRow.textContent = "▸ " + erreurTxt;
-    errRow.addEventListener("click", () => {
-      const next = errRow.nextElementSibling;
-      if (next && next.classList.contains("ex-wp-err-board")) {
-        const showing = next.style.display === "none";
-        next.style.display = showing ? "block" : "none";
-        errRow.textContent = (showing ? "▾ " : "▸ ") + erreurTxt;
-        return;
-      }
-      const boardEl = document.createElement("div");
-      boardEl.className = "ex-wp-err-board";
-      boardEl.style.cssText = "margin:4px 0 4px 10px;";
-      boardEl.innerHTML = _exMiniBoardSvg(err.path_uci);
-      errRow.insertAdjacentElement("afterend", boardEl);
-      errRow.textContent = "▾ " + erreurTxt;
-    });
-    row.appendChild(errRow);
-  });
+  }
   return row;
 }
 
@@ -9720,20 +9736,28 @@ socket.on("exercice_move_ok", (data) => {
 });
 
 socket.on("exercice_out_of_book", (data) => {
-  if (!_exOutOfBook) { playBeep(); _exOutOfBook = true; }
   const moves = data.valid_moves || (data.valid_sans || []).map(s => ({ san: s, uci: "" }));
-  const validList = moves.length
-    ? t("exercices.coups_valides", {list: moves.map(m => sanToLang(m.san)).join(", ")})
-    : t("exercices.coup_recommande", {san: sanToLang(data.best_san)});
-  exSetFeedback(t("exercices.hors_theorie", {san: sanToLang(data.san)}) + validList, "#e94560", 0);
   const statusEl = document.getElementById("ex-run-status");
-  if (statusEl) { statusEl.textContent = t("exercices.hors_theorie_status"); statusEl.style.color = "#e94560"; }
+  if (data.bon_coup_aussi) {
+    // Issue #450 : coup différent du coup préparé mais perte quasi nulle —
+    // jamais le bip/la couleur d'erreur (ce n'est pas une faute), le coup
+    // préparé reste exigé pour continuer.
+    exSetFeedback(t("exercices.bon_coup_aussi", {san: sanToLang(data.san), best: sanToLang(data.best_san)}), "#2196f3", 0);
+    if (statusEl) { statusEl.textContent = t("exercices.bon_coup_aussi_status"); statusEl.style.color = "#2196f3"; }
+  } else {
+    if (!_exOutOfBook) { playBeep(); _exOutOfBook = true; }
+    const validList = moves.length
+      ? t("exercices.coups_valides", {list: moves.map(m => sanToLang(m.san)).join(", ")})
+      : t("exercices.coup_recommande", {san: sanToLang(data.best_san)});
+    exSetFeedback(t("exercices.hors_theorie", {san: sanToLang(data.san)}) + validList, "#e94560", 0);
+    if (statusEl) { statusEl.textContent = t("exercices.hors_theorie_status"); statusEl.style.color = "#e94560"; }
+  }
   // Afficher dans le panel coups du livre avec surbrillance mousedown
   const bookEl = document.getElementById("ex-run-book-moves");
   if (bookEl && moves.length) {
     bookEl.innerHTML = "";
     const title = document.createElement("div");
-    title.style.cssText = "color:#e94560;margin-bottom:4px;";
+    title.style.cssText = `color:${data.bon_coup_aussi ? "#2196f3" : "#e94560"};margin-bottom:4px;`;
     title.textContent = t("exercices.coups_theoriques");
     bookEl.appendChild(title);
     moves.forEach((m, i) => {
@@ -9848,6 +9872,19 @@ function _exBilanLigneHtml(bilan) {
         san: sanToLang(e.expected_san), n: e.attempts - 1, mauvais,
       }));
     }).join("<br>");
+  }
+  // « Bons coups aussi » (issue #450) — affichés à part, de façon discrète
+  // (atténués), jamais mélangés aux erreurs ci-dessus ; utile notamment sur
+  // échiquier physique, où rien ne les distingue visuellement d'une vraie
+  // erreur pendant la ligne (même absence de bip/LED dans les deux cas).
+  if (bilan.goods && bilan.goods.length) {
+    html += `<br><span style="opacity:0.65;font-style:italic;">` +
+      bilan.goods.map(g => {
+        const joue = g.good_sans.map(sanToLang).join(", ");
+        return esc(t("exercices.bilan_ligne.bon_coup_aussi", {
+          san: sanToLang(g.expected_san), n: g.good_sans.length, joue,
+        }));
+      }).join("<br>") + `</span>`;
   }
   return html;
 }

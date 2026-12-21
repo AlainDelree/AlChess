@@ -626,6 +626,7 @@ class ExerciceSession:
         self._lignes_for_stats = [ouverture] if self._stats_enabled else []
         self._stats            = None    # ExerciceStats, chargé au premier run()
         self._cur_wrong        = []       # coups ratés de la position en cours
+        self._cur_good         = []       # « bons coups aussi » de la position en cours (#450)
         self._line_timer_start = None     # time.monotonic() du 1er coup humain de la ligne
         self._this_line_bilan  = []       # passages de CETTE ligne (pour le bilan de fin)
         # Passages de positions de CETTE ligne, en attente d'écriture dans les
@@ -693,6 +694,36 @@ class ExerciceSession:
         if self._stats_enabled:
             self._cur_wrong.append(move.uci())
 
+    def _record_stats_good(self, move: chess.Move) -> None:
+        """Un coup hors théorie mais « bon coup aussi » (issue #450, perte
+        < BON_COUP_AUSSI_SEUIL_PIONS selon Stockfish) — mémorisé à part,
+        jamais dans `_cur_wrong` : ne doit ni augmenter le poids de la
+        ligne, ni apparaître dans les erreurs les plus fréquentes, ni
+        empêcher la ligne d'être « réussie sans faute »."""
+        if self._stats_enabled:
+            self._cur_good.append(move.uci())
+
+    def _is_bon_coup_aussi(self, move: chess.Move, reference: chess.Move) -> bool:
+        """Issue #450 : le coup joué, différent du coup préparé
+        (`reference`), est-il « bon coup aussi » — perte de moins de
+        BON_COUP_AUSSI_SEUIL_PIONS pion, mesurée par une évaluation rapide
+        (_BON_COUP_AUSSI_TIME_LIMIT) de Stockfish ? Repli silencieux sur
+        False (comportement actuel : erreur) si aucun moteur n'est
+        disponible, si l'évaluation échoue ou si elle est trop lente —
+        jamais de blocage ni d'arrêt du programme."""
+        if self._engine is None:
+            return False
+        try:
+            perte = self._engine.evaluate_move_loss_vs(
+                self.board, move, reference, time_limit=_BON_COUP_AUSSI_TIME_LIMIT,
+            )
+        except Exception as e:
+            logger.warning(f"_is_bon_coup_aussi : évaluation échouée, traité comme une erreur : {e}")
+            return False
+        if perte is None:
+            return False
+        return perte < BON_COUP_AUSSI_SEUIL_PIONS
+
     def _record_stats_success(self, move: chess.Move) -> None:
         """Le coup théorique attendu vient d'être trouvé — clôt le passage
         en cours sur cette position (appelé AVANT de pousser `move`).
@@ -716,19 +747,29 @@ class ExerciceSession:
             except Exception as e:
                 logger.debug(f"_record_stats_success : SAN d'un coup raté échouée : {e}")
                 wrong_sans.append(uci)
+        good_sans = []
+        for uci in self._cur_good:
+            try:
+                good_sans.append(san_ep(self.board, chess.Move.from_uci(uci)))
+            except Exception as e:
+                logger.debug(f"_record_stats_success : SAN d'un bon coup aussi échouée : {e}")
+                good_sans.append(uci)
         self._this_line_passages.append({
             "pos_key":    ex_stats.position_key(self.board),
             "path_uci":   path_uci,
             "expected_uci": move.uci(),
             "wrong_uci":  list(self._cur_wrong),
+            "good_uci":   list(self._cur_good),
             "line_keys":  line_keys,
         })
         self._this_line_bilan.append({
             "expected_san": expected_san,
             "wrong_sans":   wrong_sans,
+            "good_sans":    good_sans,
             "attempts":     len(self._cur_wrong) + 1,
         })
         self._cur_wrong = []
+        self._cur_good  = []
 
     def _finalize_line_stats(self) -> dict | None:
         """Appelé UNIQUEMENT à une vraie fin de ligne (jamais sur abandon,
@@ -742,10 +783,15 @@ class ExerciceSession:
         for p in self._this_line_passages:
             self._stats.record_passage(
                 p["pos_key"], p["path_uci"], p["expected_uci"], p["wrong_uci"], p["line_keys"],
+                good_ucis=p.get("good_uci"),
             )
         duration = None
         if self._line_timer_start is not None:
             duration = time.monotonic() - self._line_timer_start
+        # « Bons coups aussi » (issue #450) : ne comptent jamais comme une
+        # faute, même quand ils précèdent le coup préparé sur un passage —
+        # seuls les VRAIS coups ratés (_cur_wrong, "attempts" > 1) rendent
+        # une ligne non « réussie sans faute ».
         flawless = all(b["attempts"] == 1 for b in self._this_line_bilan)
         played_ucis = [m.uci() for m in self.board.move_stack]
         for l in self._lignes_for_stats:
@@ -757,12 +803,14 @@ class ExerciceSession:
         bilan = {
             "flawless":     flawless,
             "errors":       [b for b in self._this_line_bilan if b["attempts"] > 1],
+            "goods":        [b for b in self._this_line_bilan if b["good_sans"]],
             "duration_sec": duration,
         }
         self._line_timer_start   = None
         self._this_line_bilan    = []
         self._this_line_passages = []
         self._cur_wrong          = []
+        self._cur_good           = []
         return bilan
 
     def _reset_stats_passage_state(self) -> None:
@@ -772,6 +820,7 @@ class ExerciceSession:
         aussi les passages bufférisés non écrits (ligne abandonnée/
         recommencée avant sa fin — issue #448, aucune trace)."""
         self._cur_wrong          = []
+        self._cur_good           = []
         self._line_timer_start   = None
         self._this_line_passages = []
         self._this_line_bilan    = []
@@ -1193,9 +1242,23 @@ class ExerciceSession:
                     self._send_position(move.uci())
                 else:
                     # Hors théorie
-                    self._record_stats_wrong(move)
                     san = san_ep(self.board, move)
-                    best_san = san_ep(self.board, book_moves[0].move) if book_moves else "?"
+                    best_move = book_moves[0].move if book_moves else None
+                    best_san  = san_ep(self.board, best_move) if best_move else "?"
+                    # Issue #450 : un coup différent du coup préparé qui ne
+                    # perd quasiment rien (Stockfish, repli silencieux sur
+                    # "erreur" si indisponible) est un « bon coup aussi » —
+                    # jamais compté comme une faute, mais le coup préparé
+                    # reste exigé pour continuer (uniquement dans le
+                    # périmètre des lignes personnelles/Drill, _stats_enabled).
+                    bon_coup_aussi = (
+                        self._stats_enabled and best_move is not None
+                        and self._is_bon_coup_aussi(move, best_move)
+                    )
+                    if bon_coup_aussi:
+                        self._record_stats_good(move)
+                    else:
+                        self._record_stats_wrong(move)
                     # Revenir en arrière physiquement (ne pas pousser)
                     # Construire la liste des coups valides
                     valid_moves = []
@@ -1203,11 +1266,12 @@ class ExerciceSession:
                         try: valid_moves.append({"san": san_ep(self.board, e.move), "uci": e.move.uci()})
                         except Exception as e2: logger.warning(f"run : construction valid_moves : {e2}")
                     send_event("exercice_out_of_book", {
-                        "san":         san,
-                        "uci":         move.uci(),
-                        "best_san":    best_san,
-                        "best_uci":    book_moves[0].move.uci() if book_moves else "",
-                        "valid_moves": valid_moves,
+                        "san":            san,
+                        "uci":            move.uci(),
+                        "best_san":       best_san,
+                        "best_uci":       best_move.uci() if best_move else "",
+                        "valid_moves":    valid_moves,
+                        "bon_coup_aussi": bon_coup_aussi,
                     })
                     # Attendre que le joueur replace la pièce (via await_move)
                     # NicLink détectera le retour à la position correcte
@@ -1473,6 +1537,20 @@ _DRILL_PRIORITY_CAP = 4.0
 # poignée de réussites d'affilée suffit à faire redescendre le poids vers
 # la normale ; plus proche de 0, l'historique ancien compte plus longtemps.
 _DRILL_PRIORITY_DECAY = 0.4
+
+# Issue #450 : perte maximale (en pions, évaluation Stockfish rapide) pour
+# qu'un coup différent du coup préparé soit annoncé « bon coup aussi »
+# plutôt que compté comme une erreur — décision d'Alain : la ligne préparée
+# reste exigée pour continuer, seules les statistiques (poids des lignes,
+# "Mes points faibles", "réussie sans faute") ne doivent pas être gonflées
+# par un coup qui n'était pas vraiment une faute. Constante nommée pour
+# rester facile à ajuster.
+BON_COUP_AUSSI_SEUIL_PIONS = 0.3
+
+# Limite de TEMPS (jamais de profondeur fixe, pour s'adapter à la machine)
+# de cette évaluation — assez courte pour ne jamais bloquer l'interface ni
+# l'échiquier physique (voir EngineAnalysisMixin.evaluate_move_loss_vs).
+_BON_COUP_AUSSI_TIME_LIMIT = 0.5
 
 
 class DrillSession(ExerciceSession):
