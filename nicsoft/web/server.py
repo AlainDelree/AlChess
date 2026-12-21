@@ -436,6 +436,7 @@ def index():
         test_mode=TEST_MODE,
         autoupdate_active=not NO_UPDATE_FILE.exists(),
         app_js_version=_static_file_version("app.js"),
+        app_exercices_js_version=_static_file_version("app_exercices.js"),
         i18n_js_version=_static_file_version("i18n.js"),
     )
 

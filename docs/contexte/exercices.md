@@ -3,6 +3,9 @@
 Lire avant toute tâche touchant `nicsoft/modes/exercices/stats.py`, l'instrumentation
 de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points faibles ».
 
+- **Code front** : l'écran Exercices/Drill/Mes lignes/Mes points faibles (JS) vit dans
+  `nicsoft/web/static/app_exercices.js`, extrait d'`app.js` à l'issue #459 (étape 1 du
+  découpage par écran) — jamais dans `app.js` lui-même désormais.
 - **Périmètre** : uniquement les lignes personnelles et les Drills (`ouverture.get("source")`
   truthy — nom de fichier PGN pour une ligne seule, `"drill"` pour un Drill). Le catalogue
   Polyglot n'a pas de `source` : jamais de statistiques pour lui.
