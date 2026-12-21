@@ -33,3 +33,20 @@ dans une colonne très étroite, où il se coupait mot par mot (« SLAVE / PRÉP
 largeur du bouton bornée (< 40px et < 15 % de l'en-tête), nom+compteur sur une seule
 ligne à largeur normale (1400×900), même garantie au palier `res-small` (800×900,
 docs/contexte/interface.md), clic sur le bouton de copie sans replier le groupe.
+
+### Bug de suite de tests découvert en vérifiant (sans rapport avec le correctif ci-dessus)
+
+En lançant la suite complète deux fois comme demandé, les deux premiers essais
+mouraient systématiquement vers 94-96 % de progression, sans aucune trace dans
+`journalctl` (signal interne, pas une intervention externe). Cause : le fixture
+`socketio_client` de `test_issue445_erreur_inattendue.py` appelle un vrai
+`client.disconnect()` sur le serveur importé en process — ce qui traverse le vrai
+handler `@socketio.on("disconnect")` (`nicsoft/web/server.py`) et arme son vrai
+`threading.Timer` de production (`_DISCONNECT_TIMEOUT = 5.0`) sans jamais l'annuler.
+~5 s plus tard, celui-ci appelle réellement `os.kill(os.getpid(), SIGTERM)` — le PID
+du worker pytest lui-même — tuant toute la suite en cours, quel que soit l'endroit
+où elle en est rendue. Ce risque touche aussi le crochet pre-push (même commande).
+Correctif minimal (test uniquement) : le fixture annule explicitement
+`server._disconnect_timer` juste après le `disconnect()`, au lieu de compter sur
+`monkeypatch` (qui ne protège plus rien une fois le test terminé, bien avant que le
+minuteur réel de 5 s n'arrive à échéance).
