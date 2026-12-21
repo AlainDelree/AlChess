@@ -438,6 +438,7 @@ def index():
         app_js_version=_static_file_version("app.js"),
         app_exercices_js_version=_static_file_version("app_exercices.js"),
         app_retranscription_js_version=_static_file_version("app_retranscription.js"),
+        app_outils_js_version=_static_file_version("app_outils.js"),
         i18n_js_version=_static_file_version("i18n.js"),
     )
 
