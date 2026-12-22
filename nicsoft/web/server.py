@@ -558,9 +558,13 @@ def _get_game_folders():
 
 @socketio.on("connect")
 def on_connect():
-    global _disconnect_timer
-    # Annuler le timer de déconnexion si le navigateur revient
+    global _disconnect_timer, _connected_pages
+    # Compte les pages connectées et annule le timer de déconnexion si le
+    # navigateur revient — même verrou que on_disconnect() (voir sa
+    # définition) pour que compte et décision de timer restent cohérents
+    # même en cas de connexion/déconnexion presque simultanées.
     with _disconnect_timer_lock:
+        _connected_pages += 1
         if _disconnect_timer and _disconnect_timer.is_alive():
             _disconnect_timer.cancel()
             _disconnect_timer = None
@@ -606,27 +610,46 @@ def on_connect():
             emit("feedback", feedback)
 
 
-# Délai avant fermeture après déconnexion (secondes)
-_DISCONNECT_TIMEOUT = 5.0
+# Délai avant fermeture après déconnexion de la DERNIÈRE page (secondes).
+# Porté de 5s à 30s (issue #483) : 5s était trop court pour une simple
+# reconnexion lente (réveil de l'ordinateur, redémarrage du navigateur).
+_DISCONNECT_TIMEOUT = 30.0
 _disconnect_timer: threading.Timer = None
 
-# Protège _disconnect_timer : on_connect() et on_disconnect() font tous les
-# deux un cycle vérifier-vivant → annuler → (re)créer/remettre à None ; un
-# enchaînement rapide déconnexion/reconnexion (ex. rafraîchissement de page)
-# peut faire tourner les deux handlers sur des threads différents en même
-# temps, ce qui pourrait laisser courir un timer qu'on croyait annulé.
-# Timer.cancel()/.start() ne bloquent pas — tenir ce verrou pendant l'appel
-# est donc sans risque de contention.
+# Nombre de pages/onglets actuellement connectés (une entrée par sid
+# socket.io) — protégé par _disconnect_timer_lock. Le timer de fermeture ne
+# doit démarrer qu'au départ de la DERNIÈRE page : fermer un onglet pendant
+# qu'un autre reste ouvert ne doit jamais fermer AlChess (issue #483).
+_connected_pages = 0
+
+# Protège _disconnect_timer et _connected_pages : on_connect() et
+# on_disconnect() font tous les deux un cycle vérifier-vivant → annuler →
+# (re)créer/remettre à None, et mutent le compte de pages ; un enchaînement
+# rapide déconnexion/reconnexion (ex. rafraîchissement de page, ou deux
+# onglets qui se (dé)connectent presque en même temps) peut faire tourner
+# les deux handlers sur des threads différents en même temps, ce qui
+# pourrait laisser courir un timer qu'on croyait annulé ou fausser le
+# compte de pages. Timer.cancel()/.start() ne bloquent pas — tenir ce
+# verrou pendant l'appel est donc sans risque de contention.
 _disconnect_timer_lock = threading.Lock()
 
 @socketio.on("disconnect")
-def on_disconnect():
-    global _disconnect_timer
-    logger.info("[WEB] Navigateur déconnecté")
+def on_disconnect(reason=None):
+    global _disconnect_timer, _connected_pages
+    logger.info("[WEB] Navigateur déconnecté (motif : %s)", reason)
     with _disconnect_timer_lock:
         # Annuler le timer précédent si existe
         if _disconnect_timer and _disconnect_timer.is_alive():
             _disconnect_timer.cancel()
+            _disconnect_timer = None
+        # Le compte ne doit jamais descendre sous 0 (ex. déconnexion reçue
+        # sans connexion comptée au préalable) — sinon il resterait faux
+        # indéfiniment et une future dernière page ne déclencherait plus
+        # jamais la fermeture.
+        _connected_pages = max(0, _connected_pages - 1)
+        if _connected_pages > 0:
+            # Une autre page reste connectée — ne jamais fermer AlChess.
+            return
         # Lancer un timer — si pas de reconnexion dans le délai, quitter.
         # SIGTERM (et non os._exit() direct, issue #337) : un arrêt immédiat
         # depuis ce fil daemon court-circuitait tout le chemin de sortie

@@ -24,12 +24,15 @@ from nicsoft.web import server
 
 @pytest.fixture(autouse=True)
 def _reset_disconnect_timer():
-    """État de module à remettre à zéro pour ne pas contaminer les autres tests."""
+    """État de module à remettre à zéro pour ne pas contaminer les autres tests
+    (y compris _connected_pages, introduit par #483 — ces tests appellent
+    on_disconnect() directement sans jamais passer par on_connect())."""
     yield
     with server._disconnect_timer_lock:
         if server._disconnect_timer and server._disconnect_timer.is_alive():
             server._disconnect_timer.cancel()
         server._disconnect_timer = None
+        server._connected_pages = 0
 
 
 def test_timeout_deconnexion_envoie_sigterm_pas_os_exit(monkeypatch):

@@ -16,12 +16,51 @@ avant la fin).
 
 Point 6 : structure du bilan de séance (indicateurs séparés, liste des
 problèmes ratés avec identifiant/cote/lien distinct)."""
+import re
+
 import pytest
 
 pytestmark = pytest.mark.slow
 
 FEN_PROBLEME = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2"
 MARQUEUR_THEME_INTERDIT = "MARQUEURTHEMEINTERDIT12345"
+
+# Issue #483, volet B : la version anti-cache des fichiers statiques
+# (server.py::_static_file_version — empreinte sha256 tronquée à 8
+# caractères hexadécimaux, ajoutée en "?v=..." sur chaque <script src=...>/
+# <link href=...> de index.html) peut accidentellement contenir "1766" en
+# sous-chaîne (hexadécimal : 1/7/6/6 sont tous des chiffres hex valides) —
+# une recherche brute de "1766" dans page.content() échouerait alors par
+# hasard, sans aucun rapport avec une fuite de la cote du problème. Ce
+# motif ne cible QUE la valeur de "?v=" juste avant le guillemet fermant
+# d'un attribut src/href — jamais un texte ou attribut arbitraire de la
+# page, qui reste donc détecté normalement.
+_RE_VERSION_FICHIER_STATIQUE = re.compile(r'\?v=[0-9a-fA-F]+(?=["\'])')
+
+
+def _contenu_sans_versions_fichiers(page) -> str:
+    """page.content() avec les "?v=<empreinte>" des fichiers statiques
+    neutralisés — pour que ce test ne dépende jamais d'un hasard de hachage
+    plutôt que d'une vraie fuite de donnée (voir commentaire ci-dessus)."""
+    return _RE_VERSION_FICHIER_STATIQUE.sub("?v=", page.content())
+
+
+def test_regex_version_fichier_ignore_son_propre_numero_mais_detecte_une_vraie_fuite():
+    """Preuve (sans navigateur) que le filtre ci-dessus reste strict : un
+    numéro de version qui contient "1766" est neutralisé, mais "1766"
+    ailleurs dans la page (texte, attribut, donnée) reste détecté."""
+    html_version_1766 = '<script src="/static/app.js?v=17662abc"></script>'
+    assert "1766" in html_version_1766
+    assert "1766" not in _RE_VERSION_FICHIER_STATIQUE.sub("?v=", html_version_1766)
+
+    html_fuite_texte = '<div id="lichess-puzzle-rating">1766</div>'
+    assert "1766" in _RE_VERSION_FICHIER_STATIQUE.sub("?v=", html_fuite_texte)
+
+    html_fuite_attribut = '<div data-rating="1766" class="x"></div>'
+    assert "1766" in _RE_VERSION_FICHIER_STATIQUE.sub("?v=", html_fuite_attribut)
+
+    html_les_deux = html_version_1766 + html_fuite_texte
+    assert "1766" in _RE_VERSION_FICHIER_STATIQUE.sub("?v=", html_les_deux)
 
 
 def _declencher_evenement_socket_client(page, event, data):
@@ -101,7 +140,7 @@ def test_melange_naffiche_aucun_theme_ni_phase(at_menu):
 
 def test_cote_du_probleme_absente_de_la_page_pendant_la_resolution(at_menu):
     page = _lancer_probleme(at_menu)  # rating=1766, voir _lancer_probleme
-    assert "1766" not in page.content()
+    assert "1766" not in _contenu_sans_versions_fichiers(page)
     ratingEl = page.locator("#lichess-puzzle-rating")
     assert ratingEl.text_content() != ""  # un libellé neutre, jamais vide
     _retour_menu(page)
@@ -109,7 +148,7 @@ def test_cote_du_probleme_absente_de_la_page_pendant_la_resolution(at_menu):
 
 def test_cote_du_probleme_affichee_a_la_fin(at_menu):
     page = _lancer_probleme(at_menu)
-    assert "1766" not in page.content()
+    assert "1766" not in _contenu_sans_versions_fichiers(page)
     _declencher_evenement_socket_client(page, "lichess_puzzle_result", {
         "win": True, "themes": ["fork"], "rating": 1766,
         "rating_before": 1680, "rating_after": 1694, "rating_diff": 14,
