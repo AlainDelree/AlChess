@@ -9,28 +9,17 @@
  * "position_ok", "position_error",
  * "stockfish_status", "maia_status", "rodent_status", "game_folders"),
  * _refreshDynamicLabels, rodentCardClick, basketLoadToLabo, le dispatcher
- * data-action, renderBoardWithErrors, _populateGameFolders, le code de pause
- * Péda/HH, playBeep, l'échiquier cliquable du mode virtuel (_virt…) et
- * _lichessHasToken restent dans app.js : partagés par toute l'application
- * (voir docs/contexte/architecture.md).
+ * data-action, _virtMarkErrorSquares (comparaison/marquage des cases en
+ * erreur, réutilisée ci-dessous par laboRenderBoardWithErrors),
+ * _populateGameFolders, le code de pause Péda/HH, playBeep, l'échiquier
+ * cliquable du mode virtuel (_virt…, _VIRT_BOARDS) et _lichessHasToken
+ * restent dans app.js : partagés par toute l'application (voir
+ * docs/contexte/architecture.md).
  */
 
 function laboRenderBoardWithErrors(expectedFen, physicalFen) {
   laboRenderBoard(expectedFen, null, null);
-  if (!physicalFen || physicalFen === expectedFen) return;
-  const expected = fenToBoard(expectedFen);
-  const physical = fenToBoard(physicalFen);
-  for (let rank = 7; rank >= 0; rank--) {
-    for (let file = 0; file < 8; file++) {
-      const id = `${file}-${rank}`;
-      const sq = document.getElementById(`labo-sq-${id}`);
-      if (!sq) continue;
-      if ((expected[id] || null) !== (physical[id] || null)) {
-        sq.classList.add("sq-error");
-        if (!expected[id]) sq.innerHTML = "";
-      }
-    }
-  }
+  _virtMarkErrorSquares(expectedFen, physicalFen, "labo-sq-");
 }
 
 let _laboCopyMode = false; // true pendant la copie source virtuelle → plateau

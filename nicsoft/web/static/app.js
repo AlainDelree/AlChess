@@ -3371,16 +3371,21 @@ let _pauseChangerCouleur = false;  // toggle local pendant la pause
 let _pauseIsAuto         = false;  // true = pause auto (après coup), false = pause manuelle
 
 // ── Rendu échiquier avec cases en erreur ──────────────────────────────────
-function renderBoardWithErrors(expectedFen, physicalFen) {
-  // Afficher la position attendue (pièces correctes à 100%)
-  renderBoard(expectedFen, null, null, null, null, null, null);
+// Compare la position attendue et la position physique, et marque les cases
+// qui diffèrent (fond rouge translucide ; case vidée si elle devrait être
+// vide). Partagée par la partie (renderBoardWithErrors ci-dessous, idPrefix
+// "sq-") et le Laboratoire (laboRenderBoardWithErrors dans app_labo.js,
+// idPrefix "labo-sq-") : chaque écran garde son propre rendu de la position
+// (renderBoard/laboRenderBoard), seules la comparaison et le marquage sont
+// communs.
+function _virtMarkErrorSquares(expectedFen, physicalFen, idPrefix) {
   if (!physicalFen || physicalFen === expectedFen) return;
   const expected = fenToBoard(expectedFen);
   const physical = fenToBoard(physicalFen);
   for (let rank = 7; rank >= 0; rank--) {
     for (let file = 0; file < 8; file++) {
       const id  = `${file}-${rank}`;
-      const sq  = document.getElementById(`sq-${id}`);
+      const sq  = document.getElementById(`${idPrefix}${id}`);
       if (!sq) continue;
       const expPiece = expected[id] || null;
       const phyPiece = physical[id] || null;
@@ -3393,6 +3398,12 @@ function renderBoardWithErrors(expectedFen, physicalFen) {
       }
     }
   }
+}
+
+function renderBoardWithErrors(expectedFen, physicalFen) {
+  // Afficher la position attendue (pièces correctes à 100%)
+  renderBoard(expectedFen, null, null, null, null, null, null);
+  _virtMarkErrorSquares(expectedFen, physicalFen, "sq-");
 }
 
 function _populateGameFolders() {
@@ -3642,8 +3653,17 @@ socket.on("position_error", (data) => {
 
 
 // ── Échiquier cliquable (mode virtuel) ───────────────────────────────────────
+// Logique de clic partagée par tous les échiquiers virtuels de l'application
+// (partie #board, exercices #ex-board, Laboratoire #labo-board). Un nouvel
+// écran qui a besoin d'un échiquier virtuel cliquable ajoute une entrée dans
+// _VIRT_BOARDS (conteneur, préfixe des identifiants de case, couleur
+// autorisée au premier clic) plutôt que de copier cette logique — voir
+// docs/contexte/architecture.md. Les problèmes Lichess (app_lichess_puzzles.js,
+// _puzzleOnSquareClick et consorts) restent à part, volontairement : leurs
+// coups légaux viennent toujours du serveur, jamais de chess.js (fair-play),
+// donc cette logique partagée ne leur est ni appliquée ni applicable.
 
-let _virtSelected   = null;   // case sélectionnée : "e2e4" format file-rank ex "4-1"
+let _virtSelected   = null;   // case sélectionnée : format file-rank ex "4-1"
 let _virtLegalDests = [];     // cases destination légales pour la pièce sélectionnée
 let _chessInstance  = null;   // instance chess.js pour calcul des coups légaux
 
@@ -3717,244 +3737,179 @@ function _virtAskPromotion(callback) {
   document.body.appendChild(overlay);
 }
 
-// Nettoie les highlights virtuels
+// Nettoie les highlights virtuels de TOUS les échiquiers — utilisé pour
+// l'effet global du retour au menu (_virtDeactivateBoard ci-dessous).
 function _virtClearHighlights() {
   document.querySelectorAll(".virt-selected, .virt-legal, .virt-legal-capture").forEach(sq => {
     sq.classList.remove("virt-selected", "virt-legal", "virt-legal-capture");
   });
 }
 
-// Active/désactive les handlers clic sur l'échiquier
-function _virtActivateBoard() {
-  const board = document.getElementById("board");
-  if (!board) return;
-  board.addEventListener("click", _virtOnSquareClick);
-}
-
-function _virtDeactivateBoard() {
-  const board = document.getElementById("board");
-  if (!board) return;
-  board.removeEventListener("click", _virtOnSquareClick);
-  _virtClearHighlights();
-  _virtSelected = null;
-  _virtLegalDests = [];
-}
-
-// Handler principal — clic sur une case
-function _virtOnSquareClick(e) {
-  const sq = e.target.closest(".square");
-  if (!sq) return;
-
-  const coord = sq.id.replace("sq-", ""); // ex "4-1"
-  const alg   = _coordToAlg(coord);       // ex "e2"
-
-  if (_virtSelected === null) {
-    // ── Premier clic : sélectionner une pièce ──
-    if (!_chessInstance) return;
-    const piece = _chessInstance.get(alg);
-    if (!piece) return;
-    // Vérifier que c'est bien la pièce du joueur dont c'est le tour
-    if (piece.color !== _chessInstance.turn()) return;
-
-    const dests = _virtGetLegalDests(alg);
-    if (dests.length === 0) return;  // pièce clouée ou sans coup légal
-
-    _virtSelected   = coord;
-    _virtLegalDests = dests;
-
-    // Highlights
-    _virtClearHighlights();
-    sq.classList.add("virt-selected");
-    if (_virtShowLegal) {
-      dests.forEach(destCoord => {
-        const destSq = document.getElementById(`sq-${destCoord}`);
-        if (!destSq) return;
-        const destAlg = _coordToAlg(destCoord);
-        const hasPiece = _chessInstance.get(destAlg);
-        destSq.classList.add(hasPiece ? "virt-legal-capture" : "virt-legal");
-      });
-    }
-
-  } else {
-    // ── Deuxième clic ──
-    if (coord === _virtSelected) {
-      // Désélectionner
-      _virtClearHighlights();
-      _virtSelected   = null;
-      _virtLegalDests = [];
-      return;
-    }
-
-    if (_virtLegalDests.includes(coord)) {
-      // Coup légal — envoyer
-      const fromAlg = _coordToAlg(_virtSelected);
-      const toAlg   = _coordToAlg(coord);
-      const uci     = fromAlg + toAlg;
-
-      _virtClearHighlights();
-      _virtSelected   = null;
-      _virtLegalDests = [];
-
-      if (_virtIsPromotion(fromAlg, toAlg)) {
-        _virtAskPromotion(promo => {
-          socket.emit("virtual_move", { uci: uci + promo });
-        });
-      } else {
-        socket.emit("virtual_move", { uci: uci });
-      }
-
-    } else {
-      // Clic sur une autre pièce — changer la sélection
-      const piece = _chessInstance ? _chessInstance.get(alg) : null;
-      if (piece && piece.color === _chessInstance.turn()) {
-        _virtClearHighlights();
-        _virtSelected   = null;
-        _virtLegalDests = [];
-        // Re-sélectionner
-        _virtOnSquareClick(e);
-      } else {
-        // Clic invalide — désélectionner
-        _virtClearHighlights();
-        _virtSelected   = null;
-        _virtLegalDests = [];
-      }
-    }
-  }
-}
-
-function _virtActivateExBoard() {
-  const board = document.getElementById("ex-board");
-  if (!board) return;
-  board.removeEventListener("click", _virtOnExSquareClick);
-  board.addEventListener("click", _virtOnExSquareClick);
-}
-
-function _virtClearExHighlights() {
-  document.querySelectorAll("#ex-board .virt-selected, #ex-board .virt-legal, #ex-board .virt-legal-capture")
+// Nettoie les highlights d'un seul échiquier — utilisé pendant une suite de
+// clics normale sur cet échiquier.
+function _virtClearBoardHighlights(containerId) {
+  document.querySelectorAll(`#${containerId} .virt-selected, #${containerId} .virt-legal, #${containerId} .virt-legal-capture`)
     .forEach(sq => sq.classList.remove("virt-selected", "virt-legal", "virt-legal-capture"));
 }
 
-function _virtOnExSquareClick(e) {
-  const sq = e.target.closest(".square");
-  if (!sq) return;
-  // ex-board utilise des IDs différents — format "ex-sq-FILE-RANK"
-  if (!sq.id.startsWith("ex-sq-")) return;
-  const idParts = sq.id.replace("ex-sq-", "").split("-");
-  const coord   = idParts[0] + "-" + idParts[1];
-  const alg     = _coordToAlg(coord);
+// Fabrique le handler de clic d'un échiquier virtuel à partir de sa
+// description (cfg : containerId, idPrefix, firstClickColor — voir
+// _VIRT_BOARDS plus bas). Un seul exemplaire du handler est créé par
+// échiquier, pour qu'addEventListener/removeEventListener reçoivent
+// toujours la même référence de fonction.
+function _virtMakeSquareClickHandler(cfg) {
+  return function virtSquareClick(e) {
+    const sq = e.target.closest(".square");
+    if (!sq || !sq.id.startsWith(cfg.idPrefix)) return;
 
-  if (_virtSelected === null) {
-    if (!_chessInstance) return;
-    const piece = _chessInstance.get(alg);
-    if (!piece || piece.color !== _exHumanColor) return;
-    const dests = _virtGetLegalDests(alg);
-    if (dests.length === 0) return;
-    _virtSelected   = coord;
-    _virtLegalDests = dests;
-    _virtClearExHighlights();
-    sq.classList.add("virt-selected");
-    if (_virtShowLegal) {
-      dests.forEach(destCoord => {
-        const destSq = document.getElementById(`ex-sq-${destCoord}`);
-        if (!destSq) return;
-        const hasPiece = _chessInstance.get(_coordToAlg(destCoord));
-        destSq.classList.add(hasPiece ? "virt-legal-capture" : "virt-legal");
-      });
-    }
-  } else {
-    if (coord === _virtSelected) {
-      _virtClearExHighlights(); _virtSelected = null; _virtLegalDests = []; return;
-    }
-    if (_virtLegalDests.includes(coord)) {
-      const fromAlg = _coordToAlg(_virtSelected);
-      const toAlg   = _coordToAlg(coord);
-      const uci     = fromAlg + toAlg;
-      _virtClearExHighlights(); _virtSelected = null; _virtLegalDests = [];
-      if (_virtIsPromotion(fromAlg, toAlg)) {
-        _virtAskPromotion(promo => socket.emit("virtual_move", { uci: uci + promo }));
-      } else {
-        socket.emit("virtual_move", { uci: uci });
+    const coord = sq.id.slice(cfg.idPrefix.length); // ex "4-1"
+    const alg   = _coordToAlg(coord);                // ex "e2"
+
+    if (_virtSelected === null) {
+      // ── Premier clic : sélectionner une pièce ──
+      if (!_chessInstance) return;
+      const piece = _chessInstance.get(alg);
+      if (!piece) return;
+      // Vérifier que c'est bien une pièce que cet échiquier autorise à
+      // sélectionner (le trait pour la partie/le Laboratoire ; la couleur
+      // du joueur humain pour les exercices, voir _VIRT_BOARDS.exercices).
+      if (piece.color !== cfg.firstClickColor()) return;
+
+      const dests = _virtGetLegalDests(alg);
+      if (dests.length === 0) return;  // pièce clouée ou sans coup légal
+
+      _virtSelected   = coord;
+      _virtLegalDests = dests;
+
+      // Highlights
+      _virtClearBoardHighlights(cfg.containerId);
+      sq.classList.add("virt-selected");
+      if (_virtShowLegal) {
+        dests.forEach(destCoord => {
+          const destSq = document.getElementById(`${cfg.idPrefix}${destCoord}`);
+          if (!destSq) return;
+          const hasPiece = _chessInstance.get(_coordToAlg(destCoord));
+          destSq.classList.add(hasPiece ? "virt-legal-capture" : "virt-legal");
+        });
       }
+
     } else {
-      const piece = _chessInstance ? _chessInstance.get(alg) : null;
-      if (piece && piece.color === _chessInstance.turn()) {
-        _virtClearExHighlights(); _virtSelected = null; _virtLegalDests = [];
-        _virtOnExSquareClick(e);
+      // ── Deuxième clic ──
+      if (coord === _virtSelected) {
+        // Désélectionner
+        _virtClearBoardHighlights(cfg.containerId);
+        _virtSelected   = null;
+        _virtLegalDests = [];
+        return;
+      }
+
+      if (_virtLegalDests.includes(coord)) {
+        // Coup légal — envoyer
+        const fromAlg = _coordToAlg(_virtSelected);
+        const toAlg   = _coordToAlg(coord);
+        const uci     = fromAlg + toAlg;
+
+        _virtClearBoardHighlights(cfg.containerId);
+        _virtSelected   = null;
+        _virtLegalDests = [];
+
+        if (_virtIsPromotion(fromAlg, toAlg)) {
+          _virtAskPromotion(promo => {
+            socket.emit("virtual_move", { uci: uci + promo });
+          });
+        } else {
+          socket.emit("virtual_move", { uci: uci });
+        }
+
       } else {
-        _virtClearExHighlights(); _virtSelected = null; _virtLegalDests = [];
+        // Clic sur une autre pièce — changer la sélection selon le trait,
+        // puis repasse par le contrôle du premier clic ci-dessus : pour les
+        // exercices, c'est donc bien firstClickColor() (couleur du joueur)
+        // qui tranche la resélection, pas ce test-ci.
+        const piece = _chessInstance ? _chessInstance.get(alg) : null;
+        if (piece && piece.color === _chessInstance.turn()) {
+          _virtClearBoardHighlights(cfg.containerId);
+          _virtSelected   = null;
+          _virtLegalDests = [];
+          // Re-sélectionner
+          virtSquareClick(e);
+        } else {
+          // Clic invalide — désélectionner
+          _virtClearBoardHighlights(cfg.containerId);
+          _virtSelected   = null;
+          _virtLegalDests = [];
+        }
       }
     }
-  }
-}
-function _virtActivateLaboBoard() {
-  const board = document.getElementById("labo-board");
-  if (!board) return;
-  board.removeEventListener("click", _virtOnLaboSquareClick);
-  board.addEventListener("click", _virtOnLaboSquareClick);
+  };
 }
 
-function _virtDeactivateLaboBoard() {
-  const board = document.getElementById("labo-board");
+// Description de chaque échiquier virtuel cliquable de l'application.
+const _VIRT_BOARDS = {
+  party: {
+    containerId:     "board",
+    idPrefix:        "sq-",
+    firstClickColor: () => _chessInstance.turn(),
+  },
+  exercices: {
+    // Issue #479 : au premier clic, c'est la couleur du joueur humain qui
+    // autorise la sélection, pas celle qui a le trait (l'adversaire — le
+    // livre d'ouvertures — ne clique jamais sur cet échiquier).
+    containerId:     "ex-board",
+    idPrefix:        "ex-sq-",
+    firstClickColor: () => _exHumanColor,
+  },
+  labo: {
+    containerId:     "labo-board",
+    idPrefix:        "labo-sq-",
+    firstClickColor: () => _chessInstance.turn(),
+  },
+};
+Object.values(_VIRT_BOARDS).forEach(cfg => { cfg.handler = _virtMakeSquareClickHandler(cfg); });
+
+// Noms conservés (référencés par des commentaires/tests ailleurs) — ce sont
+// directement les handlers stables de chaque échiquier, pas des relais.
+const _virtOnSquareClick     = _VIRT_BOARDS.party.handler;
+const _virtOnExSquareClick   = _VIRT_BOARDS.exercices.handler;
+const _virtOnLaboSquareClick = _VIRT_BOARDS.labo.handler;
+
+// Active le clic sur un échiquier virtuel. Toujours retiré avant d'être
+// rajouté : la même référence de fonction stable (cfg.handler) suffirait en
+// théorie à éviter un double attachement (le navigateur déduplique un
+// addEventListener identique en type+callback+capture), mais ce retrait
+// explicite ne dépend plus de cette garantie implicite.
+function _virtActivateVirtBoard(key) {
+  const cfg   = _VIRT_BOARDS[key];
+  const board = document.getElementById(cfg.containerId);
   if (!board) return;
-  board.removeEventListener("click", _virtOnLaboSquareClick);
-  _virtClearLaboHighlights();
+  board.removeEventListener("click", cfg.handler);
+  board.addEventListener("click", cfg.handler);
+}
+
+function _virtActivateBoard()     { _virtActivateVirtBoard("party"); }
+function _virtActivateExBoard()   { _virtActivateVirtBoard("exercices"); }
+function _virtActivateLaboBoard() { _virtActivateVirtBoard("labo"); }
+
+function _virtDeactivateBoard() {
+  const cfg   = _VIRT_BOARDS.party;
+  const board = document.getElementById(cfg.containerId);
+  if (board) board.removeEventListener("click", cfg.handler);
+  // Effet global conservé (retour au menu, quel que soit l'écran quitté) :
+  // efface aussi les surbrillances restées sur les échiquiers exercices/
+  // Laboratoire. _virtSelected/_virtLegalDests sont partagés par les trois
+  // échiquiers et remis à zéro ici dans tous les cas.
+  _virtClearHighlights();
   _virtSelected   = null;
   _virtLegalDests = [];
 }
 
-function _virtClearLaboHighlights() {
-  document.querySelectorAll("#labo-board .virt-selected, #labo-board .virt-legal, #labo-board .virt-legal-capture")
-    .forEach(sq => sq.classList.remove("virt-selected", "virt-legal", "virt-legal-capture"));
-}
-
-function _virtOnLaboSquareClick(e) {
-  const sq = e.target.closest(".square");
-  if (!sq || !sq.id.startsWith("labo-sq-")) return;
-  const coord = sq.id.replace("labo-sq-", "");
-  const alg   = _coordToAlg(coord);
-
-  if (_virtSelected === null) {
-    if (!_chessInstance) return;
-    const piece = _chessInstance.get(alg);
-    if (!piece || piece.color !== _chessInstance.turn()) return;
-    const dests = _virtGetLegalDests(alg);
-    if (dests.length === 0) return;
-    _virtSelected   = coord;
-    _virtLegalDests = dests;
-    _virtClearLaboHighlights();
-    sq.classList.add("virt-selected");
-    if (_virtShowLegal) {
-      dests.forEach(destCoord => {
-        const destSq = document.getElementById(`labo-sq-${destCoord}`);
-        if (!destSq) return;
-        const hasPiece = _chessInstance.get(_coordToAlg(destCoord));
-        destSq.classList.add(hasPiece ? "virt-legal-capture" : "virt-legal");
-      });
-    }
-  } else {
-    if (coord === _virtSelected) {
-      _virtClearLaboHighlights(); _virtSelected = null; _virtLegalDests = []; return;
-    }
-    if (_virtLegalDests.includes(coord)) {
-      const fromAlg = _coordToAlg(_virtSelected);
-      const toAlg   = _coordToAlg(coord);
-      const uci     = fromAlg + toAlg;
-      _virtClearLaboHighlights(); _virtSelected = null; _virtLegalDests = [];
-      if (_virtIsPromotion(fromAlg, toAlg)) {
-        _virtAskPromotion(promo => socket.emit("virtual_move", { uci: uci + promo }));
-      } else {
-        socket.emit("virtual_move", { uci: uci });
-      }
-    } else {
-      const piece = _chessInstance ? _chessInstance.get(alg) : null;
-      if (piece && piece.color === _chessInstance.turn()) {
-        _virtClearLaboHighlights(); _virtSelected = null; _virtLegalDests = [];
-        _virtOnLaboSquareClick(e);
-      } else {
-        _virtClearLaboHighlights(); _virtSelected = null; _virtLegalDests = [];
-      }
-    }
-  }
+function _virtDeactivateLaboBoard() {
+  const cfg   = _VIRT_BOARDS.labo;
+  const board = document.getElementById(cfg.containerId);
+  if (board) board.removeEventListener("click", cfg.handler);
+  _virtClearBoardHighlights(cfg.containerId);
+  _virtSelected   = null;
+  _virtLegalDests = [];
 }
 
 function _virtSyncChess(fen) {
