@@ -29,14 +29,21 @@ _exercice_lock    = threading.Lock()
 def _exercices_menu_payload() -> dict:
     """Payload envoyé à chaque (ré)affichage de l'écran de sélection
     Exercices — inclut les statistiques déjà enregistrées (issue #442),
-    pour les indications sur les cartes de l'onglet ★ Mes lignes."""
+    pour les indications sur les cartes de l'onglet ★ Mes lignes, ainsi
+    que les 2 réglages de priorité du Drill (drill_prioritize_missed/_new,
+    data/config.json, issue #478 — remplacent l'ancien localStorage, lié
+    au port qui peut changer d'un lancement d'AlChess à l'autre)."""
+    from nicsoft.core.config_manager import load_config
     from nicsoft.modes.exercices.exercices import get_ouvertures, get_mes_lignes
     from nicsoft.modes.exercices import stats as ex_stats
     mes_lignes = get_mes_lignes()
+    cfg = load_config()
     return {
         "ouvertures":  get_ouvertures(),
         "mes_lignes":  mes_lignes,
         "ligne_stats": ex_stats.lignes_summary_map(mes_lignes),
+        "drill_prioritize_missed": bool(cfg.get("drill_prioritize_missed", False)),
+        "drill_prioritize_new":    bool(cfg.get("drill_prioritize_new", False)),
     }
 
 

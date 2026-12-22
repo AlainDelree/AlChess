@@ -60,17 +60,25 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   `line_keys == [line_key]`) plutôt que dupliquées sous chaque ligne — jamais migrées.
 - **Tirage pondéré « lignes ratées en priorité » du Drill** (`DrillSession._line_weight`,
   `ExerciceStats.line_recent_miss_score`, issue #443, appliqué PAR LIGNE depuis #456) : coché via
-  `#ex-drill-priorite` (persisté client en `localStorage`, jamais côté serveur) — poids
-  1.0..`_DRILL_PRIORITY_CAP` par moyenne mobile (`_ema_miss_rate`, décroît vers 1.0 après des
-  réussites) sur les passages de la ligne ; jamais appliqué si décoché ou hors Drill.
+  `#ex-drill-priorite` — poids 1.0..`_DRILL_PRIORITY_CAP` par moyenne mobile (`_ema_miss_rate`,
+  décroît vers 1.0 après des réussites) sur les passages de la ligne ; jamais appliqué si décoché
+  ou hors Drill.
 - **Case indépendante « lignes jamais jouées »** (`#ex-drill-priorite-neuves`,
   `DrillSession._prioritize_new`, `ExerciceStats.line_ever_played`, issue #449) : poids
   `_DRILL_PRIORITY_CAP` net (pas de moyenne mobile) tant que la ligne tirée n'a jamais été
   terminée une seule fois ; retombe à 1.0 dès sa 1ère fin de ligne (abandon exclu, même notion
   que `_finalize_line_stats`). Combinable avec la case « lignes ratées » : `_line_weight` retient
-  le MAX des deux scores, jamais leur somme. Même mécanisme `localStorage` indépendant
-  (`niclink_drill_prioritize_new`). Aide « ? » commune aux deux cases : modal i18n
+  le MAX des deux scores, jamais leur somme. Aide « ? » commune aux deux cases : modal i18n
   `exercices.drill.aide_*`, même pattern que `ouvrirAidePanier()`.
+- **Mémorisation des 2 cases de priorité du Drill, CÔTÉ SERVEUR** (`drill_prioritize_missed`/
+  `drill_prioritize_new`, `data/config.json` via `config_manager.py`, issue #478 — remplace
+  l'ancien `localStorage`, lié à l'adresse complète de la page/port, qui changeait d'un
+  lancement d'AlChess à l'autre) : écrites via l'évènement `config_save` existant
+  (`exDrillSavePrioritizePref`/`exDrillSavePrioritizeNewPref`, `app_exercices.js`), lues et
+  jointes à `_exercices_menu_payload()` (`game_manager_modes/exercices.py`) à chaque
+  (ré)affichage de l'écran Exercices ; décochées par défaut tant qu'aucun choix n'a été fait.
+  `exLancerDrill()` lit l'état réel des 2 cases dans le DOM au moment du lancement, jamais une
+  valeur en cache qui pourrait être désynchronisée.
 - **Remise à zéro par ligne** (`exercice_stats_reset` avec `scope: "line", source: <clé>`,
   bouton par ligne dans « Mes points faibles », issue #449) : réutilise `ExerciceStats.reset`
   avec un ensemble à une seule clé — mêmes garanties que la remise à zéro par groupe (positions
