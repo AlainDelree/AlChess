@@ -586,33 +586,51 @@ function exDrillUpdateCount() {
 }
 
 // Case « Jouer en priorité les lignes ratées » (issue #443) — décochée par
-// défaut, persistée dans localStorage (même mécanisme que niclink_show_legal/
-// niclink_lichess_puzzle_mode) : jamais écrite dans un fichier de données réel.
-let _exDrillPrioritizeMissed = localStorage.getItem("niclink_drill_prioritize_missed") === "true";
+// défaut, mémorisée côté serveur dans data/config.json (drill_prioritize_missed,
+// issue #478 — remplace l'ancien localStorage : lié à l'adresse complète de la
+// page, port compris, qui peut changer d'un lancement d'AlChess à l'autre).
+// Valeur réelle reçue à chaque arrivée sur l'écran Exercices, voir
+// socket.on("app_state") plus bas.
+let _exDrillPrioritizeMissed = false;
 
 function exDrillSavePrioritizePref(checked) {
   _exDrillPrioritizeMissed = !!checked;
-  localStorage.setItem("niclink_drill_prioritize_missed", _exDrillPrioritizeMissed ? "true" : "false");
+  socket.emit("config_save", { drill_prioritize_missed: _exDrillPrioritizeMissed });
 }
 
 // Case « Jouer en priorité les lignes jamais jouées » (issue #449) —
 // indépendante de la précédente, combinable avec elle ; même mécanisme de
-// mémorisation (localStorage, jamais côté serveur).
-let _exDrillPrioritizeNew = localStorage.getItem("niclink_drill_prioritize_new") === "true";
+// mémorisation côté serveur (issue #478).
+let _exDrillPrioritizeNew = false;
 
 function exDrillSavePrioritizeNewPref(checked) {
   _exDrillPrioritizeNew = !!checked;
-  localStorage.setItem("niclink_drill_prioritize_new", _exDrillPrioritizeNew ? "true" : "false");
+  socket.emit("config_save", { drill_prioritize_new: _exDrillPrioritizeNew });
 }
 
-// Initialise les 2 checkboxes depuis localStorage à chaque (ré)affichage de
-// l'écran Exercices (même pattern que _virtInitLegalCheckbox).
+// Initialise les 2 checkboxes depuis les valeurs courantes (reçues du serveur
+// à chaque arrivée sur l'écran Exercices, voir socket.on("app_state")
+// ci-dessous) — même pattern que _virtInitLegalCheckbox.
 function _exDrillInitPrioritizeCheckbox() {
   const chk = document.getElementById("ex-drill-priorite");
   if (chk) chk.checked = _exDrillPrioritizeMissed;
   const chkNew = document.getElementById("ex-drill-priorite-neuves");
   if (chkNew) chkNew.checked = _exDrillPrioritizeNew;
 }
+
+// Gestionnaire propre à cet écran (issue #478) — app.js appelle déjà
+// _exDrillInitPrioritizeCheckbox() dans son propre socket.on("app_state"),
+// mais avant que les 2 réglages serveur ci-dessus ne soient connus ; celui-ci,
+// chargé après app.js, s'exécute ensuite et a le dernier mot sur l'état réel
+// des cases. Valeur absente de l'évènement (ex. app_state d'un autre écran,
+// ou champ non envoyé) : on garde la valeur en cours, jamais de remise à
+// zéro implicite.
+socket.on("app_state", (data) => {
+  if (!data || data.state !== "exercices") return;
+  if (typeof data.drill_prioritize_missed === "boolean") _exDrillPrioritizeMissed = data.drill_prioritize_missed;
+  if (typeof data.drill_prioritize_new === "boolean") _exDrillPrioritizeNew = data.drill_prioritize_new;
+  _exDrillInitPrioritizeCheckbox();
+});
 
 // Aide « ? » sur les 2 règles de priorité du Drill (issue #449) — modal
 // purement informatif, même pattern que ouvrirAidePanier() ci-dessous.
@@ -643,9 +661,15 @@ function exLancerDrill() {
   const ids = Array.from(checks).map(c => c.dataset.id);
   const firstLigne = _exMesLignes.find(l => ids.includes(l.id));
   const camp = firstLigne?.camp_suggere || "white";
+  // État réel des 2 cases au moment du lancement (issue #478) — lu
+  // directement dans le DOM plutôt que les variables mises en cache, qui
+  // restent toujours synchronisées par ailleurs (onchange).
+  const chkMissed = document.getElementById("ex-drill-priorite");
+  const chkNew    = document.getElementById("ex-drill-priorite-neuves");
   sendAction({
     type: "start_drill", ligne_ids: ids, human_color: camp, variete: ids.length,
-    prioritize_missed: _exDrillPrioritizeMissed, prioritize_new: _exDrillPrioritizeNew,
+    prioritize_missed: chkMissed ? chkMissed.checked : _exDrillPrioritizeMissed,
+    prioritize_new:    chkNew    ? chkNew.checked    : _exDrillPrioritizeNew,
   });
 }
 

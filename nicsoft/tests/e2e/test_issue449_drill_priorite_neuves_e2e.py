@@ -3,12 +3,20 @@ nicsoft/tests/e2e/test_issue449_drill_priorite_neuves_e2e.py — AlChess
 
 Issue #449, écran Exercices / onglet ★ Mes lignes :
   - case indépendante « Jouer en priorité les lignes jamais jouées »
-    (#ex-drill-priorite-neuves), décochée par défaut, persistée dans
-    localStorage (niclink_drill_prioritize_new) et transmise au serveur
+    (#ex-drill-priorite-neuves), décochée par défaut, transmise au serveur
     dans l'action "start_drill" (champ prioritize_new), combinable avec
     #ex-drill-priorite (prioritize_missed) ;
   - bouton d'aide « ? » commun aux deux cases (modal informatif) ;
   - bouton de remise à zéro par LIGNE dans l'écran « Mes points faibles ».
+
+Retenue d'un lancement d'AlChess à l'autre CÔTÉ SERVEUR (data/config.json,
+drill_prioritize_new, issue #478 — remplace l'ancien localStorage, lié à
+l'adresse complète de la page/port qui peut changer d'un lancement à
+l'autre) : le round-trip réel (config_save → nouvelle arrivée sur l'écran)
+est couvert par test_issue443_drill_priorite_e2e.py (même mécanisme,
+seule la clé change) ; la mémorisation serveur elle-même
+(config_manager, _exercices_menu_payload) est testée sans navigateur dans
+test_issue478_drill_priorite_config.py.
 
 Le tirage pondéré lui-même (Python, DrillSession._line_weight) et le
 handler socketio exercice_stats_reset(scope="line") sont testés sans
@@ -20,7 +28,7 @@ directement l'évènement socket "app_state" avec des lignes personnelles
 FACTICES (jamais le vrai mes_lignes.json de l'utilisateur, jamais de vrai
 Drill lancé côté serveur, jamais de vrai appel exercice_stats_reset réseau
 — intercepté côté client). État de base restauré en fin de test (onglet
-Blancs, préférences localStorage effacées, écran menu).
+Blancs, préférences JS effacées, écran menu).
 """
 import pytest
 
@@ -64,6 +72,7 @@ def _declencher_evenement_socket_client(page, event, data):
 def _montrer_mes_lignes(page):
     _declencher_evenement_socket_client(page, "app_state", {
         "state": "exercices", "ouvertures": [], "mes_lignes": [_LIGNE_FICTIVE], "ligne_stats": {},
+        "drill_prioritize_missed": False, "drill_prioritize_new": False,
     })
     page.wait_for_selector("#screen-exercices", state="visible", timeout=5000)
     page.evaluate("() => exSelectTab('mes-lignes')")
@@ -78,13 +87,15 @@ def _retour_menu(page):
 
 
 def _reset_prioritize_prefs(page):
-    # Remet aussi à zéro les variables JS globales (pas seulement
-    # localStorage) : page/session partagée avec les autres fichiers e2e,
-    # qui peuvent avoir coché une case sans que ce changement en mémoire ne
-    # soit annulé par un simple removeItem (voir exDrillSavePrioritizePref).
-    page.evaluate("() => { exDrillSavePrioritizePref(false); exDrillSavePrioritizeNewPref(false); }")
-    page.evaluate("() => localStorage.removeItem('niclink_drill_prioritize_missed')")
-    page.evaluate("() => localStorage.removeItem('niclink_drill_prioritize_new')")
+    # Remet à zéro les 2 variables JS globales en cache — pas de
+    # localStorage depuis l'issue #478 (mémorisation désormais côté
+    # serveur, data/config.json) : page/session partagée avec les autres
+    # fichiers e2e, qui peuvent avoir coché une case sans que ce
+    # changement en mémoire ne soit annulé autrement (voir
+    # exDrillSavePrioritizePref/exDrillSavePrioritizeNewPref). La synthèse
+    # _montrer_mes_lignes ci-dessus fournit de toute façon explicitement
+    # les 2 réglages à False à chaque arrivée simulée sur l'écran.
+    page.evaluate("() => { _exDrillPrioritizeMissed = false; _exDrillPrioritizeNew = false; }")
 
 
 @pytest.fixture
@@ -129,20 +140,49 @@ def test_case_neuves_presente_et_decochee_par_defaut(mes_lignes_state):
     assert not page.locator("#ex-drill-priorite").is_checked()
 
 
-def test_case_neuves_persistee_independamment(mes_lignes_state):
+def test_case_neuves_sauvegardee_cote_serveur_independamment(mes_lignes_state):
+    """Cocher la case émet `config_save` avec SA SEULE clé
+    (drill_prioritize_new, jamais drill_prioritize_missed) — issue #478 :
+    plus de localStorage, et la 2e case reste décochée (indépendance)."""
     page = mes_lignes_state
-    page.locator("#ex-drill-priorite-neuves").check()
-    assert page.evaluate("() => localStorage.getItem('niclink_drill_prioritize_new')") == "true"
-    assert page.evaluate("() => localStorage.getItem('niclink_drill_prioritize_missed')") != "true"
 
+    def _cocher_et_capturer(checked):
+        return page.evaluate(
+            """(checked) => {
+                const orig = socket.emit;
+                let captured = null;
+                socket.emit = function(name, data) {
+                    if (name === "config_save") { captured = data; return; }
+                    return orig.apply(this, arguments);
+                };
+                const chk = document.getElementById('ex-drill-priorite-neuves');
+                chk.checked = checked;
+                chk.dispatchEvent(new Event('change'));
+                socket.emit = orig;
+                return captured;
+            }""",
+            checked,
+        )
+
+    assert _cocher_et_capturer(True) == {"drill_prioritize_new": True}
+    assert not page.locator("#ex-drill-priorite").is_checked()
+
+    # Nouvelle arrivée (simulée) sur l'écran, avec la valeur que le
+    # serveur vient d'enregistrer — l'autre case reste décochée, preuve de
+    # l'indépendance des 2 réglages, voir aussi le round-trip réel complet
+    # dans test_issue443_drill_priorite_e2e.py.
     page.evaluate("() => sendAction({type: 'back_menu'})")
     page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
-    _montrer_mes_lignes(page)
+    _declencher_evenement_socket_client(page, "app_state", {
+        "state": "exercices", "ouvertures": [], "mes_lignes": [_LIGNE_FICTIVE], "ligne_stats": {},
+        "drill_prioritize_missed": False, "drill_prioritize_new": True,
+    })
+    page.wait_for_selector("#screen-exercices", state="visible", timeout=5000)
+    page.evaluate("() => exSelectTab('mes-lignes')")
     assert page.locator("#ex-drill-priorite-neuves").is_checked()
     assert not page.locator("#ex-drill-priorite").is_checked()
 
-    page.locator("#ex-drill-priorite-neuves").uncheck()
-    assert page.evaluate("() => localStorage.getItem('niclink_drill_prioritize_new')") == "false"
+    assert _cocher_et_capturer(False) == {"drill_prioritize_new": False}
 
 
 def test_action_start_drill_transporte_les_deux_preferences(mes_lignes_state):
