@@ -3,9 +3,10 @@
  * journal d'événements, export PGN)
  *
  * Extrait de app.js (issue #472, étape 7 du découpage #457/#459/#462/#463/
- * #465/#468/#469). Chargé après app_parametres.js dans index.html (déclare
- * const socket = io()). Les gestionnaires socket partagés qui touchent aussi
- * le Labo ("app_state", "move", "position_ok", "position_error",
+ * #465/#468/#469). Chargé après app_parametres.js dans index.html. `socket`
+ * est déclaré dans app.js, connecté à DOMContentLoaded. Les gestionnaires
+ * socket partagés qui touchent aussi le Labo ("app_state", "move",
+ * "position_ok", "position_error",
  * "stockfish_status", "maia_status", "rodent_status", "game_folders"),
  * _refreshDynamicLabels, rodentCardClick, basketLoadToLabo, le dispatcher
  * data-action, renderBoardWithErrors, _populateGameFolders, le code de pause
@@ -37,7 +38,6 @@ let _laboCopyMode = false; // true pendant la copie source virtuelle → plateau
 // ── Labo config ───────────────────────────────────────────────────────────────
 
 let _laboEngine  = "stockfish";
-let _laboColor   = "white";
 let _laboPgnFens  = [];
 let _laboPgnMoves = [];
 let _laboPgnIdx   = 0;
@@ -569,8 +569,6 @@ function laboSetAuto(val) {
   sendAction({type: "engine_auto", value: _laboAutoOn});
   laboJournalAdd("config", val ? t("labo.auto.on") : t("labo.auto.off"));
 }
-function laboToggleAuto() { laboSetAuto(!_laboAutoOn); }
-
 function _laboUpdateAutoBtn(auto) {
   _laboAutoOn = auto;
   const play = document.getElementById("labo-btn-auto-play");

@@ -2,7 +2,8 @@
  * AlChess — écran Exercices / Drill / Mes lignes / Mes points faibles
  *
  * Extrait de app.js (issue #459, étape 1 du découpage #455/#457).
- * Chargé après app.js dans index.html (déclare const socket = io()).
+ * Chargé après app.js dans index.html. `socket` est déclaré dans app.js,
+ * connecté à DOMContentLoaded.
  */
 
 // ── Exercices ─────────────────────────────────────────────────────────────────
@@ -424,7 +425,7 @@ function exLancer(ouvertureId) {
 
 // Pli/dépli des groupes d'ouverture (issue #439) — mémorisé dans
 // localStorage (même mécanisme que niclink_show_legal/niclink_lichess_
-// puzzle_mode, voir plus haut dans ce fichier), donc conservé en changeant
+// puzzle_mode), donc conservé en changeant
 // d'onglet, en revenant au menu et après un redémarrage du programme —
 // jamais côté serveur. Clé de la map = groupId (slug restreint à
 // [a-zA-Z0-9_-], voir exRenderMesLignes), JAMAIS le nom brut de
@@ -582,12 +583,6 @@ function exDrillUpdateCount() {
   const btn    = document.getElementById("ex-drill-btn");
   if (count) count.textContent = t("exercices.drill_selection", {sel: checks.length, total});
   if (btn)   btn.disabled = checks.length === 0;
-}
-
-function exDrillToggleAll(checked) {
-  document.querySelectorAll(".ex-drill-check").forEach(c => c.checked = checked);
-  document.querySelectorAll(".ex-drill-group-check").forEach(c => { c.checked = checked; c.indeterminate = false; });
-  exDrillUpdateCount();
 }
 
 // Case « Jouer en priorité les lignes ratées » (issue #443) — décochée par
@@ -851,7 +846,7 @@ function exRenderBilan(data) {
 // Entrée condensée d'UNE ligne personnelle dans le bilan (issue #448) —
 // réussites/essais + les 5 erreurs les plus fréquentes, une par ligne de
 // texte ; chaque erreur se déplie au clic pour montrer une miniature de la
-// position (réutilise _exMiniBoardSvg, voir ligne ~8663).
+// position (réutilise _exMiniBoardSvg, plus haut dans ce fichier).
 function _exRenderLigneBilan(l) {
   const row = document.createElement("div");
   row.style.cssText = "margin:4px 0 6px 14px;";
@@ -868,7 +863,7 @@ function _exRenderLigneBilan(l) {
   // width:100%), sinon il écrase le texte de la ligne dans une colonne étroite
   // (issue #453 — même défaut que #447) — flex:0 0 auto + width:auto en priorité
   // sur .btn via le style inline, même motif que le bouton 📋 d'en-tête de groupe
-  // ci-dessous (ligne ~9089).
+  // plus haut dans ce fichier.
   resetBtn.style.cssText = "display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:auto; margin:0; padding:0.2em 0.4em; font-size:0.85rem; line-height:1; background:#5a2a2a;";
   resetBtn.textContent = "🗑";
   resetBtn.title = t("exercices.points_faibles.reset_ligne");

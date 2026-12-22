@@ -2,7 +2,8 @@
  * AlChess — écran Retranscription (saisie de parties papier)
  *
  * Extrait de app.js (issue #462, étape 2 du découpage #455/#457/#459).
- * Chargé après app.js dans index.html (déclare const socket = io()).
+ * Chargé après app.js dans index.html. `socket` est déclaré dans app.js,
+ * connecté à DOMContentLoaded.
  */
 
 // ── Retranscription ───────────────────────────────────────────────────────────
@@ -842,7 +843,7 @@ socket.on("retranscription_saved", (data) => {
 
 // Appelé après "mode":"analyse" déclenché par le bouton "Ouvrir dans
 // l'analyse" de l'écran de fin — une fois l'écran d'analyse vide en place
-// (voir le gros handler socket.on("app_state") plus haut), charge le PGN
+// (voir le gros handler socket.on("app_state") d'app.js), charge le PGN
 // EXACT écrit sur disque (jamais reconstruit côté client, voir
 // retranscription.py::atype=="retranscription_end").
 socket.on("app_state", (data) => {

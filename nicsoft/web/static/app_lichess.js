@@ -533,7 +533,7 @@ let _lichessOpponentGoneDrawClaimable = false;
 // gone=false -> gone=true), jamais par un simple re-rendu de la même période.
 let _lichessOpponentGoneSignalAcked = false;
 // Issue #351, point 0b : vrai dès que la partie Lichess en cours est
-// terminée côté client (socket.on("game_over") ci-dessous) — empêche tout
+// terminée côté client (socket.on("game_over"), app.js) — empêche tout
 // message persistant du mode Lichess (toast générique, bandeau "adversaire
 // de retour"...) reçu après coup (flux Lichess qui se termine, événements
 // en vol) de s'afficher sur l'écran d'analyse. Remis à faux au lancement
@@ -602,13 +602,6 @@ function _lichessRenderRatedInfo() {
   el.style.display = "";
 }
 
-// Issue #368, partie 1 : enregistré ici (après `const socket = io();`
-// ci-dessus) et non près de _applyLichessNetworkState()/_lichessNetworkCheckNow()
-// plus haut dans le fichier — un `socket.on(...)` de premier niveau s'exécute
-// immédiatement à l'évaluation du script, avant la déclaration de `socket`
-// s'il est placé plus haut, ce qui levait "Cannot access 'socket' before
-// initialization" et interrompait toute l'initialisation de la page (plus
-// aucun écran ne s'affichait, régression constatée sur tous les tests e2e).
 socket.on("lichess_network_status", (data) => {
   _lichessNetworkCheckPending = false;
   _lichessNetworkAvailable = !!(data && data.available);

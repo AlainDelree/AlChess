@@ -3,7 +3,8 @@
  * d'ouvertures, explorateur Polyglot, import ECO Lichess, màj ECO Wikipedia)
  *
  * Extrait de app.js (issue #463, étape 3 du découpage #457/#459/#462).
- * Chargé après app_retranscription.js dans index.html (déclare const socket = io()).
+ * Chargé après app_retranscription.js dans index.html. `socket` est déclaré
+ * dans app.js, connecté à DOMContentLoaded.
  */
 
 // ── Outils Exercices ─────────────────────────────────────────────────────────

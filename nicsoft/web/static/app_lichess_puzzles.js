@@ -2,20 +2,14 @@
 // (thème/phase/enchaînement, tableau de bord, compteurs du jour),
 // échiquier virtuel dédié (_puzzle*), copie du FEN/analyse externe, et
 // bilan de fin de séance (découpage d'app.js, issue #474, suite de #457 à
-// #473). Pur déplacement depuis app.js — voir CHANGELOG-474.md. La suite
-// (partie en ligne, réseau, baromètre, cadence) reste prévue pour l'étape
-// 10.
+// #473). Pur déplacement depuis app.js — voir CHANGELOG-474.md.
 //
-// Attention pour l'étape 10 : `selectPuzzleModeLichess(_lichessPuzzleMode)`
-// ci-dessous s'exécute au chargement de CE fichier et appelle aussitôt
-// `_applyLichessPuzzleBoardState()` (restée dans app.js), qui lit
-// `_lichessNetworkAvailable` quand le mode mémorisé est « Sur l'écran » —
-// variable encore déclarée dans app.js (chargé avant celui-ci), donc sans
-// problème aujourd'hui. Si l'étape 10 déplace `_lichessNetworkAvailable`
-// dans un nouveau fichier app_lichess_*.js, ce nouveau fichier devra être
-// chargé AVANT app_lichess_puzzles.js, sinon la page plante au chargement
-// — seulement pour les utilisateurs dont le mode mémorisé est « Sur
-// l'écran ».
+// Règle permanente : app_lichess.js doit toujours être chargé AVANT ce
+// fichier — `selectPuzzleModeLichess(_lichessPuzzleMode)` ci-dessous
+// s'exécute au chargement de CE fichier et appelle aussitôt
+// `_applyLichessPuzzleBoardState()` (définie plus bas dans ce fichier), qui
+// lit `_lichessNetworkAvailable`, déclarée dans app_lichess.js. Garde :
+// test_issue475_lichess_js_order_guard.py.
 
 // Problèmes Lichess — le mode « Échiquier » exige l'échiquier physique,
 // jamais le mode « Sur l'écran » (issue #365). Appelée au choix du mode
@@ -1003,9 +997,9 @@ function _renderLichessPuzzleSessionSummary(data) {
 
 // ── Échiquier cliquable des problèmes Lichess en mode virtuel (issue #364) ──
 //
-// Même principe que le bloc "Échiquier cliquable (mode virtuel)" ci-dessus
+// Même principe que le bloc "Échiquier cliquable (mode virtuel)" d'app.js
 // (clic en deux temps, dialog de promotion, classes CSS .virt-selected/
-// .virt-legal/.virt-legal-capture déjà injectées plus bas) mais SANS
+// .virt-legal/.virt-legal-capture, injectées par app.js) mais SANS
 // chess.js : les coups légaux viennent exclusivement du serveur
 // (_puzzleLegalMoves, rempli par "lichess_puzzle_your_turn") — jamais
 // recalculés ici, conformément à la règle de fair-play Lichess ("les coups

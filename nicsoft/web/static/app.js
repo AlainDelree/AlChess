@@ -1073,27 +1073,6 @@ function flipBoard() {
   renderBoard(fen, null, null, null, null, null, null);
 }
 
-// ── Échiquier review ──────────────────────────────────────────────────────
-
-
-function buildBoardReview() {
-  const board = document.getElementById("board");
-  if (!board) return;
-  board.innerHTML = "";
-  const rankOrder = _boardFlipped ? [0,1,2,3,4,5,6,7] : [7,6,5,4,3,2,1,0];
-  const fileOrder = _boardFlipped ? [7,6,5,4,3,2,1,0] : [0,1,2,3,4,5,6,7];
-  for (const rank of rankOrder) {
-    for (const file of fileOrder) {
-      const sq = document.createElement("div");
-      const isLight = (rank + file) % 2 === 1;
-      sq.className = `square ${isLight ? 'light' : 'dark'}`;
-      sq.id = `sq-${file}-${rank}`;
-      board.appendChild(sq);
-    }
-  }
-}
-
-
 // ── CONFIG PÉDAGOGIQUE — ELO, moteur, couleur, démarrage ──
 
 const ELO_LABEL_KEYS = [
@@ -1797,13 +1776,13 @@ socket.on("app_state", (data) => {
     // "masquée" affiché sans condition, jamais `data.rating` (de toute
     // façon absent de ce payload par construction, voir
     // game_manager_modes/lichess.py). Révélée uniquement par
-    // socket.on("lichess_puzzle_result") plus bas, comme avant cette issue.
+    // socket.on("lichess_puzzle_result") (app_lichess_puzzles.js), comme avant cette issue.
     const ratingEl = document.getElementById("lichess-puzzle-rating");
     if (ratingEl) ratingEl.textContent = t("lichess.puzzle.cote_masquee");
     // Cote du joueur (issue #390, point 1) — affichée dès le début, mise à
     // jour après chaque résultat (voir _PuzzleSessionTracker.record côté
     // serveur) ou par l'arrivée différée de socket.on("lichess_puzzle_player_rating")
-    // ci-dessous ; rien si inconnue (jamais de valeur inventée).
+    // (app_lichess_puzzles.js) ; rien si inconnue (jamais de valeur inventée).
     const playerRatingEl = document.getElementById("lichess-puzzle-player-rating");
     if (playerRatingEl) {
       playerRatingEl.textContent = (typeof data.player_rating === "number")
@@ -1822,7 +1801,7 @@ socket.on("app_state", (data) => {
     const turnText = document.getElementById("lichess-puzzle-turn-text");
     if (turnText) turnText.textContent = t(data.color === "white" ? "lichess.puzzle.a_vous_de_jouer_blancs" : "lichess.puzzle.a_vous_de_jouer_noirs");
     // Issue #389 : réaffichée pour ce nouveau problème — masquée par
-    // socket.on("lichess_puzzle_result") une fois le précédent terminé.
+    // socket.on("lichess_puzzle_result") (app_lichess_puzzles.js) une fois le précédent terminé.
     const turnBanner = document.getElementById("lichess-puzzle-turn-banner");
     if (turnBanner) turnBanner.style.display = "";
     // Mode virtuel (issue #364) : `data.virtual` vient du serveur
@@ -1854,7 +1833,7 @@ socket.on("app_state", (data) => {
     // mais ne pilotent plus cette remise à zéro, pour garder toute la
     // bande visible dans le bilan commun). Le problème EN COURS obtient
     // une pastille "orange" tout de suite, mise à jour par
-    // socket.on("lichess_puzzle_result") plus bas.
+    // socket.on("lichess_puzzle_result") (app_lichess_puzzles.js).
     const sessionPos = (typeof data.session_position === "number" && data.session_position > 0)
       ? data.session_position : 1;
     if (sessionPos === 1) _puzzleSeriesResults = [];
@@ -1978,7 +1957,7 @@ socket.on("app_state", (data) => {
     _reviewPgnHeaders = data.pgn_headers || {};
     // Issue #344, point 3 : « classée »/« amicale » affiché à la fin de la
     // partie aussi, avec la variation de cote si Lichess la fournit à temps
-    // (voir socket.on("lichess_rating_diff", ...) plus bas — jamais de
+    // (voir socket.on("lichess_new_rating", ...) dans app_lichess.js — jamais de
     // valeur inventée si elle n'arrive pas).
     if (data.source === "lichess" && typeof data.rated === "boolean") {
       _lichessRatedInfo = { rated: data.rated, newRating: null, ratingDiff: null };
@@ -2062,7 +2041,7 @@ socket.on("app_state", (data) => {
     // Issue #340, point 4 : garantit qu'aucun cadre/bandeau « adversaire
     // parti » ne reste affiché au retour au menu, quel que soit le chemin
     // suivi pour y arriver — contrairement au chemin game_over normal
-    // (socket.on("game_over"), ligne ~1834), le chemin back_menu envoie
+    // (socket.on("game_over"), plus bas dans ce fichier), le chemin back_menu envoie
     // game_over avec skip=true, qui ne nettoie PAS ces banners côté client
     // (ignoré volontairement, voir ce handler) : ce nettoyage générique,
     // exécuté à CHAQUE arrivée réelle sur le menu, couvre aussi ce cas-là
@@ -2477,7 +2456,7 @@ socket.on("init_hh", (data) => {
   _lichessSetActionButtons(true, true, false);
 });
 
-// Issue #426 : inverse de _lichessRatingSuffix ci-dessus — le nom affiché
+// Issue #426 : inverse de _lichessRatingSuffix (app_lichess.js) — le nom affiché
 // à l'écran (player-top-name/player-bottom-name, lu par
 // _reviewWhiteBlackFromTopBottom) inclut la cote entre parenthèses, mais ni
 // l'en-tête White/Black ni le nom de fichier du PGN d'analyse téléchargé
@@ -2974,11 +2953,6 @@ function jouerSequencePunitive() {
 
 // ── Historique ────────────────────────────────────────────────────────────
 
-function addToHistory(san, qualite, color) {
-  _histMoves.push({ san, qualite, color: color || "white" });
-  _renderHistory();
-}
-
 function qualiteColor(qualite) {
   switch(qualite) {
     case "imprecision": return "#cc7700";
@@ -3102,13 +3076,6 @@ function ouvrirModalNulle() {
     btn.onclick = () => { fermerModal(); sendAction({ type: "nulle" }); };
   }
   document.getElementById("modal-overlay").classList.add("open");
-}
-
-function ouvrirModalBackMenu() {
-  const msg = _gameMode === "humain"
-    ? t("modal.quitter_hh")
-    : t("modal.quitter_moteur");
-  ouvrirModal("back_menu", msg, t("modal.quitter_btn"), "");
 }
 
 function ouvrirModal(actionType, titre, labelConfirm, btnClass) {
@@ -3687,16 +3654,6 @@ function _virtInitLegalCheckbox() {
   if (lbl) lbl.textContent = t(_virtShowLegal ? "common.active" : "common.desactive");
 }
 
-// Initialise chess.js avec le FEN courant
-function _virtInitChess(fen) {
-  try {
-    _chessInstance = new Chess(fen + " w - - 0 1");
-  } catch(e) {
-    // FEN complet (avec tour, roque, etc.)
-    try { _chessInstance = new Chess(fen); } catch(e2) { _chessInstance = null; }
-  }
-}
-
 // Convertit coordonnées internes "file-rank" (ex "4-1") en notation algébrique "e2"
 function _coordToAlg(coord) {
   const [file, rank] = coord.split("-").map(Number);
@@ -3861,15 +3818,6 @@ function _virtActivateExBoard() {
   board.addEventListener("click", _virtOnExSquareClick);
 }
 
-function _virtDeactivateExBoard() {
-  const board = document.getElementById("ex-board");
-  if (!board) return;
-  board.removeEventListener("click", _virtOnExSquareClick);
-  _virtClearExHighlights();
-  _virtSelected   = null;
-  _virtLegalDests = [];
-}
-
 function _virtClearExHighlights() {
   document.querySelectorAll("#ex-board .virt-selected, #ex-board .virt-legal, #ex-board .virt-legal-capture")
     .forEach(sq => sq.classList.remove("virt-selected", "virt-legal", "virt-legal-capture"));
@@ -4026,7 +3974,6 @@ function _virtSyncChess(fen) {
 })();
 
 // Hook sur les events SocketIO existants pour maintenir chess.js à jour
-const _origMoveHandler = null;
 socket.on("init", (data) => {
   if (!_virtualMode) return;
   _virtSyncChess(data.fen || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");

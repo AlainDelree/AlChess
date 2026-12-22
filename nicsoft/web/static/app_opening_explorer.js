@@ -3,7 +3,8 @@
  * chat LLM + synthèse vocale, flèches SVG, échiquier en lecture seule)
  *
  * Extrait de app.js (issue #465, étape 4 du découpage #457/#459/#462/#463).
- * Chargé après app_outils.js dans index.html (déclare const socket = io()).
+ * Chargé après app_outils.js dans index.html. `socket` est déclaré dans
+ * app.js, connecté à DOMContentLoaded.
  */
 
 // ── Opening Explorer ─────────────────────────────────────────────────────────
