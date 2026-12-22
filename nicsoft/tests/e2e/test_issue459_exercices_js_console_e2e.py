@@ -70,6 +70,27 @@ puis change la langue via `#lang-selector` et la restaure (exerce
 `_laboUpdateFlipBtnTitle()` — voir docs/contexte/architecture.md). Aucune
 écriture dans le classeur/data/config.json, aucun appel réseau réel.
 
+Issue #473, étape 8 : ajout du scénario Analyse de partie (`app_review.js`).
+Ouvre l'écran par le chemin réel depuis le menu (bouton « Analyse de partie »,
+`button.menu-btn-analyse`), colle un PGN court et le charge (même chemin que
+test_issue342_auto_analyse_e2e.py::_charger_pgn_colle), avance et recule d'un
+coup, clique un coup dans l'historique, lance puis arrête la lecture
+automatique (`toggleAutoPlay`, bouton `#btn-autoplay` — arrêtée avant le
+premier déplacement de l'intervalle de 2s, jamais un `wait_for_timeout` qui
+laisserait l'analyse avancer toute seule), retourne l'échiquier puis le remet
+dans le bon sens (`#btn-flip`, partagé avec la partie en cours — reste dans
+app.js, voir docs/contexte/architecture.md). Ouvre puis referme le panneau IA
+sans rien envoyer (`analyseLlmToggle`, jamais `analyseLlmSend`), affiche
+l'onglet « Bibliothèque » puis revient au premier onglet (`pgnLibSelectTab`) —
+la bibliothèque PGN personnelle est une COPIE isolée de celle d'Alain (voir
+`_REAL_DATA_ITEMS_A_COPIER`/`_build_isolated_alchess_dir` ci-dessous dans
+conftest.py) : ce scénario ne fait que l'afficher, jamais créer/supprimer une
+collection ni importer/charger une partie. Enlève enfin la partie chargée
+(`vider_analyse`) et revient au menu (`back_menu`) — aucun enregistrement
+(`save_alchess`), aucun ajout au classeur (`basket_add`), aucun téléchargement
+(`telecharger_pgn`) : l'analyse automatique reste sans effet réel
+(ALCHESS_SKIP_AUTO_ANALYSE=1, conftest.py — jamais de vrai moteur).
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -405,6 +426,94 @@ def _open_labo_onglets(page):
     page.wait_for_timeout(2000)
 
 
+# Partie courte, sans aucun commentaire — l'analyse automatique (inoffensive,
+# voir docstring du module) ne change rien à la navigation testée ici.
+_REVIEW_PGN = "1. e4 e5 2. Nf3 Nc6"
+
+
+def _open_review(page):
+    """Menu → bouton « Analyse de partie » (accès direct, pas d'écran
+    intermédiaire)."""
+    _go_menu(page)
+    page.locator("button.menu-btn-analyse").click()
+    page.wait_for_selector("#panel-gameover", state="visible", timeout=5000)
+
+
+def _open_review_onglets(page):
+    """Voir la docstring du module (issue #473, étape 8) pour le détail du
+    chemin parcouru."""
+    # Coller PGN → charger (même chemin que
+    # test_issue342_auto_analyse_e2e.py::_charger_pgn_colle).
+    page.locator('#panel-gameover button[data-action="toggle_coller_pgn"]').click()
+    page.locator("#coller-pgn-input").fill(_REVIEW_PGN)
+    page.locator('button[data-action="charger_pgn_colle"]').click()
+    page.wait_for_selector("#btn-review-prev:not([disabled])", timeout=5000)
+
+    # Reculer puis avancer d'un coup (reviewPrev/reviewNext, reste dans app.js).
+    avant = page.evaluate("() => document.getElementById('review-move-info').textContent")
+    page.locator("#btn-review-prev").click()
+    page.wait_for_function(
+        "(before) => document.getElementById('review-move-info').textContent !== before",
+        arg=avant, timeout=5000,
+    )
+    avant = page.evaluate("() => document.getElementById('review-move-info').textContent")
+    page.locator("#btn-review-next").click()
+    page.wait_for_function(
+        "(before) => document.getElementById('review-move-info').textContent !== before",
+        arg=avant, timeout=5000,
+    )
+
+    # Cliquer un coup dans l'historique (reviewGoTo, reste dans app.js).
+    avant = page.evaluate("() => document.getElementById('review-move-info').textContent")
+    page.locator("#historique td[onclick]").first.click()
+    page.wait_for_function(
+        "(before) => document.getElementById('review-move-info').textContent !== before",
+        arg=avant, timeout=5000,
+    )
+
+    # Lecture automatique : démarrer puis arrêter aussitôt (toggleAutoPlay),
+    # jamais de wait_for_timeout qui laisserait l'intervalle de 2s avancer
+    # la position tout seul.
+    page.locator("#btn-autoplay").click()
+    page.wait_for_function("() => _autoPlayTimer !== null", timeout=5000)
+    page.locator("#btn-autoplay").click()
+    page.wait_for_function("() => _autoPlayTimer === null", timeout=5000)
+
+    # Retourner l'échiquier puis le remettre dans le bon sens (#btn-flip,
+    # partagé avec la partie en cours — flipBoard() reste dans app.js).
+    flip_depart = page.evaluate("() => _boardFlipped")
+    page.locator("#btn-flip").click()
+    page.wait_for_function(
+        "(b) => _boardFlipped !== b", arg=flip_depart, timeout=5000,
+    )
+    page.locator("#btn-flip").click()
+    page.wait_for_function(
+        "(b) => _boardFlipped === b", arg=flip_depart, timeout=5000,
+    )
+
+    # Panneau IA : ouvrir puis refermer sans rien envoyer (analyseLlmToggle).
+    page.locator("#analyse-llm-toggle").click()
+    page.wait_for_selector("#analyse-llm-drawer", state="visible", timeout=5000)
+    page.locator("#analyse-llm-toggle").click()
+    page.wait_for_selector("#analyse-llm-drawer", state="hidden", timeout=5000)
+
+    # Bibliothèque PGN personnelle : afficher l'onglet puis revenir au
+    # premier (pgnLibSelectTab) — lecture seule, voir docstring du module.
+    page.locator("#analyse-tab-library-btn").click()
+    page.wait_for_selector("#analyse-tab-library-content", state="visible", timeout=5000)
+    page.wait_for_selector("#analyse-tab-alchess-content", state="hidden", timeout=5000)
+    page.locator("#analyse-tab-alchess-btn").click()
+    page.wait_for_selector("#analyse-tab-alchess-content", state="visible", timeout=5000)
+    page.wait_for_selector("#analyse-tab-library-content", state="hidden", timeout=5000)
+
+    # Enlever la partie chargée (vider_analyse), puis retour au menu
+    # (back_menu) — état de départ restauré.
+    page.locator('#panel-gameover button[data-action="vider_analyse"]').click()
+    page.wait_for_selector("#btn-vider-analyse", state="hidden", timeout=5000)
+    page.locator('#panel-gameover button[data-action="back_menu"]').click()
+    page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
@@ -416,6 +525,7 @@ SCENARIOS = [
     ("position_editor", _open_position_editor, _open_position_editor_onglets),
     ("parametres", _open_parametres, _open_parametres_onglets),
     ("labo", _open_labo, _open_labo_onglets),
+    ("review", _open_review, _open_review_onglets),
 ]
 
 

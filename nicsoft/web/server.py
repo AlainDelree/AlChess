@@ -443,6 +443,7 @@ def index():
         app_position_editor_js_version=_static_file_version("app_position_editor.js"),
         app_parametres_js_version=_static_file_version("app_parametres.js"),
         app_labo_js_version=_static_file_version("app_labo.js"),
+        app_review_js_version=_static_file_version("app_review.js"),
         i18n_js_version=_static_file_version("i18n.js"),
     )
 
