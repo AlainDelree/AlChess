@@ -436,7 +436,6 @@
   "modal.confirmer_nulle": "Confirmer la nulle",
   "modal.nulle_stockfish_titre": "Proposer la nulle à {opponent} ?",
   "modal.proposer_nulle": "Proposer la nulle",
-  "modal.quitter_hh": "Quitter ? La partie en cours sera perdue.",
   "modal.quitter_moteur": "Quitter et revenir au menu ?",
   "modal.quitter_btn": "Quitter",
   "modal.quitter_alchess": "Quitter AlChess ?",

@@ -436,7 +436,6 @@
   "modal.confirmer_nulle": "Remis bestätigen",
   "modal.nulle_stockfish_titre": "Remis an {opponent} anbieten?",
   "modal.proposer_nulle": "Remis anbieten",
-  "modal.quitter_hh": "Beenden? Die aktuelle Partie geht verloren.",
   "modal.quitter_moteur": "Beenden und zum Menü zurückkehren?",
   "modal.quitter_btn": "Beenden",
   "modal.quitter_alchess": "AlChess beenden?",

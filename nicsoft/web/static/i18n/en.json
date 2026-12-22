@@ -436,7 +436,6 @@
   "modal.confirmer_nulle": "Confirm draw",
   "modal.nulle_stockfish_titre": "Offer draw to {opponent}?",
   "modal.proposer_nulle": "Offer draw",
-  "modal.quitter_hh": "Quit? The current game will be lost.",
   "modal.quitter_moteur": "Quit and return to menu?",
   "modal.quitter_btn": "Quit",
   "modal.quitter_alchess": "Quit AlChess?",

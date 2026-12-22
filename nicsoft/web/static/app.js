@@ -2509,6 +2509,14 @@ socket.on("position_initiale", (data) => {
 
 // Rafraîchit les labels dynamiques (non data-i18n) après un changement de langue.
 function _refreshDynamicLabels() {
+  // i18n.js peut appeler cette fonction dès la fin du fetch de la locale,
+  // avant même que tous les <script> de index.html soient chargés et exécutés
+  // (ex. app_lichess.js, app_labo.js) — elle utilise pourtant leurs fonctions.
+  // Tant que le document est encore en cours de chargement, ne rien faire :
+  // le passage complet est de toute façon garanti plus tard par
+  // _applyLocaleReadyLabels() (DOMContentLoaded, cf. plus bas).
+  if (document.readyState === "loading") return;
+
   // Labels checkboxes config pédagogique
   const analyseChk = document.getElementById("cfg-analyse");
   const analyseLbl = document.getElementById("cfg-analyse-label");
@@ -2596,9 +2604,12 @@ function _refreshDynamicLabels() {
   // Réafficher l'historique si une partie est en cours
   if (document.getElementById("historique")?.innerHTML) _renderHistory();
 
-  // Re-rendre les éléments dynamiques du labo si l'écran est visible
+  // Re-rendre les éléments dynamiques du labo si l'écran est visible.
+  // getComputedStyle (pas style.display) : avant le premier app_state, ces
+  // écrans sont masqués par la feuille CSS et leur style.display inline est
+  // encore vide — style.display !== "none" les prendrait à tort pour visibles.
   const screenLabo = document.getElementById("screen-labo");
-  if (screenLabo && screenLabo.style.display !== "none") {
+  if (screenLabo && getComputedStyle(screenLabo).display !== "none") {
     if (_laboPgnInfoData) {
       const info = document.getElementById("labo-pgn-info");
       if (info) info.textContent = t("labo.pgn_info", _laboPgnInfoData);
@@ -2627,16 +2638,16 @@ function _refreshDynamicLabels() {
     }
   }
 
-  // Re-rendre les labels retranscription si l'écran est visible
+  // Re-rendre les labels retranscription si l'écran est visible (cf. note ci-dessus)
   const screenRetransGame = document.getElementById("screen-retrans-game");
-  if (screenRetransGame && screenRetransGame.style.display !== "none") {
+  if (screenRetransGame && getComputedStyle(screenRetransGame).display !== "none") {
     _retransUpdateTurn();
     _retransUpdatePlayerNames();
   }
 
-  // Re-rendre la liste exercices si l'écran est visible
+  // Re-rendre la liste exercices si l'écran est visible (cf. note ci-dessus)
   const screenEx = document.getElementById("screen-exercices");
-  if (screenEx && screenEx.style.display !== "none") {
+  if (screenEx && getComputedStyle(screenEx).display !== "none") {
     if (_exTab === "mes-lignes") {
       exRenderMesLignes(_exMesLignes);
     } else {
