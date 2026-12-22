@@ -57,6 +57,19 @@ Ouvre seulement l'écran et attend que `config_data` ait rempli les champs
 supprimer la clé, supprimer le jeton Lichess, tester la connexion L0, tester
 une partie L1) : aucune écriture dans `data/config.json`, aucun appel réseau.
 
+Issue #472, étape 7 : ajout du scénario Laboratoire (`app_labo.js`). Ouvre
+l'écran par le chemin réel depuis le menu (carte « Laboratoire », case
+« Mode virtuel » cochée et verrouillée par défaut sans échiquier —
+`ALCHESS_SKIP_BOARD=1` — donc une session virtuelle démarre sans rien
+forcer explicitement), attend que l'échiquier soit construit et affiché,
+retourne puis remet l'échiquier dans le bon sens (`#labo-btn-flip`,
+`laboFlipBoard()`), masque puis réaffiche le filtre « Coups » du journal
+d'événements (`#jfilt-coups`, `laboJournalToggleFilt()`, purement client),
+puis change la langue via `#lang-selector` et la restaure (exerce
+`_refreshDynamicLabels()`, qui lit l'état du Labo et appelle
+`_laboUpdateFlipBtnTitle()` — voir docs/contexte/architecture.md). Aucune
+écriture dans le classeur/data/config.json, aucun appel réseau réel.
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -324,6 +337,74 @@ def _open_position_editor_onglets(page):
     page.wait_for_selector("#retrans-pos-fen-row", state="hidden", timeout=5000)
 
 
+def _open_labo(page):
+    """Menu → carte « Laboratoire » (`#wrap-labo`, chemin réel — même
+    mécanisme de clic que les autres cartes `data-action="menu_card_launch"`
+    ci-dessus). Sans échiquier (`ALCHESS_SKIP_BOARD=1`), la case « Mode
+    virtuel » de la carte est cochée et verrouillée par défaut
+    (`_syncVirtualCheckboxes()`), donc ce clic suffit à lancer une session
+    virtuelle — aucun besoin de la cocher explicitement."""
+    _go_menu(page)
+    page.locator('#wrap-labo .menu-card-head[data-mode="labo"]').click()
+    page.wait_for_selector("#screen-labo", state="visible", timeout=15000)
+    page.wait_for_function(
+        "() => document.getElementById('labo-engine-label').textContent.length > 0",
+        timeout=15000,
+    )
+    assert page.evaluate("() => document.getElementById('labo-board').children.length") > 0
+
+
+def _open_labo_onglets(page):
+    """Retourne puis remet l'échiquier dans le bon sens, masque puis
+    réaffiche le filtre « Coups » du journal (purement client, aucun aller-
+    retour socket), puis change la langue et la restaure (exerce
+    `_refreshDynamicLabels()`, qui lit l'état du Labo — `_laboPgnInfoData`,
+    `_lastLaboTurnState`, `_lastLaboLastMove` — et appelle toujours
+    `_laboUpdateFlipBtnTitle()`, voir docs/contexte/architecture.md). État
+    remis à l'identique (orientation, filtre, langue) avant de rendre la
+    main."""
+    # Retournement — bouton dédié, pas d'appel direct à laboFlipBoard().
+    assert page.evaluate("() => _laboBoardFlipped") is False
+    page.locator("#labo-btn-flip").click()
+    page.wait_for_function("() => _laboBoardFlipped === true", timeout=5000)
+    page.locator("#labo-btn-flip").click()
+    page.wait_for_function("() => _laboBoardFlipped === false", timeout=5000)
+
+    # Filtre « Coups » du journal — masquer puis réafficher.
+    assert "active" in (page.locator("#jfilt-coups").get_attribute("class") or "")
+    page.locator("#jfilt-coups").click()
+    page.wait_for_function(
+        "() => !document.getElementById('jfilt-coups').classList.contains('active')",
+        timeout=5000,
+    )
+    page.locator("#jfilt-coups").click()
+    page.wait_for_function(
+        "() => document.getElementById('jfilt-coups').classList.contains('active')",
+        timeout=5000,
+    )
+
+    # Langue — changer puis restaurer (déclenche _refreshDynamicLabels(),
+    # y compris sa partie Labo).
+    locale_depart = page.evaluate("() => i18n.locale()")
+    locale_test = "en" if locale_depart != "en" else "fr"
+    page.locator("#lang-selector").select_option(locale_test)
+    page.wait_for_function(
+        "(l) => i18n.locale() === l", arg=locale_test, timeout=5000,
+    )
+    page.locator("#lang-selector").select_option(locale_depart)
+    page.wait_for_function(
+        "(l) => i18n.locale() === l", arg=locale_depart, timeout=5000,
+    )
+
+    # Retour au menu ici plutôt que de laisser le seul _go_menu() partagé du
+    # test générique s'en charger : la session labo réelle lancée par
+    # _open_labo (moteur Stockfish inclus) a besoin d'un court délai pour se
+    # terminer proprement côté serveur avant le scénario/test suivant — même
+    # précaution que test_issue401_labo_export_pgn_e2e.py::_retour_menu.
+    _go_menu(page)
+    page.wait_for_timeout(2000)
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
@@ -334,6 +415,7 @@ SCENARIOS = [
     ("opening_explorer", _open_opening_explorer, _open_opening_explorer_onglets),
     ("position_editor", _open_position_editor, _open_position_editor_onglets),
     ("parametres", _open_parametres, _open_parametres_onglets),
+    ("labo", _open_labo, _open_labo_onglets),
 ]
 
 
