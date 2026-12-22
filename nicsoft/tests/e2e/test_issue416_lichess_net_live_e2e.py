@@ -220,9 +220,15 @@ def test_bouton_copier_reflete_toujours_la_derniere_mesure_a_l_instant_du_clic(a
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     page.evaluate(
         "(data) => { _lichessNetModalSnapshot = data; _lichessNetRenderModal(data); "
-        "document.getElementById('lichess-net-modal-overlay').classList.add('open'); }",
+        "document.getElementById('lichess-net-modal-overlay').classList.add('open'); "
+        "_lichessNetModalOpen = true; }",
         _snapshot(last_elapsed_ms=111.0),
     )
+    # Issue #480 : le handler du "snapshot" ignore désormais toute réponse
+    # reçue fenêtre fermée (_lichessNetModalOpen) — la fenêtre est ici
+    # simulée ouverte par manipulation directe du DOM plutôt que par un vrai
+    # clic, donc le drapeau doit être posé explicitement pour que ce
+    # deuxième évènement simulé (nouvelle mesure) soit bien pris en compte.
     page.evaluate(
         "(data) => { socket.listeners('lichess_network_indicator_snapshot').forEach(cb => cb(data)); }",
         _snapshot(last_elapsed_ms=999.0, median=500.0, maximum=1000.0, failures=2),

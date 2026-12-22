@@ -60,7 +60,12 @@ def go_menu(page):
 
 
 def _fermer_modal_si_ouverte(page):
-    page.evaluate("() => { const o = document.getElementById('lichess-net-modal-overlay'); if (o) o.classList.remove('open'); }")
+    """Vraie fonction de fermeture (issue #480, même défaut que #412) : un
+    simple retrait de la classe "open" laisse `_lichessNetModalOpen` à vrai
+    si un test a ouvert la fenêtre réellement entre-temps — une réponse
+    tardive de "lichess_network_indicator_details" pourrait alors la
+    rouvrir toute seule au test suivant."""
+    page.evaluate("() => { if (typeof lichessNetIndicatorClose === 'function') lichessNetIndicatorClose(); }")
 
 
 _CADENCE_FIT_EXCELLENTE = {"longue": "convient", "rapide": "convient", "blitz": "convient", "bullet": "convient"}

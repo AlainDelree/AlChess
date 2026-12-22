@@ -128,7 +128,14 @@ def go_menu(page):
 
 
 def _fermer_modal_si_ouverte(page):
-    page.evaluate("() => { const o = document.getElementById('lichess-net-modal-overlay'); if (o) o.classList.remove('open'); }")
+    """Toujours par la VRAIE fonction de fermeture (issue #480) : une simple
+    retrait de la classe "open" laissait `_lichessNetModalOpen` à vrai, la
+    page croyant la fenêtre encore ouverte — une réponse tardive de
+    "lichess_network_indicator_details" (déclenchée par le rafraîchissement
+    en direct de #416 sur le "lichess_network_status" simulé du test
+    suivant) la rouvrait alors toute seule, cause réelle de l'instabilité de
+    test_echap_ferme_la_fenetre."""
+    page.evaluate("() => { if (typeof lichessNetIndicatorClose === 'function') lichessNetIndicatorClose(); }")
 
 
 def _reset_base(page):
@@ -287,6 +294,31 @@ def test_echap_ferme_la_fenetre(at_config_lichess):
     assert "open" in (page.locator("#lichess-net-modal-overlay").get_attribute("class") or "")
     page.keyboard.press("Escape")
     page.wait_for_function("() => !document.getElementById('lichess-net-modal-overlay').classList.contains('open')", timeout=5000)
+
+
+def test_reponse_tardive_apres_fermeture_ne_rouvre_pas_la_fenetre(at_config_lichess):
+    """Issue #480 — cause réelle de l'instabilité de
+    test_echap_ferme_la_fenetre : app_lichess.js redemandait les détails à
+    chaque "lichess_network_status" reçu PENDANT que la fenêtre était
+    ouverte (rafraîchissement en direct, #416), mais rouvrait
+    inconditionnellement la fenêtre à la réponse — y compris si
+    l'utilisateur l'avait déjà fermée entre-temps. Reproduit ici SANS
+    dépendre du réseau ni de la charge machine : ouverture réelle (clic),
+    fermeture réelle (la vraie fonction `lichessNetIndicatorClose()`, comme
+    le bouton Fermer/Échap/clic extérieur), puis simulation directe d'une
+    réponse arrivée en retard (même callback socket.io que #416, jamais un
+    vrai aller-retour réseau). Doit échouer sans le garde-fou
+    `_lichessNetModalOpen` posé dans le handler de
+    "lichess_network_indicator_snapshot"."""
+    page = at_config_lichess
+    page.locator("#lichess-net-pill").click()
+    page.wait_for_selector("#lichess-net-modal-overlay.open", timeout=5000)
+    page.evaluate("() => { lichessNetIndicatorClose(); }")
+    assert "open" not in (page.locator("#lichess-net-modal-overlay").get_attribute("class") or "")
+    _declencher_evenement_socket_client(page, "lichess_network_indicator_snapshot", _SNAPSHOT_SIMULE)
+    assert "open" not in (page.locator("#lichess-net-modal-overlay").get_attribute("class") or ""), (
+        "une réponse tardive a rouvert la fenêtre après sa fermeture"
+    )
 
 
 def test_clic_exterieur_ferme_la_fenetre(at_config_lichess):

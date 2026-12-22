@@ -634,6 +634,15 @@ socket.on("lichess_network_status", (data) => {
 });
 
 socket.on("lichess_network_indicator_snapshot", (data) => {
+  // Issue #480 : une demande de détails part à l'ouverture ET à chaque
+  // rafraîchissement en direct (#416, voir ci-dessus) — si l'utilisateur
+  // ferme la fenêtre pendant qu'une de ces demandes est encore en vol, la
+  // réponse arrive APRÈS la fermeture et ne doit jamais la rouvrir toute
+  // seule. `_lichessNetModalOpen` est mis à jour de façon synchrone par
+  // lichessNetIndicatorOpen()/lichessNetIndicatorClose() (clic, clavier,
+  // Échap, clic extérieur, bouton Fermer) — donc toujours à jour au moment
+  // où cette réponse, forcément plus tardive, est traitée ici.
+  if (!_lichessNetModalOpen) return;
   _lichessNetModalSnapshot = data || null;
   _lichessNetRenderModal(data || {});
   const overlay = document.getElementById("lichess-net-modal-overlay");
