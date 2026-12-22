@@ -102,3 +102,8 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   inchangé) ; moteur absent/erreur/lent → repli silencieux sur « erreur » (comportement d'avant
   l'issue). Portée : `_stats_enabled` uniquement (lignes perso + Drill), comme le reste de ce
   fichier — jamais le catalogue Polyglot.
+- **Ctrl+clic sur une carte « ★ Mes lignes » → import Lichess** (`exOuvrirLigneSurLichess`/
+  `_exBuildLignePgn`, issue #486) : ouvre `lichess.org/paste?pgn=...` (PGN construit via chess.js,
+  coups = `o.line` sinon repli `o.init` — jamais concaténés, `line` contient déjà les coups de
+  départ). Exclu sur la case à cocher (toggle normal) ; sur les boutons Jouer, déjà hors d'atteinte
+  via leur propre `stopPropagation()`.

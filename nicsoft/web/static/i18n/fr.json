@@ -737,6 +737,8 @@
   "exercices.points_faibles.periode_jamais": "Depuis le début (jamais remis à zéro)",
   "exercices.carte.stats": "Jouée {played} fois — {flawless} sans faute — {duree} en moyenne",
   "exercices.carte.alerte_ratee": "Ligne souvent ratée",
+  "exercices.carte.lichess_ctrl_clic": "Ctrl+clic : ouvrir dans l'import de Lichess",
+  "exercices.carte.lichess_import_echec": "Impossible d'ouvrir cette ligne sur Lichess (ligne vide ou coup illégal)",
   "exercices.groupe.stats": "{played} passage(s) — {flawless} sans faute — {duree} en moyenne",
   "exercices.ligne.stats": "réussie {flawless} fois sur {played} essai(s)",
   "exercices.ligne.erreur": "{move_no} attendu {attendu} — joué {mauvais}",

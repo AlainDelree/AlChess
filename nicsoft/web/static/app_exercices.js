@@ -462,6 +462,75 @@ function exToggleGroupCollapse(groupId) {
 
 let _exGroupIdToName = {};  // groupId (slug) -> nom brut du groupe (issue #442)
 
+// ── Ctrl+clic : ouvrir une ligne dans l'import Lichess (issue #486) ─────────
+// lichess.org/paste accepte un paramètre "pgn" qui préremplit le formulaire
+// d'import (app/controllers/Importer.scala::importGame, route publique
+// GET /paste, code source public de lila lu le 22/12/2026) — rien n'est
+// importé tant qu'Alain ne clique pas lui-même sur le bouton d'import, dans
+// son propre navigateur, avec son propre compte. Aucun jeton nécessaire.
+
+// Échappement PGN d'une valeur d'en-tête (ex. Event) : chess.js (header(),
+// vendor/chess.js/chess.min.js) n'échappe rien lui-même — backslash
+// d'abord, puis guillemet (ordre important : échapper le guillemet avant
+// le backslash doublerait l'échappement du backslash qu'on vient d'y
+// ajouter), puis retours à la ligne (jamais plusieurs lignes dans une
+// valeur de tag PGN).
+function _exPgnEscapeHeaderValue(str) {
+  return String(str || "")
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/[\r\n]+/g, " ");
+}
+
+// Coups UCI complets de la ligne depuis la position initiale — "line"
+// (tous les coups, départ inclus) prime sur "init" dès qu'il existe ;
+// "init" n'est qu'un repli pour les lignes qui n'ont pas de "line" (même
+// règle que _get_book_moves/_finalize_line_stats côté serveur,
+// exercices.py) — jamais une concaténation des deux, "init" ne s'ajoute
+// pas devant "line" : il n'en est qu'un sous-ensemble (coups de départ
+// déjà comptés dedans), voir import_lignes.py.
+function _exLignePgnMovesUci(o) {
+  if (Array.isArray(o.line) && o.line.length) return o.line;
+  return o.init || [];
+}
+
+// Construit le texte PGN complet de la ligne (coups en SAN anglais depuis
+// la position initiale, résultat "*", en-tête Event/ECO) via chess.js
+// (déjà chargé pour l'échiquier virtuel — vendor/chess.js/chess.min.js) —
+// null si la ligne est vide ou contient un coup illégal, jamais une
+// exception qui remonterait jusqu'à l'appelant.
+function _exBuildLignePgn(o, eventName) {
+  const movesUci = _exLignePgnMovesUci(o);
+  if (!movesUci.length) return null;
+  const game = new Chess();
+  for (const uci of movesUci) {
+    if (typeof uci !== "string" || uci.length < 4) return null;
+    const played = game.move({
+      from: uci.slice(0, 2), to: uci.slice(2, 4),
+      promotion: uci.length >= 5 ? uci[4] : undefined,
+    });
+    if (!played) return null;
+  }
+  game.header("Event", _exPgnEscapeHeaderValue(eventName), "Result", "*");
+  if (o.eco) game.header("ECO", _exPgnEscapeHeaderValue(o.eco));
+  return game.pgn();
+}
+
+// Ctrl+clic sur une carte (jamais sur la case à cocher ni les boutons
+// Jouer, voir exRenderMesLignes ci-dessous) : ouvre lichess.org/paste avec
+// le PGN prérempli — même procédé que le bouton « Analyser sur Lichess »
+// des problèmes (_lichessPuzzleAnalyseOnLichess, app_lichess_puzzles.js) :
+// adresse fixe en https, contenu encodé, noopener+noreferrer.
+function exOuvrirLigneSurLichess(o, eventName) {
+  const pgn = _exBuildLignePgn(o, eventName);
+  if (!pgn) {
+    afficherToast(t("exercices.carte.lichess_import_echec"), "error");
+    return;
+  }
+  const url = "https://lichess.org/paste?pgn=" + encodeURIComponent(pgn);
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
 function exRenderMesLignes(lignes) {
   _exMesLignes = lignes;
   _exGroupIdToName = {};
@@ -521,6 +590,19 @@ function exRenderMesLignes(lignes) {
       card.style.cssText = "background:#16213e; border:1px solid #0f3460; border-radius:8px; padding:12px 14px; margin-bottom:8px; transition:border-color 0.2s;";
       card.onmouseover = () => card.style.borderColor = "#e94560";
       card.onmouseout  = () => card.style.borderColor = "#0f3460";
+      card.title = t("exercices.carte.lichess_ctrl_clic");
+      // Ctrl+clic ouvre la ligne dans l'import Lichess (issue #486) — SAUF
+      // sur la case à cocher elle-même (laissée intacte, sinon la case ne
+      // se cocherait jamais au Ctrl+clic) ou sur les boutons Jouer (déjà
+      // protégés par leur propre stopPropagation ci-dessous, qui empêche
+      // même d'atteindre ce gestionnaire). Clic simple : inchangé (sortie
+      // immédiate, aucun preventDefault).
+      card.onclick = (ev) => {
+        if (!ev.ctrlKey) return;
+        if (ev.target.closest(".ex-drill-check")) return;
+        ev.preventDefault();
+        exOuvrirLigneSurLichess(o, lineLabel);
+      };
       const nb = (o.line || o.init || []).length;
       const nbInit = (o.init || []).length;
       const initInfo = nbInit ? ` (${t("exercices.depart_n", {n: nbInit})})` : "";

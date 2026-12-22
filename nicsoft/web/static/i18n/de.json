@@ -737,6 +737,8 @@
   "exercices.points_faibles.periode_jamais": "Seit Beginn (nie zurückgesetzt)",
   "exercices.carte.stats": "{played}-mal gespielt — {flawless} fehlerfrei — im Schnitt {duree}",
   "exercices.carte.alerte_ratee": "Oft verfehlte Linie",
+  "exercices.carte.lichess_ctrl_clic": "Strg+Klick: im Lichess-Import öffnen",
+  "exercices.carte.lichess_import_echec": "Diese Linie konnte nicht auf Lichess geöffnet werden (leere Linie oder ungültiger Zug)",
   "exercices.groupe.stats": "{played} Durchlauf/Durchläufe — {flawless} fehlerfrei — im Schnitt {duree}",
   "exercices.ligne.stats": "{flawless} von {played} Versuchen fehlerfrei",
   "exercices.ligne.erreur": "{move_no} erwartet {attendu} — gespielt {mauvais}",

@@ -35,12 +35,12 @@ def socketio_client(monkeypatch):
     yield client
     # client.disconnect() traverse le vrai handler @socketio.on("disconnect")
     # (server.py) : il arme _disconnect_timer, un vrai threading.Timer de
-    # _DISCONNECT_TIMEOUT (5s) qui appelle réellement
+    # _DISCONNECT_TIMEOUT (30s depuis #483) qui appelle réellement
     # os.kill(os.getpid(), SIGTERM) — ici le PID du worker pytest lui-même,
     # puisque server.py est importé en process, pas lancé en sous-processus.
     # Sans l'annuler explicitement ici, monkeypatch ne protège plus rien
     # après la fin de ce test : le minuteur reste armé en fil daemon et tue
-    # toute la suite ~5s plus tard, où qu'elle en soit rendue (observé lors
+    # toute la suite ~30s plus tard, où qu'elle en soit rendue (observé lors
     # de l'issue #447 : les deux lancements complets demandés mouraient vers
     # 94-96% de progression, sans trace dans journalctl — signal interne, pas
     # externe).

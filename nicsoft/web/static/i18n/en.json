@@ -737,6 +737,8 @@
   "exercices.points_faibles.periode_jamais": "Since the beginning (never reset)",
   "exercices.carte.stats": "Played {played} times — {flawless} flawless — {duree} on average",
   "exercices.carte.alerte_ratee": "Often missed line",
+  "exercices.carte.lichess_ctrl_clic": "Ctrl+click: open in Lichess import",
+  "exercices.carte.lichess_import_echec": "Could not open this line on Lichess (empty line or illegal move)",
   "exercices.groupe.stats": "{played} attempt(s) — {flawless} flawless — {duree} on average",
   "exercices.ligne.stats": "passed {flawless} out of {played} attempt(s)",
   "exercices.ligne.erreur": "{move_no} expected {attendu} — played {mauvais}",
