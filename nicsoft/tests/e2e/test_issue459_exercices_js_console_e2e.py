@@ -106,6 +106,21 @@ part (jeton absent). Ne clique ni sur les boutons de mode (Échiquier/Sur
 l'écran) ni sur les choix de série (Mélange/Thème/Phase) : ils mémorisent
 un réglage côté serveur (config_save) — et ne lance aucun problème.
 
+Issue #475, étape 10 (dernière) : ajout du scénario Lichess — partie en ligne
+(`app_lichess.js`). Réutilise `_open_lichess` (même écran que le scénario
+`lichess_puzzles` ci-dessus, deux onglets d'un même écran) sous un nom
+distinct (`lichess_game`). Bascule « Contre un humain » → « Contre l'IA »
+(affiche la carte « Niveau de l'IA Lichess », masquée contre un humain),
+change le niveau d'IA puis le rétablit (`lichessAdjustLevel`/
+`lichessClampLevel`), revient à « Contre un humain » (masque de nouveau la
+carte de niveau), puis ouvre et referme la fenêtre de détails de connexion
+(`#lichess-net-pill` → `lichessNetIndicatorOpen`/`lichessNetIndicatorClose`).
+Ne lance aucune partie ni recherche (jamais `start_lichess`/
+`start_lichess_human_search`), et ne clique ni sur la cadence favorite
+(`btn-lichess-cadence-favorite`) ni sur le bip adversaire
+(`lichess-beep-toggle`) : les deux mémorisent un réglage côté serveur
+(`config_save`).
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -575,6 +590,45 @@ def _open_lichess_onglets(page):
     assert page.evaluate("() => document.getElementById('btn-start-lichess-puzzle').textContent") == label_avant
 
 
+def _open_lichess_game_onglets(page):
+    """Issue #475, étape 10 : parcourt les contrôles de partie en ligne de
+    l'écran Lichess (`app_lichess.js`) — voir la docstring du module pour le
+    détail du chemin parcouru. État de base restauré (« Contre un humain »,
+    fenêtre de détails refermée) avant de rendre la main."""
+    page.wait_for_selector("#cfg-lichess-opponent-human.selected", timeout=5000)
+
+    # Contre l'IA : affiche la carte « Niveau de l'IA Lichess ».
+    page.locator("#cfg-lichess-opponent-ai").click()
+    page.wait_for_selector("#cfg-lichess-niveau-card", state="visible", timeout=5000)
+
+    niveau_avant = page.evaluate("() => document.getElementById('cfg-lichess-level').value")
+    page.locator('#cfg-lichess-niveau-card .cfg-elo-btn[data-delta="1"]').click()
+    page.wait_for_function(
+        "(avant) => document.getElementById('cfg-lichess-level').value !== avant",
+        arg=niveau_avant, timeout=5000,
+    )
+    page.locator('#cfg-lichess-niveau-card .cfg-elo-btn[data-delta="-1"]').click()
+    page.wait_for_function(
+        "(avant) => document.getElementById('cfg-lichess-level').value === avant",
+        arg=niveau_avant, timeout=5000,
+    )
+
+    # Retour à « Contre un humain » : masque de nouveau la carte de niveau
+    # (elle n'est visible que contre l'IA, voir selectOpponentTypeLichess).
+    page.locator("#cfg-lichess-opponent-human").click()
+    page.wait_for_selector("#cfg-lichess-niveau-card", state="hidden", timeout=5000)
+
+    # Fenêtre de détails de connexion (pastille #lichess-net-pill, visible
+    # sur cet écran) : ouvrir puis fermer, sans rien lancer.
+    page.locator("#lichess-net-pill").click()
+    page.wait_for_selector("#lichess-net-modal-overlay.open", timeout=5000)
+    page.locator("#lichess-net-modal-close").click()
+    page.wait_for_function(
+        "() => !document.getElementById('lichess-net-modal-overlay').classList.contains('open')",
+        timeout=5000,
+    )
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
@@ -588,6 +642,7 @@ SCENARIOS = [
     ("labo", _open_labo, _open_labo_onglets),
     ("review", _open_review, _open_review_onglets),
     ("lichess_puzzles", _open_lichess, _open_lichess_onglets),
+    ("lichess_game", _open_lichess, _open_lichess_game_onglets),
 ]
 
 

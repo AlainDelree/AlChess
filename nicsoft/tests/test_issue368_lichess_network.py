@@ -343,7 +343,16 @@ def test_appjs_boutons_lancement_puzzle_et_partie_combinent_reseau():
     assert '!_lichessNetworkAvailable' in js
     bloc_puzzle = js[js.index("function _applyLichessPuzzleBoardState()"):]
     assert "_lichessNetworkAvailable" in bloc_puzzle[:600]
-    bloc_badge = js[js.index("function _applyBoardBadge()"):js.index("function _applyLichessCardState()")]
+    # Issue #475, étape 10 : _applyBoardBadge() (reste dans app.js) et
+    # _applyLichessCardState() (déplacée dans app_lichess.js) ne sont plus
+    # voisines une fois les scripts concaténés — borne de fin sur la
+    # première accolade fermante NON indentée après le début de la
+    # fonction (sa propre fermeture), jamais sur le nom de la fonction
+    # suivante : sinon ce bloc engloberait presque tout le reste du code
+    # concaténé et cette vérification ne vérifierait plus rien.
+    debut_badge = js.index("function _applyBoardBadge()")
+    fin_badge = js.index("\n}\n", debut_badge) + len("\n}\n")
+    bloc_badge = js[debut_badge:fin_badge]
     assert '!_lichessNetworkAvailable' in bloc_badge
 
 
