@@ -18,6 +18,7 @@ let _finaleCampAlain        = "w";    // couleur d'Alain ("w"/"b") — lue depui
 let _finaleHachures         = true;   // case « Hachures », mémorisée côté serveur (config.json, #478/#481)
 let _finaleCinquanteAffiche = false;  // le bandeau de nulle des 50 coups ne s'affiche qu'une fois par épisode
 let _finaleLastEtat         = null;
+let _finaleEnReflexion      = false;  // true entre le coup d'Alain et le retour du trait (#482)
 
 // ── Réglage « Hachures » (config.json, jamais localStorage — #478/#481) ─────
 
@@ -134,16 +135,15 @@ function finaleRenderBoard(fen) {
 
 // Hachures (#481) : cases où le roi seul du camp perdant ne peut pas aller
 // (liste de cases envoyée par le serveur, PartieFinale.etat()["hachures"]) —
-// marquées avec la même classe visuelle que les cases en erreur
-// (_virtMarkErrorSquares, "sq-error") : pas de comparaison de FEN ici (ce
-// n'est qu'une simple liste de cases), donc pas d'appel direct à cette
-// fonction, mais la même convention visuelle est réutilisée telle quelle.
+// style propre à Finales ("finale-hachure", main.css), JAMAIS "sq-error"
+// (réservé aux cases en erreur de position physique, qui ressemble à une
+// alerte et n'a pas sa place ici — correctif #482).
 function finaleMarkHachures(squares) {
-  document.querySelectorAll('#finale-board .sq-error').forEach(sq => sq.classList.remove("sq-error"));
+  document.querySelectorAll('#finale-board .finale-hachure').forEach(sq => sq.classList.remove("finale-hachure"));
   if (!_finaleHachures) return;
   (squares || []).forEach(alg => {
     const sq = document.getElementById(`finale-sq-${_algToCoord(alg)}`);
-    if (sq) sq.classList.add("sq-error");
+    if (sq) sq.classList.add("finale-hachure");
   });
 }
 
@@ -169,6 +169,7 @@ function _finaleDeactivateBoard() {
 function finaleInitPlaying(data) {
   _finaleCinquanteAffiche = false;
   _finaleLastEtat = null;
+  _finaleEnReflexion = false;
   const titre = document.getElementById("finale-playing-titre");
   if (titre) titre.textContent = data.nom || "";
   const finPanel = document.getElementById("finale-fin-panel");
@@ -177,6 +178,10 @@ function finaleInitPlaying(data) {
   if (banner) { banner.style.display = "none"; banner.innerHTML = ""; }
   const movesList = document.getElementById("finale-moves-list");
   if (movesList) movesList.innerHTML = "";
+  const indicator = document.getElementById("finale-reflexion-indicator");
+  if (indicator) indicator.style.display = "none";
+  const reprendreBtn = document.getElementById("finale-reprendre-btn");
+  if (reprendreBtn) reprendreBtn.disabled = false;
   finaleBuildBoard();
 }
 
@@ -249,15 +254,31 @@ function finaleRefuserNulle() {
   if (banner) banner.style.display = "none";
 }
 
-function finaleRenderMoves(coups) {
+// Numérotation (#482) : le camp et le numéro de départ viennent de la
+// POSITION DE DÉPART (data.camp_depart/data.fullmove_depart, voir
+// PartieFinale.etat()) — jamais déduits du seul index dans la liste, sinon
+// "1... Kd7 2. Kd5 Ke7" (Noirs au trait au départ) s'affiche à tort
+// "1. Kd7 Kd5 2. Ke7 Ke5".
+function finaleRenderMoves(coups, campDepart, fullmoveDepart) {
   const list = document.getElementById("finale-moves-list");
   if (!list) return;
   list.innerHTML = "";
+  const depart      = fullmoveDepart || 1;
+  const noirsDepart = campDepart === "noirs";
   (coups || []).forEach((san, i) => {
+    const traitNoir = noirsDepart ? (i % 2 === 0) : (i % 2 === 1);
+    const numero    = depart + Math.floor((i + (noirsDepart ? 1 : 0)) / 2);
+    let prefixe = "";
+    if (!traitNoir) {
+      prefixe = `${numero}. `;
+    } else if (i === 0) {
+      prefixe = `${numero}... `;
+    }
     const span = document.createElement("span");
-    span.style.cssText = "display:inline-block; margin-right:0.6rem; color:#cdd;";
-    const numero = (i % 2 === 0) ? `${Math.floor(i / 2) + 1}. ` : "";
-    span.textContent = numero + san;
+    // Couleur contrastée sur le fond clair de .card (#c2d4e8) — #cdd
+    // (ancienne valeur) y était presque illisible (ratio ~1.1:1, #482).
+    span.style.cssText = "display:inline-block; margin-right:0.6rem; color:#1a2a3a;";
+    span.textContent = prefixe + san;
     list.appendChild(span);
   });
 }
@@ -265,6 +286,7 @@ function finaleRenderMoves(coups) {
 socket.on("finale_etat", (data) => {
   if (!data) return;
   _finaleLastEtat = data;
+  _finaleEnReflexion = !!data.reflexion;
   _finaleCampAlain = data.camp_alain === "noirs" ? "b" : "w";
   _finaleBoardFlipped = orientationIsFlipped(data.camp_alain === "noirs" ? "black" : "white");
 
@@ -273,7 +295,7 @@ socket.on("finale_etat", (data) => {
 
   finaleRenderBoard(data.fen);
   finaleMarkHachures(data.hachures || []);
-  finaleRenderMoves(data.coups || []);
+  finaleRenderMoves(data.coups || [], data.camp_depart, data.fullmove_depart);
   finaleRenderFin(data.fin);
   finaleRenderCinquanteCoups(data.cinquante_coups);
   if (_virtualMode) _virtSyncChess(data.fen);
@@ -283,7 +305,16 @@ socket.on("finale_etat", (data) => {
   if (top)    top.textContent    = t("finales.label.ordinateur");
   if (bottom) bottom.textContent = t("finales.label.vous");
 
-  if (data.fin) {
+  // Coup d'Alain envoyé, réponse de l'ordinateur pas encore arrivée (#482,
+  // point A) : indicateur discret + "Reprendre mon coup" inactif — le
+  // serveur ignore de toute façon la demande s'il la reçoit quand même
+  // (voir core/game_manager_modes/finales.py::_handle_finale_action).
+  const indicator = document.getElementById("finale-reflexion-indicator");
+  if (indicator) indicator.style.display = _finaleEnReflexion ? "block" : "none";
+  const reprendreBtn = document.getElementById("finale-reprendre-btn");
+  if (reprendreBtn) reprendreBtn.disabled = _finaleEnReflexion;
+
+  if (data.fin || _finaleEnReflexion) {
     _finaleDeactivateBoard();
   } else {
     _finaleActivateBoard();

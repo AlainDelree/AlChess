@@ -106,6 +106,20 @@ class VirtualBoard:
 
         raise ExitNicLink("VirtualBoard.await_move(): kill_switch déclenché")
 
+    def discard_pending_moves(self) -> None:
+        """
+        Vide la queue de coups sans rien jouer ni signaler d'erreur — pour
+        une fenêtre où aucun coup ne doit être traité (ex. réflexion de
+        l'adversaire, modes/finales : un coup arrivé pendant ce temps ne
+        doit jamais être rejoué plus tard contre une position différente,
+        ni signalé comme illégal après coup — issue #482).
+        """
+        while True:
+            try:
+                self._move_queue.get_nowait()
+            except queue.Empty:
+                break  # idiome de vidage de queue — plus rien à retirer
+
     def get_last_move(self) -> str:
         """Retourne le dernier coup joué."""
         if self.last_move is None:

@@ -219,6 +219,11 @@ def server_url(tmp_path_factory):
     # ALCHESS_SKIP_AUTO_ANALYSE ci-dessus, même principe). Sans effet sur
     # les autres scénarios.
     env["ALCHESS_FINALES_FAKE_ENGINE"] = "1"
+    # Issue #482 : léger délai avant la réponse du faux moteur — donne au
+    # scénario Finales une fenêtre fiable pour observer l'état "réflexion"
+    # (indicateur, bouton "Reprendre mon coup" inactif, coup envoyé entre-
+    # temps ignoré) entre le coup d'Alain et la réponse de l'adversaire.
+    env["ALCHESS_FINALES_FAKE_ENGINE_DELAY_S"] = "0.6"
 
     proc = subprocess.Popen(
         [PYTHON, "-m", "nicsoft.web"],

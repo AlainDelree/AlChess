@@ -675,7 +675,24 @@ def _open_finales_onglets(page):
     (ALCHESS_FINALES_FAKE_ENGINE=1, posé par server_url ci-dessus) : jamais
     de vrai Stockfish. Retour au menu laissé au `finally` générique du test
     (_go_menu), qui fonctionne aussi depuis #screen-finale-playing (état actif,
-    voir _ACTIVE_GAME_STATES côté serveur)."""
+    voir _ACTIVE_GAME_STATES côté serveur).
+
+    Issue #482, correctifs après #481 : vérifie en plus, dans le MÊME
+    scénario (une seule page/session, voir CLAUDE.md) —
+    - la numérotation de l'historique quand les Noirs ouvrent ("1... Kd7"
+      jamais "1. Kd7 Kd5") sur cette même entrée de départ ;
+    - le coup d'Alain affiché AVANT la réponse du faux moteur (délai
+      ALCHESS_FINALES_FAKE_ENGINE_DELAY_S posé par server_url ci-dessus),
+      l'indicateur "réfléchit"/bouton "Reprendre mon coup" inactifs pendant
+      ce temps, et un second coup envoyé pendant cette fenêtre (ici le même
+      coup, pour reproduire exactement le défaut rapporté) silencieusement
+      ignoré (jamais rejoué, jamais signalé illégal) ;
+    - le message de coup illégal (socket "virtual_move_illegal"), affiché
+      sans aucune erreur JavaScript (showToast n'existe pas — voir
+      app.js) ;
+    - la numérotation quand les Blancs ouvrent ("1. ..."), sur une entrée
+      « Mats » où Alain (Blancs) a le trait dès le départ — état de base
+      restauré avant le retour au menu (dernière étape du scénario)."""
     # Hachures — décocher puis recocher (réglage persistant, mémorisé par
     # config_save, mais lu uniquement au lancement : aucun aller-retour
     # visible ici, seulement l'état de la case à l'écran).
@@ -723,6 +740,13 @@ def _open_finales_onglets(page):
         timeout=10000,
     )
 
+    # Numérotation (#482, point C) : les Noirs ont déjà ouvert la partie
+    # (coup unique affiché) — "1... <coup>", jamais "1. <coup>".
+    premier_coup_affiche = page.evaluate(
+        "() => document.getElementById('finale-moves-list').children[0].textContent"
+    )
+    assert premier_coup_affiche.startswith("1... "), premier_coup_affiche
+
     # Premier coup légal d'Alain, joué par un vrai clic sur les deux cases
     # (pas un appel direct à socket.emit) — même chemin que l'utilisateur.
     coups_avant = page.evaluate(
@@ -734,10 +758,49 @@ def _open_finales_onglets(page):
     )
     page.locator(f"#finale-sq-{de}").click()
     page.locator(f"#finale-sq-{vers}").click()
+
+    # #482, point A : le coup d'Alain s'affiche tout de suite (liste des
+    # coups déjà à jour), AVANT la réponse du faux moteur (retardée par
+    # ALCHESS_FINALES_FAKE_ENGINE_DELAY_S) — indicateur "réfléchit" et
+    # bouton "Reprendre mon coup" inactifs pendant ce temps.
     page.wait_for_function(
         "(n) => document.getElementById('finale-moves-list').children.length > n",
         arg=coups_avant, timeout=10000,
     )
+    page.wait_for_function(
+        "() => document.getElementById('finale-reflexion-indicator').style.display !== 'none'",
+        timeout=5000,
+    )
+    assert page.locator("#finale-reprendre-btn").is_disabled()
+
+    # Second coup envoyé pendant la réflexion (ici le même coup, pour
+    # reproduire exactement le défaut rapporté : "e5d5 envoyé deux fois") —
+    # doit être ignoré en silence : jamais rejoué, jamais signalé illégal.
+    # "Reprendre mon coup" arrivant quand même (bouton inactif contourné ici
+    # volontairement, via sendAction direct) doit, lui aussi, rester sans
+    # effet (voir _handle_finale_action, core/game_manager_modes/finales.py).
+    page.evaluate("(uci) => socket.emit('virtual_move', {uci: uci})", de + vers)
+    page.evaluate("() => sendAction({type: 'finale_reprendre_coup'})")
+
+    # Réponse du faux moteur : le trait revient à Alain, l'indicateur et le
+    # bouton redeviennent actifs. Le nombre de coups retombe EXACTEMENT à
+    # coups_avant + 2 (coup d'Alain + réponse) — jamais +3, ce qui prouverait
+    # que le second coup envoyé ci-dessus a quand même été rejoué.
+    page.wait_for_function(
+        "(n) => document.getElementById('finale-moves-list').children.length === n",
+        arg=coups_avant + 2, timeout=10000,
+    )
+    page.wait_for_function(
+        "() => document.getElementById('finale-reflexion-indicator').style.display === 'none'",
+        timeout=5000,
+    )
+    assert not page.locator("#finale-reprendre-btn").is_disabled()
+    # Aucune fuite différée du coup/de la reprise ignorés ci-dessus : le
+    # compte reste stable une fois la réponse retombée.
+    page.wait_for_timeout(300)
+    assert page.evaluate(
+        "() => document.getElementById('finale-moves-list').children.length"
+    ) == coups_avant + 2
 
     # « Reprendre mon coup » — annule le coup d'Alain (et la réponse du faux
     # moteur), ramène la liste des coups à son état d'avant ce coup.
@@ -748,6 +811,51 @@ def _open_finales_onglets(page):
         "(n) => document.getElementById('finale-moves-list').children.length === n",
         arg=coups_avant, timeout=10000,
     )
+
+    # #482, point B : message de coup illégal — déclenché directement (un
+    # clic réel sur l'échiquier ne propose jamais une destination illégale),
+    # jamais "showToast" (inexistant, voir app.js) : ni erreur JS (vérifié
+    # par le test générique ci-dessous), ni blocage, texte traduit affiché.
+    # "a2a3" (jamais "a1a1", UCI invalide pour python-chess : from==to n'est
+    # accepté que sous la forme "0000") : syntaxiquement valide, mais jamais
+    # un coup légal dans les positions roi/pion de ce scénario.
+    page.evaluate("() => socket.emit('virtual_move', {uci: 'a2a3'})")
+    page.wait_for_function(
+        "() => document.getElementById('toast').classList.contains('show') "
+        "&& document.getElementById('toast').textContent.includes('a2a3')",
+        timeout=5000,
+    )
+
+    # Numérotation (#482, point C) côté Blancs : nouvelle partie, sur une
+    # entrée où Alain (Blancs) a le trait dès le départ ("— Mats —", premier
+    # mat fourni) — termine le scénario sur cet état de base (Alain aux
+    # Blancs, aucun camp inversé) avant le retour au menu.
+    # (_open_finales ci-dessous repasse par _go_menu(page) lui-même.)
+    _open_finales(page)
+    page.wait_for_function(
+        "() => document.getElementById('finales-liste-mats').children.length > 0",
+        timeout=5000,
+    )
+    page.locator("#finales-liste-mats > div").first.click()
+    page.wait_for_selector("#screen-finale-playing", state="visible", timeout=10000)
+    page.wait_for_function(
+        "() => _chessInstance && _chessInstance.turn() === _finaleCampAlain",
+        timeout=10000,
+    )
+    de2, vers2 = page.evaluate(
+        "() => { const m = _chessInstance.moves({verbose: true})[0]; "
+        "return [_algToCoord(m.from), _algToCoord(m.to)]; }"
+    )
+    page.locator(f"#finale-sq-{de2}").click()
+    page.locator(f"#finale-sq-{vers2}").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-moves-list').children.length > 0",
+        timeout=10000,
+    )
+    premier_coup_blancs = page.evaluate(
+        "() => document.getElementById('finale-moves-list').children[0].textContent"
+    )
+    assert premier_coup_blancs.startswith("1. ") and not premier_coup_blancs.startswith("1... "), premier_coup_blancs
 
 
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque

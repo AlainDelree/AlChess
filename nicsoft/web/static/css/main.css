@@ -1479,6 +1479,20 @@
 .toast { max-width: min(90vw, 30rem); white-space: normal; text-align: center; }
 .pos-init-error { background: #b71c1c !important; }
 .sq-error { background: rgba(180,0,0,0.45) !important; }
+/* Hachures de l'écran Finales (#482) : jamais sq-error ci-dessus (réservé aux
+   cases en erreur de position physique, lu comme une alerte) — vraies
+   hachures diagonales grises, visibles sur case claire ET foncée, alpha
+   partiel pour ne jamais cacher une pièce éventuellement présente dessus. */
+.finale-hachure {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(90, 90, 90, 0.6) 0, rgba(90, 90, 90, 0.6) 0.1rem,
+    transparent 0.1rem, transparent 0.45rem
+  ) !important;
+}
+/* Indicateur discret "l'ordinateur réfléchit" (écran Finales, #482) —
+   mêmes teintes foncées que les autres indications de l'écran (.card). */
+.finale-reflexion { font-size: 0.82rem; font-style: italic; color: #3a5a7a; margin: 0.2rem 0; }
 .feedback-box-pause { border-radius: 0.375rem; padding: 0.625rem 0.75rem; }
 .feedback-box-pause.bon        { background: #1b5e20; border-left:4px solid #4caf50; }
 .feedback-box-pause.imprecision{ background: #e65100; border-left:4px solid #ff9800; }

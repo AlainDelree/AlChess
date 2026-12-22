@@ -3963,7 +3963,10 @@ socket.on("init", (data) => {
 });
 
 socket.on("virtual_move_illegal", (data) => {
-  showToast("Coup illégal : " + (data.uci || ""), "warning");
+  // Seule occurrence historique de "showToast" (jamais défini — la fonction
+  // réelle est afficherToast) : touchait TOUS les modes virtuels, pas
+  // seulement Finales (#482, point B).
+  afficherToast(t("toast.coup_illegal", { uci: data.uci || "" }), "warning");
 });
 
 // ── Classeur de session ──────────────────────────────────────────────────────

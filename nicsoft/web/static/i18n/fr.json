@@ -367,6 +367,7 @@
   "toast.copie": "Copié !",
   "toast.sauvegarde": "Partie sauvegardée",
   "toast.erreur_reseau": "Erreur réseau",
+  "toast.coup_illegal": "Coup illégal : {uci}",
   "toast.corbeille": "🗂️ Classeur : {n} partie(s)",
   "toast.board_lost": "Échiquier déconnecté en cours de partie.",
   "toast.board_not_found": "Connexion échiquier perdue.",
@@ -1251,5 +1252,6 @@
   "finales.nulle.rappel": "Rappel : plus aucune prise ni coup de pion depuis 50 coups (règle des 50 coups) — vous ne pouvez pas la réclamer, l'ordinateur non plus.",
   "finales.erreur.echiquier_physique": "Les finales ne fonctionnent qu'en mode virtuel pour l'instant — cochez « Mode virtuel » pour lancer cette partie.",
   "finales.erreur.introuvable": "Cette finale est introuvable dans la bibliothèque.",
-  "finales.erreur.moteur": "Moteur d'échecs indisponible — impossible de lancer la finale."
+  "finales.erreur.moteur": "Moteur d'échecs indisponible — impossible de lancer la finale.",
+  "finales.ordinateur_reflechit": "L'ordinateur réfléchit…"
 }

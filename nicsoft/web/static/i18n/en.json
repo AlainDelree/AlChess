@@ -367,6 +367,7 @@
   "toast.copie": "Copied!",
   "toast.sauvegarde": "Game saved",
   "toast.erreur_reseau": "Network error",
+  "toast.coup_illegal": "Illegal move: {uci}",
   "toast.corbeille": "🗂️ Folder: {n} game(s)",
   "toast.board_lost": "Board disconnected during the game.",
   "toast.board_not_found": "Board connection lost.",
@@ -1251,5 +1252,6 @@
   "finales.nulle.rappel": "Reminder: no capture or pawn move for 50 moves (fifty-move rule) — you cannot claim it, neither can the computer.",
   "finales.erreur.echiquier_physique": "Endgames only work in virtual mode for now — tick \"Virtual mode\" to start this game.",
   "finales.erreur.introuvable": "This endgame could not be found in the library.",
-  "finales.erreur.moteur": "Chess engine unavailable — cannot start the endgame."
+  "finales.erreur.moteur": "Chess engine unavailable — cannot start the endgame.",
+  "finales.ordinateur_reflechit": "The computer is thinking…"
 }

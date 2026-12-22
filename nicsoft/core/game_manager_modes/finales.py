@@ -71,6 +71,18 @@ def launch_finales_menu() -> None:
     (idempotent) n'avait jamais été branché avant cette issue : premier
     point d'entrée réel du mode Finales, voir dossier de portage."""
     from nicsoft.core.config_manager import load_config
+
+    # "Retour au menu" (server.py::on_action) bascule _app_state sur "menu"
+    # immédiatement, mais le fil _run_finale d'une partie encore active ne le
+    # constate qu'ensuite (via action_queue) et refait lui-même set_app_state
+    # ("menu") en toute fin de nettoyage — sans cette jointure, revenir très
+    # vite sur l'écran Finales pourrait voir cet appel tardif écraser l'état
+    # "finales" fraîchement posé ci-dessous (même garde que launch_finale(),
+    # architecture.md : "joindre tout thread de l'ancien mode avant d'en
+    # démarrer/afficher un nouveau" — issue #482).
+    if _finale_thread is not None and _finale_thread.is_alive():
+        _finale_thread.join(timeout=3.0)
+
     fusionner_mats_fournis()
     cfg = load_config()
     set_app_state("finales", {
@@ -89,19 +101,26 @@ def _build_jouer_fn(engine_holder: list):
     évitent de démarrer un vrai Stockfish.
 
     `ALCHESS_FINALES_FAKE_ENGINE=1` (même famille que ALCHESS_SKIP_BOARD/
-    ALCHESS_SKIP_AUTO_ANALYSE, server.py/conftest.py) : utilisé par le seul
-    test e2e de cette issue (nicsoft.tests.e2e.test_issue459_..., lancé en
-    subprocess — un monkeypatch direct y est impossible) pour éviter de
-    dépendre d'un vrai Stockfish installé sur la machine de test. Jamais
-    positionnée hors tests."""
+    ALCHESS_SKIP_AUTO_ANALYSE, server.py/conftest.py) : utilisé par les tests
+    e2e (nicsoft.tests.e2e.test_issue459_..., lancé en subprocess — un
+    monkeypatch direct y est impossible) pour éviter de dépendre d'un vrai
+    Stockfish installé sur la machine de test. Jamais positionnée hors
+    tests. `ALCHESS_FINALES_FAKE_ENGINE_DELAY_S` (optionnel, défaut 0) :
+    délai avant de répondre — donne à un test e2e une fenêtre fiable pour
+    observer l'état "réflexion" entre le coup d'Alain et la réponse (#482),
+    sans quoi le faux moteur répond en pratique instantanément."""
     import os
     if os.environ.get("ALCHESS_FINALES_FAKE_ENGINE") == "1":
+        delay_s = float(os.environ.get("ALCHESS_FINALES_FAKE_ENGINE_DELAY_S", "0") or 0)
+
         class _FakeEngine:
             def quit(self):
                 pass
         engine_holder.append(_FakeEngine())
 
         def jouer_fn(board):
+            if delay_s:
+                time.sleep(delay_s)
             moves = list(board.legal_moves)
             return moves[0] if moves else None
         return jouer_fn
@@ -165,25 +184,61 @@ def launch_finale(action: dict) -> None:
         _finale_thread.start()
 
 
-def _handle_finale_action(partie, vb, action: dict, back_requested: threading.Event) -> None:
+def _handle_finale_action(
+    partie, vb, action: dict, back_requested: threading.Event,
+    en_reflexion: threading.Event, partie_lock: threading.Lock,
+) -> None:
     """Traite une action reçue pendant l'attente du coup d'Alain (fil
     `_actions_watcher` ci-dessous) — toujours suivie d'un réveil de
     `vb.await_move()` via `kill_switch` pour que la boucle principale
-    relise l'état à jour sans délai."""
+    relise l'état à jour sans délai.
+
+    "Reprendre mon coup"/"Accepter la nulle" modifient `partie` — la même
+    partie que la boucle principale (`_run_finale`) peut être en train de
+    faire avancer (coup d'Alain puis réponse du moteur, ~1s) sur ce même
+    fil `_actions_watcher`, donc en parallèle. `partie_lock` sérialise ces
+    deux accès (jamais un `board.push`/`pop` concurrent, qui corromprait
+    l'historique) ; `en_reflexion` (posé par la boucle principale pendant
+    cette fenêtre) fait en plus ignorer PUREMENT la demande si elle arrive
+    pendant la réflexion — comportement demandé explicitement par #482,
+    pas seulement une protection technique : Alain ne doit pas pouvoir agir
+    sur une partie dont il n'a pas encore vu la réponse de l'ordinateur.
+    "Retour au menu" n'est pas concerné (ne modifie pas `partie`), mais
+    déclenche quand même un changement de génération : `server.py::on_action`
+    affiche "menu" immédiatement (synchrone), AVANT que ce fil n'ait eu la
+    main pour constater `back_requested`, nettoyer, puis — en toute fin de
+    `_run_finale` — réaffirmer lui-même "menu" une seconde fois. Sans ce
+    changement de génération, cette seconde émission, arrivée en retard,
+    peut écraser l'écran "finales"/"finale_playing" d'une relance immédiate
+    du mode (issue #482, constaté par le scénario e2e qui revient au menu
+    puis relance aussitôt une autre finale)."""
     atype = action.get("type", "")
     if atype == "back_menu":
         back_requested.set()
+        _bump_finale_generation()
     elif atype == "finale_reprendre_coup":
-        if partie.reprendre_mon_coup():
-            send_event("finale_etat", partie.etat())
+        if not en_reflexion.is_set():
+            with partie_lock:
+                repris = partie.reprendre_mon_coup()
+                etat = partie.etat() if repris else None
+            if repris:
+                send_event("finale_etat", {**etat, "reflexion": False})
     elif atype == "finale_accepter_nulle":
         # Jamais automatique ni réclamable par Alain (voir finale_partie.py) :
         # seulement si l'ordinateur est bien le camp qui défend ET propose
         # actuellement la nulle — un clic tardif (signal déjà retombé, ex.
         # après "Reprendre mon coup") reste sans effet.
-        if partie.cinquante_coups and partie.cinquante_coups.get("qui_defend") == "ordinateur":
-            partie.fin = {"gagnant": None, "raison": RAISON_NULLE_CINQUANTE_ACCEPTEE}
-            send_event("finale_etat", partie.etat())
+        if not en_reflexion.is_set():
+            with partie_lock:
+                accepte = bool(
+                    partie.cinquante_coups
+                    and partie.cinquante_coups.get("qui_defend") == "ordinateur"
+                )
+                if accepte:
+                    partie.fin = {"gagnant": None, "raison": RAISON_NULLE_CINQUANTE_ACCEPTEE}
+                etat = partie.etat() if accepte else None
+            if accepte:
+                send_event("finale_etat", {**etat, "reflexion": False})
     vb.kill_switch.set()
 
 
@@ -206,16 +261,21 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int) -> None:
     set_virtual_board(vb)
     set_nl_inst_ref(vb)
 
-    send_event("finale_etat", partie.etat())
+    send_event("finale_etat", {**partie.etat(), "reflexion": False})
 
     back_requested = threading.Event()
+    # Posé entre l'acceptation du coup d'Alain et le retour du trait (coup
+    # de l'ordinateur joué, ou fin de partie directe) — voir
+    # _handle_finale_action ci-dessus et docs/contexte/finales.md (#482).
+    en_reflexion = threading.Event()
+    partie_lock = threading.Lock()
 
     def _actions_watcher():
         while not back_requested.is_set():
             action = get_action(timeout=0.3)
             if action is None:
                 continue
-            _handle_finale_action(partie, vb, action, back_requested)
+            _handle_finale_action(partie, vb, action, back_requested, en_reflexion, partie_lock)
 
     watcher = threading.Thread(target=_actions_watcher, daemon=True, name="finale_actions_watcher")
     watcher.start()
@@ -240,8 +300,39 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int) -> None:
             continue
         if move not in partie.board.legal_moves:
             continue
-        partie.jouer_coup_alain(move)
-        send_event("finale_etat", partie.etat())
+
+        # Coup accepté : affiché tout de suite, AVANT la réflexion de
+        # l'ordinateur (#482, point A) — et plus aucun autre coup ne peut
+        # partir de l'échiquier Finales tant que le trait n'est pas revenu
+        # à Alain (en_reflexion, vérifié par _handle_finale_action ;
+        # discard_pending_moves ci-dessous pour les coups reçus entre-temps).
+        en_reflexion.set()
+        with partie_lock:
+            etat_alain = partie.jouer_coup_alain_seul(move)
+        if "erreur" in etat_alain:
+            # Défensif seulement : le coup vient d'être vérifié légal
+            # ci-dessus ; ne peut arriver qu'à la suite d'un "Reprendre mon
+            # coup" glissé dans la fraction de seconde précédente.
+            en_reflexion.clear()
+            vb.discard_pending_moves()
+            continue
+        if partie.fin is not None:
+            # Le coup d'Alain termine la partie directement : la fin
+            # s'affiche sans aucune indication de réflexion (#482, point A).
+            en_reflexion.clear()
+            vb.discard_pending_moves()
+            send_event("finale_etat", {**etat_alain, "reflexion": False})
+            continue
+        send_event("finale_etat", {**etat_alain, "reflexion": True})
+        with partie_lock:
+            etat_final = partie.jouer_coup_adversaire()
+        en_reflexion.clear()
+        # Tout coup arrivé pendant la réflexion (ex. second clic) est
+        # ignoré en silence ici — jamais relu plus tard contre une position
+        # différente (cause du défaut #482 : coup reçu deux fois, rejeté
+        # comme illégal après coup).
+        vb.discard_pending_moves()
+        send_event("finale_etat", {**etat_final, "reflexion": False})
 
     back_requested.set()
     vb.kill_switch.set()
