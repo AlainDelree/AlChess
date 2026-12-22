@@ -608,19 +608,24 @@ def on_connect():
             emit("turn", turn)
         if feedback:
             emit("feedback", feedback)
-    # Rafraîchissement en pleine partie de finale (issue #484) : l'évènement
-    # "app_state" générique ci-dessus ne porte que l'état, jamais les
-    # données complémentaires de son dernier envoi (nom/catégorie, réglage
-    # "Hachures") — "finales_hachures" est relu FRAIS dans config.json (peut
-    # avoir changé depuis le lancement, voir app_finales.js::
-    # finaleSaveHachuresPref) plutôt que mémorisé, pour ne jamais resservir
-    # une valeur périmée. "finale_etat" (position, coups, "Camps inversés"
-    # réel) vient du cache _game_state, posé par send_event() ci-dessus.
+    # Rafraîchissement en pleine partie de finale (issue #484, étendu #487) :
+    # l'évènement "app_state" générique ci-dessus ne porte que l'état,
+    # jamais les données complémentaires de son dernier envoi (nom/catégorie,
+    # réglages "Hachures"/"Indice"/"Adversaire varié") — relus FRAIS dans
+    # config.json (peuvent avoir changé depuis le lancement) plutôt que
+    # mémorisés, pour ne jamais resservir une valeur périmée. "finale_etat"
+    # (position, coups, "Camps inversés" réel) vient du cache _game_state,
+    # posé par send_event() ci-dessus — jamais "finale_indice" : un indice
+    # n'est jamais remémoré à la reconnexion (toujours périmé par
+    # construction, voir finale_indice.py/app_finales.js).
     if _app_state == "finale_playing":
         from nicsoft.core.config_manager import load_config
+        cfg = load_config()
         emit("app_state", {
             "state": "finale_playing",
-            "hachures_pref": bool(load_config().get("finales_hachures", True)),
+            "hachures_pref":         bool(cfg.get("finales_hachures", True)),
+            "indice_pref":           bool(cfg.get("finales_indice", False)),
+            "adversaire_varie_pref": bool(cfg.get("finales_adversaire_varie", True)),
         })
         with _game_state_lock:
             finale_etat = _game_state.get("finale_etat")

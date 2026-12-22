@@ -2484,32 +2484,69 @@
   </div>
   <div class="pos-init-panel">
     <div class="card">
+      <!-- 1. Titre de la finale (issue #487, point A) -->
       <h2 class="card-title-lg" id="finale-playing-titre"></h2>
 
-      <label class="menu-card-chk-label">
-        <input type="checkbox" id="finale-playing-hachures" onchange="finaleSaveHachuresPref(this.checked)">
-        <span data-i18n="finales.hachures_label">Hachures (cases interdites au roi seul)</span>
-      </label>
-      <label class="menu-card-chk-label">
-        <input type="checkbox" id="finale-playing-camps-inverses" disabled onchange="finaleToggleCampsInverses(this.checked)">
-        <span data-i18n="finales.camps_inverses_label">Camps inversés</span>
-      </label>
-
+      <!-- 2. Messages : réflexion de l'ordinateur (place réservée, jamais
+           display:none — sa seule apparition/disparition ne doit jamais
+           déplacer les boutons ci-dessous, voir finaleMarkReflexion dans
+           app_finales.js), règle des 50 coups, fin de partie. -->
+      <div id="finale-reflexion-indicator" class="finale-reflexion" data-i18n="finales.ordinateur_reflechit">L'ordinateur réfléchit…</div>
       <div id="finale-cinquante-banner" class="lichess-info-banner" style="display:none;"></div>
-
       <div id="finale-fin-panel" style="display:none;">
         <h3 id="finale-fin-titre" data-i18n="finales.fin.titre">Partie terminée</h3>
         <div id="finale-fin-raison"></div>
       </div>
 
-      <div id="finale-reflexion-indicator" class="finale-reflexion" style="display:none;" data-i18n="finales.ordinateur_reflechit">L'ordinateur réfléchit…</div>
-
+      <!-- 3. Boutons -->
       <button id="finale-reprendre-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="finaleReprendre()" data-i18n="finales.btn.reprendre">↺ Reprendre mon coup</button>
       <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleChoisirAutre()" data-i18n="finales.btn.autre_finale">🏁 Choisir une autre finale</button>
       <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
 
+      <!-- 4. Coups : hauteur limitée, défilement interne (finale-moves-list,
+           main.css) qui suit le dernier coup — les réglages ci-dessous ne
+           descendent jamais au fil de la partie. -->
       <h3 data-i18n="finales.h2.coups">Coups</h3>
-      <div id="finale-moves-list"></div>
+      <div id="finale-moves-list" class="finale-moves-list"></div>
+
+      <!-- 5. Camps inversés, seul (texte sans parenthèse : "je joue la
+           défense" ne serait pas vrai pour toute finale fournie, ex. une
+           future entrée Philidor où Alain défend déjà au départ — voir
+           docs/contexte/finales.md). -->
+      <label class="menu-card-chk-label">
+        <input type="checkbox" id="finale-playing-camps-inverses" disabled onchange="finaleToggleCampsInverses(this.checked)">
+        <span data-i18n="finales.camps_inverses_label">Camps inversés</span>
+      </label>
+
+      <!-- 6. Aides : chaque case avec une courte explication grisée
+           dessous (issue #487, point A). Le futur sélecteur « Étape
+           d'entraînement » (étape 4 du plan) se placera ici, avant ce
+           titre — jamais affiché, même grisé, avant cette étape. -->
+      <h3 data-i18n="finales.h2.aides">Aides</h3>
+
+      <div class="finale-aide-item">
+        <label class="menu-card-chk-label">
+          <input type="checkbox" id="finale-playing-hachures" onchange="finaleSaveHachuresPref(this.checked)">
+          <span data-i18n="finales.hachures_label">Hachures</span>
+        </label>
+        <p class="finale-aide-desc" data-i18n="finales.hachures_desc">Les cases où le roi seul ne peut pas aller.</p>
+      </div>
+
+      <div class="finale-aide-item">
+        <label class="menu-card-chk-label">
+          <input type="checkbox" id="finale-playing-indice" onchange="finaleToggleIndice(this.checked)">
+          <span data-i18n="finales.indice_label">Indice : coup à jouer</span>
+        </label>
+        <p class="finale-aide-desc" data-i18n="finales.indice_desc">Affiche en bleu, sur l'échiquier, le meilleur coup à jouer quand c'est à vous de jouer.</p>
+      </div>
+
+      <div class="finale-aide-item">
+        <label class="menu-card-chk-label">
+          <input type="checkbox" id="finale-playing-adversaire-varie" onchange="finaleToggleAdversaireVarie(this.checked)">
+          <span data-i18n="finales.adversaire_varie_label">Défenses variées de l'adversaire</span>
+        </label>
+        <p class="finale-aide-desc" data-i18n="finales.adversaire_varie_desc">L'ordinateur ne joue pas toujours la même défense.</p>
+      </div>
     </div>
   </div>
 </div>

@@ -38,6 +38,7 @@ import nicsoft.modes.pedagogique.pedagogique as _pedagogique
 import nicsoft.modes.lichess.puzzle_history as _puzzle_history
 import nicsoft.modes.retranscription.retranscription as _retranscription
 import nicsoft.web.single_instance as _single_instance
+import chess.syzygy as _chess_syzygy
 
 # Garde-fou réseau Lichess (issue #327, point 8) : toute la suite Lichess
 # passe par un transport injectable (FakeTransport, jamais UrllibTransport
@@ -284,6 +285,37 @@ def _isolate_config_and_puzzle_history(tmp_path, monkeypatch):
     monkeypatch.setattr(_puzzle_history, "PUZZLE_HISTORY_FILE", puzzle_history_file)
 
     yield config_file, puzzle_history_file
+
+
+def _guarded_open_tablebase(*args, **kwargs):
+    raise RuntimeError(
+        "chess.syzygy.open_tablebase() réel bloqué par la suite de tests "
+        "(voir _guard_no_real_syzygy_tables, conftest.py)"
+    )
+
+
+@pytest.fixture(autouse=True)
+def _guard_no_real_syzygy_tables(monkeypatch):
+    """Garde-fou global (issue #487, point C/B — "Adversaire varié"/"Indice"
+    sondent désormais syzygy_tables.py par défaut depuis le mode Finales) :
+    toute tentative RÉELLE d'ouverture des tables (`chess.syzygy.
+    open_tablebase`, appelée par `syzygy_tables._get_tablebase()` la
+    première fois que son singleton paresseux `_tablebase` vaut encore
+    None) échoue proprement, quel que soit le `SYZYGY_PATH` réel de la
+    machine (Alain y dépose de vraies tables 3-4-5 pièces, voir
+    docs/contexte/finales.md) — `_get_tablebase()` retombe alors sur son
+    repli normal (None, "indisponible", jamais une exception propagée,
+    voir syzygy_tables.py). Sans ce garde, un test de câblage utilisant
+    une petite finale (K+P vs K...) déclencherait une vraie sonde de
+    fichiers .rtbw/.rtbz dès que "Adversaire varié"/"Indice" sont actifs
+    (cochés par défaut), en violation de la consigne de l'issue ("aucune
+    vraie table Syzygy"). Patché sur `chess.syzygy` (jamais sur
+    `syzygy_tables._get_tablebase` lui-même) pour ne jamais interférer
+    avec les tests dédiés à syzygy_tables.py
+    (test_issue458_finale_syzygy_tables.py), qui court-circuitent cette
+    fonction en posant directement leur propre fausse table sur le
+    singleton `st._tablebase` avant tout appel."""
+    monkeypatch.setattr(_chess_syzygy, "open_tablebase", _guarded_open_tablebase)
 
 
 @pytest.fixture(autouse=True)

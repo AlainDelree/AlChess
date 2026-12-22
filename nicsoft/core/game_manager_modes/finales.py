@@ -30,6 +30,8 @@ from nicsoft.core.ihm_port import (
     app_state_proxy as web_server,
 )
 from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_nl_inst_ref
+from nicsoft.modes.finales import finale_indice
+from nicsoft.modes.finales.finale_adversaire_varie import choisir_coup_adversaire_varie
 from nicsoft.modes.finales.finales import get_finales, get_finale_by_id, fusionner_mats_fournis
 from nicsoft.modes.finales.finale_partie import nouvelle_partie
 from nicsoft.niclink.nl_exceptions import ExitNicLink
@@ -183,23 +185,79 @@ def launch_finale(action: dict) -> None:
         cfg = load_config()
         hachures_pref = bool(cfg.get("finales_hachures", True))
         camps_inverses = bool(cfg.get("finales_camps_inverses", False))
+        indice_pref = bool(cfg.get("finales_indice", False))
+        adversaire_varie_pref = bool(cfg.get("finales_adversaire_varie", True))
         set_app_state("finale_playing", {
-            "nom":           entree.get("nom", ""),
-            "categorie":     entree.get("categorie", "finale"),
-            "hachures_pref": hachures_pref,
+            "nom":                    entree.get("nom", ""),
+            "categorie":              entree.get("categorie", "finale"),
+            "hachures_pref":          hachures_pref,
+            "indice_pref":            indice_pref,
+            "adversaire_varie_pref":  adversaire_varie_pref,
         })
         _finale_thread = threading.Thread(
             target=_run_finale,
-            args=(entree, camps_inverses, generation),
+            args=(entree, camps_inverses, generation, indice_pref),
             daemon=True, name="finale_session",
         )
         _finale_thread.start()
 
 
+class _IndiceCoordinator:
+    """Calcule l'indice (case « Indice : coup à jouer », issue #487) en
+    arrière-plan — jamais dans le fil appelant, pour ne jamais bloquer ni
+    le coup d'Alain ni le retour au menu (docs/contexte/finales.md).
+    `jouer_fn` : repli moteur pleine force, LE MÊME que celui utilisé pour
+    le coup déterministe de l'adversaire (voir _run_finale) — jamais un
+    second moteur ; la sérialisation des accès concurrents au même moteur
+    est déjà assurée par EngineAnalysisMixin._lock_eval.
+
+    Jeton de génération propre (distinct de _finale_generation, qui ne
+    concerne que les sessions, pas les positions à l'intérieur d'une même
+    session) : incrémenté à CHAQUE position nouvelle (notifier()), pour
+    qu'un calcul encore en cours pour une position dépassée (coup joué,
+    coup repris, camps inversés, fin de partie) ne soit jamais envoyé au
+    navigateur, même s'il se termine après coup."""
+
+    def __init__(self, jouer_fn, enabled: bool) -> None:
+        self._jouer_fn = jouer_fn
+        self._lock = threading.Lock()
+        self._enabled = bool(enabled)
+        self._token = 0
+
+    def set_enabled(self, valeur: bool) -> None:
+        with self._lock:
+            self._enabled = bool(valeur)
+
+    def notifier(self, partie, partie_lock: threading.Lock) -> None:
+        """À appeler après CHAQUE évènement "finale_etat" envoyé (nouvelle
+        position, pertinente ou non pour l'indice) — invalide d'abord tout
+        calcul en cours, puis n'en relance un nouveau que si c'est au
+        trait d'Alain, la partie continue, et la case est cochée. Ne
+        calcule ni n'envoie jamais rien si la case est décochée."""
+        with partie_lock:
+            pertinent = partie.fin is None and partie.board.turn == partie.camp_alain
+            board_copie = partie.board.copy() if pertinent else None
+        with self._lock:
+            self._token += 1
+            token = self._token
+            enabled = self._enabled
+        if not (pertinent and enabled):
+            return
+
+        def _calculer():
+            coup = finale_indice.meilleur_coup_alain(board_copie, self._jouer_fn)
+            with self._lock:
+                valide = self._enabled and self._token == token
+            if valide and coup is not None:
+                send_event("finale_indice", {"move": coup.uci()})
+
+        threading.Thread(target=_calculer, daemon=True, name="finale_indice_worker").start()
+
+
 def _handle_finale_action(
     partie, vb, action: dict, back_requested: threading.Event,
     en_reflexion: threading.Event, partie_lock: threading.Lock,
-    autre_finale_requested: threading.Event,
+    autre_finale_requested: threading.Event, indice: "_IndiceCoordinator",
 ) -> None:
     """Traite une action reçue pendant l'attente du coup d'Alain (fil
     `_actions_watcher` ci-dessous) — toujours suivie d'un réveil de
@@ -253,6 +311,16 @@ def _handle_finale_action(
                 etat = partie.etat() if repris else None
             if repris:
                 send_event("finale_etat", {**etat, "reflexion": False})
+                indice.notifier(partie, partie_lock)
+    elif atype == "finale_indice_toggle":
+        # Case « Indice : coup à jouer » (issue #487) : active à tout
+        # moment, effet immédiat — jamais via config_save seul (qui ne
+        # fait que persister la valeur dans config.json, lu par ailleurs
+        # au prochain lancement), un calcul est relancé tout de suite si
+        # c'est déjà au trait d'Alain. Jamais bloquée par en_reflexion :
+        # ce changement ne touche ni board ni partie.
+        indice.set_enabled(bool(action.get("value")))
+        indice.notifier(partie, partie_lock)
     elif atype == "finale_accepter_nulle":
         # Jamais automatique ni réclamable par Alain (voir finale_partie.py) :
         # seulement si l'ordinateur est bien le camp qui défend ET propose
@@ -269,6 +337,7 @@ def _handle_finale_action(
                 etat = partie.etat() if accepte else None
             if accepte:
                 send_event("finale_etat", {**etat, "reflexion": False})
+                indice.notifier(partie, partie_lock)
     elif atype == "finale_camps_inverses":
         # Le serveur vérifie lui-même qu'Alain n'a joué aucun coup
         # (PartieFinale.changer_camps_inverses) : une demande tardive (ou
@@ -285,13 +354,14 @@ def _handle_finale_action(
                 etat = partie.etat()
             en_reflexion.clear()
             send_event("finale_etat", {**etat, "reflexion": False})
+            indice.notifier(partie, partie_lock)
             if applique:
                 from nicsoft.core.config_manager import save_config
                 save_config({"finales_camps_inverses": etat["camps_inverses"]})
     vb.kill_switch.set()
 
 
-def _run_finale(entree: dict, camps_inverses: bool, generation: int) -> None:
+def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref: bool = False) -> None:
     from nicsoft.niclink.virtual_board import VirtualBoard
 
     engine_holder: list = []
@@ -305,12 +375,41 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int) -> None:
             set_app_state("menu")
         return
 
-    partie = nouvelle_partie(entree, camps_inverses, jouer_fn)
+    engine = engine_holder[0] if engine_holder else None
+
+    def jouer_fn_adversaire(board: chess.Board):
+        """Coup de l'adversaire — enveloppe `jouer_fn` avec la case
+        « Défenses variées de l'adversaire » (issue #487, voir
+        finale_adversaire_varie.py), branchée sur `engine.get_multipv`
+        comme source hors tables (jamais un second moteur).
+        config.json::finales_adversaire_varie est relu FRAIS à CHAQUE
+        coup, jamais mémorisé au lancement : le changement s'applique dès
+        le prochain coup de l'ordinateur — y compris son éventuel coup
+        d'ouverture, cette fonction étant déjà le jouer_fn passé à
+        nouvelle_partie() ci-dessous. Case décochée, ou module sans
+        réponse (choisir_coup_adversaire_varie retourne None) : repli sur
+        `jouer_fn` tel quel, comme avant cette issue."""
+        from nicsoft.core.config_manager import load_config
+        if load_config().get("finales_adversaire_varie", True):
+            def _top_coups_moteur():
+                if engine is None or not hasattr(engine, "get_multipv"):
+                    return []
+                return engine.get_multipv(board)
+            resultat = choisir_coup_adversaire_varie(board, _top_coups_moteur)
+            if resultat is not None:
+                return resultat["move"]
+        return jouer_fn(board)
+
+    indice = _IndiceCoordinator(jouer_fn, indice_pref)
+
+    partie = nouvelle_partie(entree, camps_inverses, jouer_fn_adversaire)
     vb = VirtualBoard()
     set_virtual_board(vb)
     set_nl_inst_ref(vb)
+    partie_lock = threading.Lock()
 
     send_event("finale_etat", {**partie.etat(), "reflexion": False})
+    indice.notifier(partie, partie_lock)
 
     back_requested = threading.Event()
     # Posé entre l'acceptation du coup d'Alain et le retour du trait (coup
@@ -322,7 +421,6 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int) -> None:
     # choix plutôt que le menu principal (jamais les deux à la fois,
     # back_requested suffit à sortir de la boucle ci-dessous).
     autre_finale_requested = threading.Event()
-    partie_lock = threading.Lock()
 
     def _actions_watcher():
         while not back_requested.is_set():
@@ -330,7 +428,7 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int) -> None:
             if action is None:
                 continue
             _handle_finale_action(
-                partie, vb, action, back_requested, en_reflexion, partie_lock, autre_finale_requested,
+                partie, vb, action, back_requested, en_reflexion, partie_lock, autre_finale_requested, indice,
             )
 
     watcher = threading.Thread(target=_actions_watcher, daemon=True, name="finale_actions_watcher")
@@ -378,8 +476,13 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int) -> None:
             en_reflexion.clear()
             vb.discard_pending_moves()
             send_event("finale_etat", {**etat_alain, "reflexion": False})
+            indice.notifier(partie, partie_lock)
             continue
         send_event("finale_etat", {**etat_alain, "reflexion": True})
+        # Alain vient de jouer : tout indice affiché pour la position
+        # d'avant son coup est désormais périmé — invalidé tout de suite
+        # (jamais affiché), avant même la réflexion de l'ordinateur.
+        indice.notifier(partie, partie_lock)
         with partie_lock:
             etat_final = partie.jouer_coup_adversaire()
         en_reflexion.clear()
@@ -389,8 +492,13 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int) -> None:
         # comme illégal après coup).
         vb.discard_pending_moves()
         send_event("finale_etat", {**etat_final, "reflexion": False})
+        indice.notifier(partie, partie_lock)
 
     back_requested.set()
+    # Session terminée — un calcul d'indice encore en vol (fil démon,
+    # jamais joint : voir _IndiceCoordinator, "ni retour au menu ralenti")
+    # ne doit plus jamais rien envoyer, même s'il se termine après coup.
+    indice.set_enabled(False)
     vb.kill_switch.set()
     watcher.join(timeout=1.0)
 

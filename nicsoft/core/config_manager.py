@@ -49,6 +49,8 @@ DEFAULT_CONFIG = {
     "player_names": [],  # issue #454 : noms/pseudos de l'utilisateur, pour orienter l'échiquier d'analyse (voir #451)
     "finales_hachures": True,  # case « Hachures » de l'écran de la partie Finales (issue #481/#484) — cochée par défaut, même mécanisme que drill_prioritize_missed (#478) : config.json, jamais localStorage.
     "finales_camps_inverses": False,  # case « Camps inversés » de l'écran de la partie Finales (issue #484) — décochée par défaut, lue par le serveur au lancement de la partie (jamais localStorage).
+    "finales_indice": False,  # case « Indice : coup à jouer », écran de la partie Finales (issue #487) — décochée par défaut, même mécanisme que finales_hachures (jamais localStorage).
+    "finales_adversaire_varie": True,  # case « Défenses variées de l'adversaire », écran de la partie Finales (issue #487) — cochée par défaut, relue à chaque coup de l'ordinateur (voir core/game_manager_modes/finales.py).
 }
 
 

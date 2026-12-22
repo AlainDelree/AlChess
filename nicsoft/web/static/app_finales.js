@@ -16,6 +16,8 @@
 
 let _finaleCampAlain        = "w";    // couleur d'Alain ("w"/"b") — lue depuis finale_etat
 let _finaleHachures         = true;   // case « Hachures », mémorisée côté serveur (config.json, #478/#481/#484)
+let _finaleIndice           = false;  // case « Indice : coup à jouer », mémorisée côté serveur (config.json, #487)
+let _finaleAdversaireVarie  = true;   // case « Défenses variées de l'adversaire », mémorisée côté serveur (config.json, #487)
 let _finaleCinquanteAffiche = false;  // le bandeau de nulle des 50 coups ne s'affiche qu'une fois par épisode
 let _finaleLastEtat         = null;
 let _finaleEnReflexion      = false;  // true entre le coup d'Alain et le retour du trait (#482)
@@ -29,6 +31,31 @@ function finaleSaveHachuresPref(checked) {
   _finaleHachures = !!checked;
   socket.emit("config_save", { finales_hachures: _finaleHachures });
   if (_finaleLastEtat) finaleMarkHachures(_finaleLastEtat.hachures || []);
+}
+
+// ── Réglage « Indice : coup à jouer » (config.json, issue #487) ─────────────
+// Active à tout moment, effet immédiat : config_save persiste la valeur
+// (relue au prochain lancement) ET une action dédiée ("finale_indice_toggle")
+// déclenche tout de suite un calcul côté serveur si c'est déjà au trait
+// d'Alain — jamais via config_save seul, qui ne ferait rien avant le
+// prochain évènement "finale_etat". Décochée : l'indice affiché disparaît
+// immédiatement, sans attendre le serveur (aucun calcul/envoi tant qu'elle
+// reste décochée, voir core/game_manager_modes/finales.py::_IndiceCoordinator).
+function finaleToggleIndice(checked) {
+  _finaleIndice = !!checked;
+  socket.emit("config_save", { finales_indice: _finaleIndice });
+  if (!_finaleIndice) finaleMarkIndice(null);
+  sendAction({ type: "finale_indice_toggle", value: _finaleIndice });
+}
+
+// ── Réglage « Défenses variées de l'adversaire » (config.json, issue #487) ──
+// Relu FRAIS par le serveur à chaque coup de l'ordinateur (jamais mémorisé
+// au lancement) : la persistance par config_save suffit, le changement
+// s'applique de lui-même dès le prochain coup — voir core/game_manager_modes/
+// finales.py::jouer_fn_adversaire.
+function finaleToggleAdversaireVarie(checked) {
+  _finaleAdversaireVarie = !!checked;
+  socket.emit("config_save", { finales_adversaire_varie: _finaleAdversaireVarie });
 }
 
 // ── Écran de choix (deux listes) ─────────────────────────────────────────────
@@ -146,6 +173,31 @@ function finaleMarkHachures(squares) {
   });
 }
 
+// Indice "coup à jouer" (#487) : coup UCI reçu via l'évènement
+// "finale_indice" (JAMAIS mémorisé/relu à la reconnexion, voir
+// server.py::on_connect — un indice calculé pour une position dépassée ne
+// doit jamais s'afficher). Style propre ("finale-indice", main.css),
+// distinct des hachures, de la case sélectionnée et des coups légaux.
+function finaleMarkIndice(uciMove) {
+  document.querySelectorAll('#finale-board .finale-indice').forEach(sq => sq.classList.remove("finale-indice"));
+  if (!uciMove) return;
+  const from = uciMove.slice(0, 2);
+  const to   = uciMove.slice(2, 4);
+  [from, to].forEach(alg => {
+    const sq = document.getElementById(`finale-sq-${_algToCoord(alg)}`);
+    if (sq) sq.classList.add("finale-indice");
+  });
+}
+
+// Indicateur "l'ordinateur réfléchit" (#482/#487) : place réservée dans le
+// panneau (main.css, min-height) — visibility plutôt que display, pour que
+// son apparition/disparition À CHAQUE coup ne déplace jamais les boutons
+// dessous.
+function finaleMarkReflexion(enReflexion) {
+  const indicator = document.getElementById("finale-reflexion-indicator");
+  if (indicator) indicator.style.visibility = enReflexion ? "visible" : "hidden";
+}
+
 function _finaleActivateBoard() {
   _virtActivateVirtBoard("finales");
 }
@@ -180,13 +232,19 @@ function finaleInitPlaying(data) {
   if (banner) { banner.style.display = "none"; banner.innerHTML = ""; }
   const movesList = document.getElementById("finale-moves-list");
   if (movesList) movesList.innerHTML = "";
-  const indicator = document.getElementById("finale-reflexion-indicator");
-  if (indicator) indicator.style.display = "none";
+  finaleMarkReflexion(false);
+  finaleMarkIndice(null);
   const reprendreBtn = document.getElementById("finale-reprendre-btn");
   if (reprendreBtn) reprendreBtn.disabled = false;
   if (typeof data.hachures_pref === "boolean") _finaleHachures = data.hachures_pref;
   const chkHachures = document.getElementById("finale-playing-hachures");
   if (chkHachures) chkHachures.checked = _finaleHachures;
+  if (typeof data.indice_pref === "boolean") _finaleIndice = data.indice_pref;
+  const chkIndice = document.getElementById("finale-playing-indice");
+  if (chkIndice) chkIndice.checked = _finaleIndice;
+  if (typeof data.adversaire_varie_pref === "boolean") _finaleAdversaireVarie = data.adversaire_varie_pref;
+  const chkAdvVarie = document.getElementById("finale-playing-adversaire-varie");
+  if (chkAdvVarie) chkAdvVarie.checked = _finaleAdversaireVarie;
   // "Camps inversés" : grisée tant que le premier "finale_etat" (seul à
   // porter la valeur réelle et "camps_inverses_modifiable") n'est pas
   // encore arrivé.
@@ -308,6 +366,10 @@ function finaleRenderMoves(coups, campDepart, fullmoveDepart) {
     span.textContent = prefixe + san;
     list.appendChild(span);
   });
+  // Défilement interne qui suit le dernier coup (issue #487, hauteur
+  // limitée par .finale-moves-list, main.css) — les réglages placés après
+  // dans le panneau ne descendent jamais au fil de la partie.
+  list.scrollTop = list.scrollHeight;
 }
 
 socket.on("finale_etat", (data) => {
@@ -327,6 +389,11 @@ socket.on("finale_etat", (data) => {
 
   finaleRenderBoard(data.fen);
   finaleMarkHachures(data.hachures || []);
+  // Position changée : tout indice affiché concernait la position
+  // précédente, donc périmée — effacé immédiatement (#487), sans attendre
+  // un éventuel nouveau "finale_indice" (qui ne revient que si la case
+  // est cochée ET que c'est de nouveau au trait d'Alain).
+  finaleMarkIndice(null);
   finaleRenderMoves(data.coups || [], data.camp_depart, data.fullmove_depart);
   finaleRenderFin(data.fin);
   finaleRenderCinquanteCoups(data.cinquante_coups);
@@ -341,8 +408,7 @@ socket.on("finale_etat", (data) => {
   // point A) : indicateur discret + "Reprendre mon coup" inactif — le
   // serveur ignore de toute façon la demande s'il la reçoit quand même
   // (voir core/game_manager_modes/finales.py::_handle_finale_action).
-  const indicator = document.getElementById("finale-reflexion-indicator");
-  if (indicator) indicator.style.display = _finaleEnReflexion ? "block" : "none";
+  finaleMarkReflexion(_finaleEnReflexion);
   const reprendreBtn = document.getElementById("finale-reprendre-btn");
   if (reprendreBtn) reprendreBtn.disabled = _finaleEnReflexion;
 
@@ -355,5 +421,13 @@ socket.on("finale_etat", (data) => {
 
 socket.on("finale_erreur", (data) => {
   afficherToast(t((data && data.message_key) || "toast.erreur_inattendue"), "warning");
+});
+
+// Indice "coup à jouer" (#487) : n'arrive que pour une position encore
+// d'actualité et le trait d'Alain (voir _IndiceCoordinator côté serveur) —
+// jamais mémorisé/relu à la reconnexion (server.py::on_connect ne renvoie
+// jamais cet évènement).
+socket.on("finale_indice", (data) => {
+  finaleMarkIndice(data && data.move);
 });
 
