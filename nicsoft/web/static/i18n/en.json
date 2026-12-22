@@ -1239,6 +1239,7 @@
   "finales.label.vous": "You",
   "finales.label.ordinateur": "Computer",
   "finales.btn.reprendre": "↺ Take back my move",
+  "finales.btn.autre_finale": "🏁 Choose another endgame",
   "finales.btn.accepter_nulle": "Accept the draw",
   "finales.btn.refuser_nulle": "Decline",
   "finales.fin.titre": "Game over",

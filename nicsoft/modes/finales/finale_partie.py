@@ -38,9 +38,15 @@ corrigés au moins une fois dans ChessCoach :
 - **« Reprendre mon coup »** : annule le dernier coup complet d'Alain (son
   coup, puis la réponse de l'adversaire si elle a été jouée) — refusé s'il
   n'y a encore aucun coup d'Alain à annuler.
-- **« Camps inversés »** : lu seulement à la construction ; toute tentative
-  de le changer après le premier coup joué (par Alain ou par l'adversaire en
-  ouverture) est refusée.
+- **« Camps inversés »** (issue #484) : modifiable tant qu'Alain n'a joué
+  AUCUN coup — un coup d'ouverture de l'adversaire (trait de départ) ne
+  bloque PAS le changement, seul un coup d'Alain le bloque (compteur dédié
+  `_coups_alain_joues`, jamais déduit de `coups_san` qui contient aussi les
+  coups de l'adversaire). Un changement accepté relance la finale depuis sa
+  position de DÉPART (`_fen_depart`) avec les camps échangés : historique
+  vidé, et l'adversaire rejoue son éventuel coup d'ouverture si, après
+  l'échange, c'est lui qui a le trait. `camp_perdant` reste inchangé
+  (propriété du matériel, voir determiner_camp_perdant).
 - **Hachures** : cases ADJACENTES au roi du camp perdant (déterminé une
   fois pour toutes depuis la position de DÉPART, indépendant des camps
   inversés — propriété du matériel, pas du camp d'Alain) qui lui sont
@@ -141,6 +147,10 @@ class PartieFinale:
     paquet) : jamais aucun moteur réel importé ici."""
 
     def __init__(self, fen: str, camp_alain: str, camps_inverses: bool, jouer_fn) -> None:
+        # Conservé pour "Camps inversés" (issue #484) : relance la finale
+        # depuis cette même position de départ, jamais recalculé depuis
+        # self.board (qui avance au fil de la partie).
+        self._fen_depart = fen
         self.board = chess.Board(fen)
         # Position de DÉPART (avant tout coup, y compris l'éventuelle
         # ouverture de l'adversaire ci-dessous) — sert à numéroter l'historique
@@ -157,6 +167,11 @@ class PartieFinale:
         self.coups_san: list[str] = []
         self.fin: dict | None = None
         self.cinquante_coups: dict | None = None
+        # Coups joués par ALAIN seul (jamais ceux de l'adversaire, y compris
+        # son coup d'ouverture ci-dessous) — seul compteur qui gouverne si
+        # "Camps inversés" reste modifiable (issue #484, voir
+        # changer_camps_inverses).
+        self._coups_alain_joues = 0
 
         # Si l'adversaire a le trait dans la FEN de départ, il joue avant
         # qu'Alain ne voie la position (dossier de portage, « Trait »).
@@ -168,12 +183,24 @@ class PartieFinale:
         return (not self._camp_alain_base) if self.camps_inverses else self._camp_alain_base
 
     def changer_camps_inverses(self, valeur: bool) -> bool:
-        """« Camps inversés » lu au lancement seulement : refusé (False,
-        aucun effet) dès qu'au moins un coup a été joué (par Alain ou par
-        l'adversaire en ouverture) — sinon appliqué, retourne True."""
-        if self.coups_san:
+        """« Camps inversés » (issue #484) : refusé (False, aucun effet) dès
+        qu'Alain a joué au moins un coup — un coup d'ouverture de
+        l'adversaire (trait de départ) ne bloque PAS le changement. Si
+        accepté, relance la finale depuis sa position de DÉPART avec les
+        camps échangés : historique vidé, puis l'adversaire rejoue son
+        éventuel coup d'ouverture si, une fois les camps échangés, c'est
+        lui qui a le trait de départ (jamais Alain, qui n'a par définition
+        encore joué aucun coup ici)."""
+        if self._coups_alain_joues != 0:
             return False
         self.camps_inverses = bool(valeur)
+        self.board = chess.Board(self._fen_depart)
+        self.coups_san = []
+        self.fin = None
+        self.cinquante_coups = None
+        self._coups_alain_joues = 0
+        if self.board.turn != self.camp_alain:
+            self._jouer_coup_adversaire()
         return True
 
     def _pousser_coup(self, move: chess.Move) -> None:
@@ -219,6 +246,7 @@ class PartieFinale:
             return {**self.etat(), "erreur": "coup_illegal"}
 
         self._pousser_coup(move)
+        self._coups_alain_joues += 1
         return self.etat()
 
     def jouer_coup_adversaire(self) -> dict:
@@ -255,6 +283,7 @@ class PartieFinale:
         for _ in range(a_annuler):
             self.board.pop()
             self.coups_san.pop()
+        self._coups_alain_joues -= 1
         self.fin = None
         self._mettre_a_jour_cinquante_coups()
         return True
@@ -269,6 +298,9 @@ class PartieFinale:
             "camp_alain": camp_vers_str(self.camp_alain),
             "camp_perdant": camp_vers_str(self.camp_perdant) if self.camp_perdant is not None else None,
             "camps_inverses": self.camps_inverses,
+            # « Camps inversés » modifiable tant qu'Alain n'a joué aucun
+            # coup — voir changer_camps_inverses (issue #484).
+            "camps_inverses_modifiable": self._coups_alain_joues == 0,
             "trait": camp_vers_str(self.board.turn),
             # Camp/numéro de la position de DÉPART (avant tout coup) — pour
             # numéroter l'historique affiché (voir __init__, issue #482).

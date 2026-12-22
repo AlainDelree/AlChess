@@ -1239,6 +1239,7 @@
   "finales.label.vous": "Sie",
   "finales.label.ordinateur": "Computer",
   "finales.btn.reprendre": "↺ Zug zurücknehmen",
+  "finales.btn.autre_finale": "🏁 Anderes Endspiel wählen",
   "finales.btn.accepter_nulle": "Remis annehmen",
   "finales.btn.refuser_nulle": "Ablehnen",
   "finales.fin.titre": "Partie beendet",

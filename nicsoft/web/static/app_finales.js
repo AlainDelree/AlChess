@@ -15,12 +15,15 @@
 // ── État de l'écran ──────────────────────────────────────────────────────────
 
 let _finaleCampAlain        = "w";    // couleur d'Alain ("w"/"b") — lue depuis finale_etat
-let _finaleHachures         = true;   // case « Hachures », mémorisée côté serveur (config.json, #478/#481)
+let _finaleHachures         = true;   // case « Hachures », mémorisée côté serveur (config.json, #478/#481/#484)
 let _finaleCinquanteAffiche = false;  // le bandeau de nulle des 50 coups ne s'affiche qu'une fois par épisode
 let _finaleLastEtat         = null;
 let _finaleEnReflexion      = false;  // true entre le coup d'Alain et le retour du trait (#482)
 
-// ── Réglage « Hachures » (config.json, jamais localStorage — #478/#481) ─────
+// ── Réglage « Hachures » (config.json, jamais localStorage — #478/#481/#484) ─
+// Case désormais dans l'écran de la partie seulement (#finale-playing-hachures,
+// issue #484) : active à tout moment, partie terminée comprise, effet
+// immédiat sur l'échiquier (finaleMarkHachures ci-dessous).
 
 function finaleSaveHachuresPref(checked) {
   _finaleHachures = !!checked;
@@ -63,24 +66,20 @@ function _finaleRenderOneListe(containerId, entries) {
 }
 
 // Appelée par app.js (socket.on("app_state")) à chaque arrivée sur l'écran
-// "finales" — reçoit les deux listes ET le réglage "Hachures" (data.hachures,
-// lu côté serveur depuis config.json par launch_finales_menu).
+// "finales" — reçoit les deux listes seulement (issue #484 : "Hachures" et
+// "Camps inversés" ont déménagé dans l'écran de la partie, voir
+// finaleInitPlaying ci-dessous).
 function finaleRenderListes(data) {
   _finaleRenderOneListe("finales-liste-finales", data.finales);
   _finaleRenderOneListe("finales-liste-mats", data.mats);
-  if (typeof data.hachures === "boolean") _finaleHachures = data.hachures;
-  const chk = document.getElementById("finale-hachures");
-  if (chk) chk.checked = _finaleHachures;
-  // "Camps inversés" : lu au lancement seulement, jamais mémorisé d'un
-  // lancement à l'autre (voir dossier de portage).
-  const chkInv = document.getElementById("finale-camps-inverses");
-  if (chkInv) chkInv.checked = false;
 }
 
-// Choisir une entrée lance directement la partie, sans bouton "Démarrer".
+// Choisir une entrée lance directement la partie, sans bouton "Démarrer" —
+// "Camps inversés" n'est plus transmis ici (issue #484) : le serveur le lit
+// lui-même dans config.json au lancement (voir core/game_manager_modes/
+// finales.py::launch_finale).
 function finaleSelectEntry(id) {
-  const chkInv = document.getElementById("finale-camps-inverses");
-  sendAction({ type: "start_finale", id: id, camps_inverses: !!(chkInv && chkInv.checked) });
+  sendAction({ type: "start_finale", id: id });
 }
 
 // ── Échiquier ────────────────────────────────────────────────────────────────
@@ -163,9 +162,12 @@ function _finaleDeactivateBoard() {
 // ── Partie en cours ──────────────────────────────────────────────────────────
 
 // Appelée par app.js (socket.on("app_state")) à l'entrée sur l'écran
-// "finale_playing" — remet l'écran à zéro ; la position réelle (après
-// l'éventuel coup d'ouverture de l'adversaire) arrive juste après via
-// l'évènement "finale_etat".
+// "finale_playing" (ou à un rafraîchissement de page en pleine partie,
+// issue #484, voir server.py::on_connect) — remet l'écran à zéro ; la
+// position réelle (après l'éventuel coup d'ouverture de l'adversaire)
+// arrive juste après via l'évènement "finale_etat" (y compris "Camps
+// inversés", qui en fait partie — seul "Hachures" est porté ici,
+// data.hachures_pref, lu côté serveur depuis config.json).
 function finaleInitPlaying(data) {
   _finaleCinquanteAffiche = false;
   _finaleLastEtat = null;
@@ -182,6 +184,14 @@ function finaleInitPlaying(data) {
   if (indicator) indicator.style.display = "none";
   const reprendreBtn = document.getElementById("finale-reprendre-btn");
   if (reprendreBtn) reprendreBtn.disabled = false;
+  if (typeof data.hachures_pref === "boolean") _finaleHachures = data.hachures_pref;
+  const chkHachures = document.getElementById("finale-playing-hachures");
+  if (chkHachures) chkHachures.checked = _finaleHachures;
+  // "Camps inversés" : grisée tant que le premier "finale_etat" (seul à
+  // porter la valeur réelle et "camps_inverses_modifiable") n'est pas
+  // encore arrivé.
+  const chkInv = document.getElementById("finale-playing-camps-inverses");
+  if (chkInv) { chkInv.checked = false; chkInv.disabled = true; }
   finaleBuildBoard();
 }
 
@@ -241,6 +251,23 @@ function finaleReprendre() {
   sendAction({ type: "finale_reprendre_coup" });
 }
 
+// « Camps inversés » (issue #484) : le serveur vérifie lui-même qu'Alain
+// n'a joué aucun coup — une demande tardive est ignorée et la case reprend
+// l'état réel via le prochain "finale_etat" (ci-dessous), jamais appliquée
+// ici en optimiste.
+function finaleToggleCampsInverses(checked) {
+  sendAction({ type: "finale_camps_inverses", value: !!checked });
+}
+
+// « Choisir une autre finale » (issue #484) : disponible à tout moment, y
+// compris pendant la réflexion de l'ordinateur et après la fin de partie —
+// arrête proprement la partie courante puis affiche l'écran de choix
+// (core/game_manager_modes/finales.py::_run_finale), sans passage visible
+// par le menu principal.
+function finaleChoisirAutre() {
+  sendAction({ type: "finale_autre_finale" });
+}
+
 function finaleAccepterNulle() {
   sendAction({ type: "finale_accepter_nulle" });
 }
@@ -291,7 +318,12 @@ socket.on("finale_etat", (data) => {
   _finaleBoardFlipped = orientationIsFlipped(data.camp_alain === "noirs" ? "black" : "white");
 
   const chkInv = document.getElementById("finale-playing-camps-inverses");
-  if (chkInv) chkInv.checked = !!data.camps_inverses;
+  if (chkInv) {
+    chkInv.checked = !!data.camps_inverses;
+    // Grisée tant qu'Alain a déjà joué un coup (data.camps_inverses_modifiable
+    // === false) OU pendant la réflexion de l'ordinateur (issue #484).
+    chkInv.disabled = _finaleEnReflexion || data.camps_inverses_modifiable === false;
+  }
 
   finaleRenderBoard(data.fen);
   finaleMarkHachures(data.hachures || []);

@@ -116,6 +116,15 @@ def _finales_state_isolee(tmp_path, monkeypatch):
     set_virtual_mode(False)
     finales_launcher._finale_thread = None
     yield backend
+    # Un fil de partie encore actif à la fin du test continuerait à lire
+    # ihm_port.get_action_queue() — donc celle du PROCHAIN test, qui
+    # réassigne ihm_port._backend juste après ce teardown — et volerait ses
+    # actions (pollution croisée entre tests constatée lors de l'écriture
+    # des tests #484).
+    thread = finales_launcher._finale_thread
+    if thread is not None and thread.is_alive():
+        backend.action_queue.put({"type": "back_menu"})
+        thread.join(timeout=3.0)
     set_virtual_mode(False)
     finales_launcher._finale_thread = None
     ihm_port.register_backend(old_backend)
@@ -294,6 +303,65 @@ def test_back_menu_pendant_reflexion_fonctionne(_finales_state_isolee, monkeypat
     )
     assert backend._app_state == "menu"
     assert backend.app_states.count(("menu", {})) == 1
+
+
+def test_finale_autre_finale_pendant_reflexion_puis_relance_immediate(_finales_state_isolee, monkeypatch):
+    """Issue #484 : "Choisir une autre finale" reste possible pendant la
+    réflexion (comme "back_menu", #482) — mais contrairement à lui,
+    n'affiche PAS l'écran de choix tout de suite : seulement une fois la
+    partie proprement arrêtée (fils et moteur fermés). Lancer aussitôt une
+    autre finale doit ensuite fonctionner, sans que la session qui vient de
+    se fermer en retard ne change l'écran (même garde de génération que
+    #482)."""
+    backend = _finales_state_isolee
+    release = threading.Event()
+    appels = []
+    monkeypatch.setattr(
+        finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn(_bloque_jusqua(release, appels)),
+    )
+    entry = finales_lib.add_finale(
+        fen="8/4k3/8/3K4/4P3/8/8/8 w - - 0 1", camp_alain="blancs",
+        nom="Finale test", description="d",
+    )
+    set_virtual_mode(True)
+    finales_launcher.launch_finale({"id": entry["id"], "camps_inverses": False})
+    assert _attendre(lambda: backend.virtual_boards)
+    assert _attendre(lambda: _dernier_etat(backend) is not None)
+
+    vb = backend.virtual_boards[-1]
+    etat_initial = _dernier_etat(backend)
+    coup = list(chess.Board(etat_initial["fen"]).legal_moves)[0]
+    vb.post_move(coup.uci())
+    assert _attendre(lambda: _dernier_etat(backend)["reflexion"] is True)
+
+    ihm_port.get_action_queue().put({"type": "finale_autre_finale"})
+    time.sleep(0.2)
+    assert backend._app_state == "finale_playing"  # pas encore affiché, moteur toujours bloqué
+
+    release.set()  # débloque le moteur pour que le fil puisse se terminer proprement
+    assert _attendre(lambda: backend._app_state == "finales")
+
+    entry2 = finales_lib.add_finale(
+        fen="7k/8/6K1/8/8/8/8/1Q6 w - - 0 1", camp_alain="blancs",
+        nom="Finale 2", description="d",
+    )
+    monkeypatch.setattr(
+        finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn(_premier_coup_legal),
+    )
+    finales_launcher.launch_finale({"id": entry2["id"], "camps_inverses": False})
+    assert _attendre(lambda: backend._app_state == "finale_playing")
+    # Pas de réémission tardive de "finales" par la session précédente,
+    # déjà terminée, par-dessus cette nouvelle partie.
+    time.sleep(0.3)
+    assert backend._app_state == "finale_playing"
+
+    # Fil de la 2e partie terminé proprement avant la fin du test — sinon
+    # son watcher reste vivant et vole les actions du PROCHAIN test (sa
+    # file lue est celle, réassignée, du prochain `ihm_port._backend`).
+    ihm_port.get_action_queue().put({"type": "back_menu"})
+    assert _attendre(
+        lambda: finales_launcher._finale_thread is not None and not finales_launcher._finale_thread.is_alive()
+    )
 
 
 def test_fin_directe_sans_reflexion_si_coup_d_alain_mate(_finales_state_isolee, monkeypatch):

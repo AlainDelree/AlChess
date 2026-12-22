@@ -1239,6 +1239,7 @@
   "finales.label.vous": "Vous",
   "finales.label.ordinateur": "Ordinateur",
   "finales.btn.reprendre": "↺ Reprendre mon coup",
+  "finales.btn.autre_finale": "🏁 Choisir une autre finale",
   "finales.btn.accepter_nulle": "Accepter la nulle",
   "finales.btn.refuser_nulle": "Refuser",
   "finales.fin.titre": "Partie terminée",
