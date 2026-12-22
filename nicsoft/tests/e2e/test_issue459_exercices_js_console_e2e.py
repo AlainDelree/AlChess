@@ -91,6 +91,21 @@ collection ni importer/charger une partie. Enlève enfin la partie chargée
 (`telecharger_pgn`) : l'analyse automatique reste sans effet réel
 (ALCHESS_SKIP_AUTO_ANALYSE=1, conftest.py — jamais de vrai moteur).
 
+Issue #474, étape 9 : ajout du scénario Lichess — problèmes (puzzles)
+(`app_lichess_puzzles.js`). Ouvre l'écran Lichess par l'action de menu
+`sendAction({type: 'mode', value: 'lichess'})` (même procédé que
+test_issue389_puzzle_theme_sort_e2e.py) plutôt qu'un clic sur
+`.menu-btn-lichess` : cette carte reste grisée sans jeton personnel
+enregistré (serveur de test sans jeton, voir conftest.py), un `.click()`
+Playwright échouerait par timeout d'actionabilité. Attend que la liste des
+thèmes (`#cfg-lichess-puzzle-theme`, toujours peuplée même tableau de bord
+indisponible — `_lichessPuzzleRenderThemeOptions`) et le compteur du jour
+(`#lichess-puzzle-daily-counts-mix`, purement local, voir
+check_lichess_puzzle_daily_counts) soient remplis. Aucun appel réseau ne
+part (jeton absent). Ne clique ni sur les boutons de mode (Échiquier/Sur
+l'écran) ni sur les choix de série (Mélange/Thème/Phase) : ils mémorisent
+un réglage côté serveur (config_save) — et ne lance aucun problème.
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -514,6 +529,52 @@ def _open_review_onglets(page):
     page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
 
 
+def _open_lichess(page):
+    """Ouvre l'écran Lichess directement par l'action de menu — la carte
+    `.menu-btn-lichess` reste `disabled` sans jeton (serveur de test sans
+    jeton), même procédé que test_issue389_puzzle_theme_sort_e2e.py."""
+    _go_menu(page)
+    page.evaluate("() => sendAction({type: 'mode', value: 'lichess'})")
+    page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
+
+
+def _open_lichess_onglets(page):
+    """Attend que la liste des thèmes des problèmes et le compteur du jour
+    soient remplis (voir docstring du module ci-dessus) — jamais de clic sur
+    les boutons de mode/série (mémorisent un réglage côté serveur), jamais
+    de lancement de problème. Change ensuite la langue puis la restaure
+    (`_refreshDynamicLabels()`, qui appelle désormais plusieurs fonctions de
+    `app_lichess_puzzles.js` — listes de thèmes/phases, libellé du bouton de
+    lancement) pour reconfirmer qu'aucune erreur ni effet visible anormal
+    n'en résulte (même vérification que pour le Labo ci-dessus)."""
+    page.wait_for_function(
+        "() => document.getElementById('cfg-lichess-puzzle-theme').options.length > 0",
+        timeout=5000,
+    )
+    page.wait_for_function(
+        "() => (document.querySelector('#lichess-puzzle-daily-counts-mix [data-field=\"done\"]')"
+        " || {}).textContent.length > 0",
+        timeout=5000,
+    )
+    theme_count_avant = page.evaluate("() => document.getElementById('cfg-lichess-puzzle-theme').options.length")
+    phase_count_avant = page.evaluate("() => document.getElementById('cfg-lichess-puzzle-phase').options.length")
+    label_avant = page.evaluate("() => document.getElementById('btn-start-lichess-puzzle').textContent")
+
+    locale_depart = page.evaluate("() => i18n.locale()")
+    locale_test = "en" if locale_depart != "en" else "fr"
+    page.locator("#lang-selector").select_option(locale_test)
+    page.wait_for_function("(l) => i18n.locale() === l", arg=locale_test, timeout=5000)
+    assert page.evaluate("() => document.getElementById('cfg-lichess-puzzle-theme').options.length") == theme_count_avant
+    assert page.evaluate("() => document.getElementById('cfg-lichess-puzzle-phase').options.length") == phase_count_avant
+    assert page.evaluate("() => document.getElementById('btn-start-lichess-puzzle').textContent").strip() != ""
+
+    page.locator("#lang-selector").select_option(locale_depart)
+    page.wait_for_function("(l) => i18n.locale() === l", arg=locale_depart, timeout=5000)
+    assert page.evaluate("() => document.getElementById('cfg-lichess-puzzle-theme').options.length") == theme_count_avant
+    assert page.evaluate("() => document.getElementById('cfg-lichess-puzzle-phase').options.length") == phase_count_avant
+    assert page.evaluate("() => document.getElementById('btn-start-lichess-puzzle').textContent") == label_avant
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
@@ -526,6 +587,7 @@ SCENARIOS = [
     ("parametres", _open_parametres, _open_parametres_onglets),
     ("labo", _open_labo, _open_labo_onglets),
     ("review", _open_review, _open_review_onglets),
+    ("lichess_puzzles", _open_lichess, _open_lichess_onglets),
 ]
 
 

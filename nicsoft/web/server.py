@@ -444,6 +444,7 @@ def index():
         app_parametres_js_version=_static_file_version("app_parametres.js"),
         app_labo_js_version=_static_file_version("app_labo.js"),
         app_review_js_version=_static_file_version("app_review.js"),
+        app_lichess_puzzles_js_version=_static_file_version("app_lichess_puzzles.js"),
         i18n_js_version=_static_file_version("i18n.js"),
     )
 
