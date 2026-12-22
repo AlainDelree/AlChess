@@ -142,6 +142,12 @@ class PartieFinale:
 
     def __init__(self, fen: str, camp_alain: str, camps_inverses: bool, jouer_fn) -> None:
         self.board = chess.Board(fen)
+        # Position de DÉPART (avant tout coup, y compris l'éventuelle
+        # ouverture de l'adversaire ci-dessous) — sert à numéroter l'historique
+        # affiché (étape 2b, issue #482) : "1... Kd7 2. Kd5 Ke7" si les Noirs
+        # ouvrent, jamais "1. Kd7 Kd5".
+        self._camp_depart = self.board.turn
+        self._fullmove_depart = self.board.fullmove_number
         # Propriété du matériel de la finale — AVANT tout coup, jamais
         # recalculée ensuite (voir determiner_camp_perdant).
         self.camp_perdant = determiner_camp_perdant(self.board)
@@ -198,10 +204,13 @@ class PartieFinale:
             return
         self._pousser_coup(coup)
 
-    def jouer_coup_alain(self, move: chess.Move) -> dict:
-        """Joue le coup d'Alain, puis — si la partie continue — le coup de
-        l'adversaire (pleine force, injecté). Retourne l'état (voir etat()),
-        avec une clé "erreur" en plus si le coup n'a pas été joué."""
+    def jouer_coup_alain_seul(self, move: chess.Move) -> dict:
+        """Joue SEULEMENT le coup d'Alain, sans la réponse de l'adversaire —
+        permet à l'appelant (étape 2b, core/game_manager_modes/finales.py)
+        d'afficher ce coup avant que le moteur ne réfléchisse, au lieu
+        d'attendre les deux coups pour envoyer le premier évènement d'état
+        (issue #482). Retourne l'état (voir etat()), avec une clé "erreur"
+        en plus si le coup n'a pas été joué — jamais appelé dans ce cas."""
         if self.fin is not None:
             return {**self.etat(), "erreur": "partie_terminee"}
         if self.board.turn != self.camp_alain:
@@ -210,9 +219,28 @@ class PartieFinale:
             return {**self.etat(), "erreur": "coup_illegal"}
 
         self._pousser_coup(move)
+        return self.etat()
+
+    def jouer_coup_adversaire(self) -> dict:
+        """Joue la réponse de l'adversaire (pleine force, injecté) si la
+        partie continue après le coup d'Alain — ne fait rien si elle est
+        déjà terminée (ex. coup de mat d'Alain). Voir jouer_coup_alain_seul
+        ci-dessus : les deux méthodes, appelées l'une après l'autre, ont
+        exactement le même effet que l'ancien jouer_coup_alain (toujours
+        conservé ci-dessous, pour les appelants qui n'ont pas besoin de
+        séparer les deux coups)."""
         if self.fin is None:
             self._jouer_coup_adversaire()
         return self.etat()
+
+    def jouer_coup_alain(self, move: chess.Move) -> dict:
+        """Joue le coup d'Alain, puis — si la partie continue — le coup de
+        l'adversaire (pleine force, injecté). Retourne l'état (voir etat()),
+        avec une clé "erreur" en plus si le coup n'a pas été joué."""
+        etat = self.jouer_coup_alain_seul(move)
+        if "erreur" in etat:
+            return etat
+        return self.jouer_coup_adversaire()
 
     def reprendre_mon_coup(self) -> bool:
         """Annule le dernier coup complet d'Alain (son coup, puis la
@@ -242,6 +270,10 @@ class PartieFinale:
             "camp_perdant": camp_vers_str(self.camp_perdant) if self.camp_perdant is not None else None,
             "camps_inverses": self.camps_inverses,
             "trait": camp_vers_str(self.board.turn),
+            # Camp/numéro de la position de DÉPART (avant tout coup) — pour
+            # numéroter l'historique affiché (voir __init__, issue #482).
+            "camp_depart": camp_vers_str(self._camp_depart),
+            "fullmove_depart": self._fullmove_depart,
             "coups": list(self.coups_san),
             "fin": self.fin,
             "cinquante_coups": self.cinquante_coups,

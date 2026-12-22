@@ -367,6 +367,7 @@
   "toast.copie": "Kopiert!",
   "toast.sauvegarde": "Partie gespeichert",
   "toast.erreur_reseau": "Netzwerkfehler",
+  "toast.coup_illegal": "Ungültiger Zug: {uci}",
   "toast.corbeille": "🗂️ Ordner: {n} Partie(n)",
   "toast.board_lost": "Brett während der Partie getrennt.",
   "toast.board_not_found": "Verbindung zum Brett verloren.",
@@ -1251,5 +1252,6 @@
   "finales.nulle.rappel": "Hinweis: seit 50 Zügen kein Schlagzug und kein Bauernzug mehr (Fünfzig-Zug-Regel) — Sie können es nicht beanspruchen, der Computer auch nicht.",
   "finales.erreur.echiquier_physique": "Endspiele funktionieren vorerst nur im virtuellen Modus — aktivieren Sie „Virtueller Modus“, um diese Partie zu starten.",
   "finales.erreur.introuvable": "Dieses Endspiel wurde in der Bibliothek nicht gefunden.",
-  "finales.erreur.moteur": "Schach-Engine nicht verfügbar — das Endspiel kann nicht gestartet werden."
+  "finales.erreur.moteur": "Schach-Engine nicht verfügbar — das Endspiel kann nicht gestartet werden.",
+  "finales.ordinateur_reflechit": "Der Computer überlegt…"
 }
