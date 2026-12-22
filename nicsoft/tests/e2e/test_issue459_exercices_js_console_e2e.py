@@ -728,6 +728,28 @@ def _open_finales_onglets(page):
     )
     assert premier_coup_affiche.startswith("1... "), premier_coup_affiche
 
+    # Issue #487, point A : disposition du panneau de haut en bas — titre,
+    # messages (réflexion, place réservée), boutons, coups, camps inversés
+    # seul, puis "Aides" (hachures/indice/adversaire varié) — vérifiée par
+    # la position RÉELLEMENT RENDUE (getBoundingClientRect), pas seulement
+    # l'ordre du code HTML (déjà couvert côté Python,
+    # test_issue487_finales_layout.py).
+    tops = page.evaluate(
+        """() => [
+            'finale-playing-titre', 'finale-reflexion-indicator', 'finale-reprendre-btn',
+            'finale-moves-list', 'finale-playing-camps-inverses',
+            'finale-playing-hachures', 'finale-playing-indice', 'finale-playing-adversaire-varie',
+        ].map(id => document.getElementById(id).getBoundingClientRect().top)"""
+    )
+    assert tops == sorted(tops), f"ordre du panneau Finales inattendu : {tops}"
+
+    # Place réservée à l'indicateur de réflexion (issue #487, point A) : sa
+    # visibilité seule (visibility, jamais display) ne doit jamais déplacer
+    # le bouton "Reprendre mon coup" sous lui.
+    top_reprendre_avant = page.evaluate(
+        "() => document.getElementById('finale-reprendre-btn').getBoundingClientRect().top"
+    )
+
     # Issue #484 : « Hachures »/« Camps inversés », désormais dans l'écran
     # de la partie, actives toutes les deux tant qu'Alain n'a joué aucun
     # coup — bascule dans un sens puis dans l'autre, état de base restauré
@@ -782,11 +804,20 @@ def _open_finales_onglets(page):
         "(n) => document.getElementById('finale-moves-list').children.length > n",
         arg=coups_avant, timeout=10000,
     )
+    # Issue #487, point A : place réservée (visibility, jamais display) —
+    # son apparition ne déplace plus jamais les boutons.
     page.wait_for_function(
-        "() => document.getElementById('finale-reflexion-indicator').style.display !== 'none'",
+        "() => document.getElementById('finale-reflexion-indicator').style.visibility === 'visible'",
         timeout=5000,
     )
     assert page.locator("#finale-reprendre-btn").is_disabled()
+    top_reprendre_pendant = page.evaluate(
+        "() => document.getElementById('finale-reprendre-btn').getBoundingClientRect().top"
+    )
+    assert top_reprendre_pendant == top_reprendre_avant, (
+        f"le bouton 'Reprendre mon coup' a bougé pendant la réflexion : "
+        f"{top_reprendre_avant} -> {top_reprendre_pendant}"
+    )
 
     # Second coup envoyé pendant la réflexion (ici le même coup, pour
     # reproduire exactement le défaut rapporté : "e5d5 envoyé deux fois") —
@@ -806,7 +837,7 @@ def _open_finales_onglets(page):
         arg=coups_avant + 2, timeout=10000,
     )
     page.wait_for_function(
-        "() => document.getElementById('finale-reflexion-indicator').style.display === 'none'",
+        "() => document.getElementById('finale-reflexion-indicator').style.visibility === 'hidden'",
         timeout=5000,
     )
     assert not page.locator("#finale-reprendre-btn").is_disabled()
@@ -816,6 +847,38 @@ def _open_finales_onglets(page):
     assert page.evaluate(
         "() => document.getElementById('finale-moves-list').children.length"
     ) == coups_avant + 2
+
+    # Issue #487, point B : « Indice » — décochée par défaut, effet
+    # immédiat à la coche (le faux moteur, déterministe, répond après le
+    # même délai que la réponse de l'adversaire) ; coup affiché en bleu
+    # (.finale-indice) sur l'échiquier tant que c'est au trait d'Alain.
+    assert not page.locator("#finale-playing-indice").is_checked()
+    page.locator("#finale-playing-indice").click()
+    page.wait_for_function(
+        "() => document.querySelectorAll('#finale-board .finale-indice').length > 0",
+        timeout=5000,
+    )
+    # Décochée : disparition immédiate, locale, sans attendre le serveur.
+    page.locator("#finale-playing-indice").click()
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-board .finale-indice').length"
+    ) == 0
+
+    # Issue #487, point C : « Défenses variées de l'adversaire » — cochée
+    # par défaut, bascule sans erreur (le faux moteur de ce scénario n'a
+    # pas de get_multipv : repli sur le coup déterministe habituel, déjà
+    # vérifié côté Python — ici, seule l'interaction de la case compte).
+    assert page.locator("#finale-playing-adversaire-varie").is_checked()
+    page.locator("#finale-playing-adversaire-varie").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-playing-adversaire-varie').checked === false",
+        timeout=5000,
+    )
+    page.locator("#finale-playing-adversaire-varie").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-playing-adversaire-varie').checked === true",
+        timeout=5000,
+    )
 
     # « Reprendre mon coup » — annule le coup d'Alain (et la réponse du faux
     # moteur), ramène la liste des coups à son état d'avant ce coup.
@@ -857,7 +920,7 @@ def _open_finales_onglets(page):
     page.locator(f"#finale-sq-{de3}").click()
     page.locator(f"#finale-sq-{vers3}").click()
     page.wait_for_function(
-        "() => document.getElementById('finale-reflexion-indicator').style.display !== 'none'",
+        "() => document.getElementById('finale-reflexion-indicator').style.visibility === 'visible'",
         timeout=5000,
     )
 
