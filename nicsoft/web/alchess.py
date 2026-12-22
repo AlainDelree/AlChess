@@ -607,6 +607,15 @@ def _handle_menu_action(action):
         virtual = action.get("virtual", False) or (web_server._board_status != "ok")
         gm.set_virtual_mode(virtual)
         set_app_state("opening_explorer")
+    elif atype == "mode" and action.get("value") == "finales":
+        # Garde-fou serveur (#400) : voir commentaire pédagogique ci-dessus.
+        # Mode virtuel UNIQUEMENT pour l'instant (#481) — launch_finale()
+        # refuse de démarrer une partie si ce n'est pas le cas.
+        virtual = action.get("virtual", False) or (web_server._board_status != "ok")
+        gm.set_virtual_mode(virtual)
+        gm.launch_finales_menu()
+    elif atype == "start_finale":
+        gm.launch_finale(action)
     elif atype == "start_exercice":
         gm.start_exercice(action)
     elif atype == "start_drill":

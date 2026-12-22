@@ -1,0 +1,296 @@
+/**
+ * AlChess — écran Finales (issue #481, étape 2b du portage ChessCoach)
+ *
+ * Écran de choix d'une finale ou d'un mat de la bibliothèque
+ * (nicsoft/modes/finales/finales.py) et déroulement de la partie contre
+ * Stockfish pleine force (nicsoft/core/game_manager_modes/finales.py).
+ * Mode virtuel UNIQUEMENT pour l'instant — le serveur refuse de lancer une
+ * partie autrement (voir docs/contexte/finales.md) ; cet écran ne fait
+ * qu'afficher le message d'erreur qu'il renvoie dans ce cas.
+ *
+ * Chargé après app.js dans index.html (juste après app_lichess_puzzles.js).
+ * `socket` est déclaré dans app.js, connecté à DOMContentLoaded.
+ */
+
+// ── État de l'écran ──────────────────────────────────────────────────────────
+
+let _finaleCampAlain        = "w";    // couleur d'Alain ("w"/"b") — lue depuis finale_etat
+let _finaleHachures         = true;   // case « Hachures », mémorisée côté serveur (config.json, #478/#481)
+let _finaleCinquanteAffiche = false;  // le bandeau de nulle des 50 coups ne s'affiche qu'une fois par épisode
+let _finaleLastEtat         = null;
+
+// ── Réglage « Hachures » (config.json, jamais localStorage — #478/#481) ─────
+
+function finaleSaveHachuresPref(checked) {
+  _finaleHachures = !!checked;
+  socket.emit("config_save", { finales_hachures: _finaleHachures });
+  if (_finaleLastEtat) finaleMarkHachures(_finaleLastEtat.hachures || []);
+}
+
+// ── Écran de choix (deux listes) ─────────────────────────────────────────────
+
+function _finaleEntryRow(entree) {
+  const row = document.createElement("div");
+  row.style.cssText = "display:flex; align-items:center; gap:0.6rem; padding:0.5rem 0.75rem; "
+    + "margin-bottom:0.4rem; background:#16213e; border:1px solid #0f3460; border-radius:6px; cursor:pointer;";
+  row.onclick = () => finaleSelectEntry(entree.id);
+
+  const nom = document.createElement("span");
+  nom.style.cssText = "font-weight:bold; color:#e0e0e0;";
+  nom.textContent = entree.nom || entree.id || "";
+  row.appendChild(nom);
+
+  const camp = document.createElement("span");
+  camp.style.cssText = "color:#8aa0b0; font-size:0.8rem; flex-shrink:0;";
+  camp.textContent = t(entree.camp_alain === "noirs" ? "config.color.noirs" : "config.color.blancs");
+  row.appendChild(camp);
+
+  if (entree.description) {
+    const desc = document.createElement("span");
+    desc.style.cssText = "color:#aaa; font-size:0.8rem;";
+    desc.textContent = entree.description;
+    row.appendChild(desc);
+  }
+  return row;
+}
+
+function _finaleRenderOneListe(containerId, entries) {
+  const list = document.getElementById(containerId);
+  if (!list) return;
+  list.innerHTML = "";
+  (entries || []).forEach(entree => list.appendChild(_finaleEntryRow(entree)));
+}
+
+// Appelée par app.js (socket.on("app_state")) à chaque arrivée sur l'écran
+// "finales" — reçoit les deux listes ET le réglage "Hachures" (data.hachures,
+// lu côté serveur depuis config.json par launch_finales_menu).
+function finaleRenderListes(data) {
+  _finaleRenderOneListe("finales-liste-finales", data.finales);
+  _finaleRenderOneListe("finales-liste-mats", data.mats);
+  if (typeof data.hachures === "boolean") _finaleHachures = data.hachures;
+  const chk = document.getElementById("finale-hachures");
+  if (chk) chk.checked = _finaleHachures;
+  // "Camps inversés" : lu au lancement seulement, jamais mémorisé d'un
+  // lancement à l'autre (voir dossier de portage).
+  const chkInv = document.getElementById("finale-camps-inverses");
+  if (chkInv) chkInv.checked = false;
+}
+
+// Choisir une entrée lance directement la partie, sans bouton "Démarrer".
+function finaleSelectEntry(id) {
+  const chkInv = document.getElementById("finale-camps-inverses");
+  sendAction({ type: "start_finale", id: id, camps_inverses: !!(chkInv && chkInv.checked) });
+}
+
+// ── Échiquier ────────────────────────────────────────────────────────────────
+
+let _finaleBoardFlipped = false;
+let _finaleBoardBuilt   = null;
+
+function finaleBuildBoard() {
+  const board = document.getElementById("finale-board");
+  if (!board) return;
+  if (board.children.length && _finaleBoardBuilt === _finaleBoardFlipped) return;
+  _finaleBoardBuilt = _finaleBoardFlipped;
+  board.innerHTML = "";
+  const rankCoord = document.getElementById("finale-coord-rank");
+  if (rankCoord) {
+    rankCoord.innerHTML = "";
+    const ranks = _finaleBoardFlipped ? [0,1,2,3,4,5,6,7] : [7,6,5,4,3,2,1,0];
+    ranks.forEach(r => { const s = document.createElement("span"); s.textContent = r + 1; rankCoord.appendChild(s); });
+  }
+  const fileCoord = document.getElementById("finale-coord-file");
+  if (fileCoord) {
+    fileCoord.innerHTML = "";
+    const files = _finaleBoardFlipped ? "hgfedcba".split("") : "abcdefgh".split("");
+    files.forEach(f => { const s = document.createElement("span"); s.textContent = f; fileCoord.appendChild(s); });
+  }
+  const rankOrder = _finaleBoardFlipped ? [0,1,2,3,4,5,6,7] : [7,6,5,4,3,2,1,0];
+  const fileOrder = _finaleBoardFlipped ? [7,6,5,4,3,2,1,0] : [0,1,2,3,4,5,6,7];
+  for (const rank of rankOrder) {
+    for (const file of fileOrder) {
+      const sq = document.createElement("div");
+      sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
+      sq.id = `finale-sq-${file}-${rank}`;
+      board.appendChild(sq);
+    }
+  }
+}
+
+function finaleRenderBoard(fen) {
+  finaleBuildBoard();
+  const grid = fenToBoard(fen);
+  for (let rank = 7; rank >= 0; rank--) {
+    for (let file = 0; file < 8; file++) {
+      const id = `${file}-${rank}`;
+      const sq = document.getElementById(`finale-sq-${id}`);
+      if (!sq) continue;
+      const piece = grid[id];
+      sq.innerHTML = piece ? (PIECES[piece] || esc(piece)) : "";
+      sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
+    }
+  }
+}
+
+// Hachures (#481) : cases où le roi seul du camp perdant ne peut pas aller
+// (liste de cases envoyée par le serveur, PartieFinale.etat()["hachures"]) —
+// marquées avec la même classe visuelle que les cases en erreur
+// (_virtMarkErrorSquares, "sq-error") : pas de comparaison de FEN ici (ce
+// n'est qu'une simple liste de cases), donc pas d'appel direct à cette
+// fonction, mais la même convention visuelle est réutilisée telle quelle.
+function finaleMarkHachures(squares) {
+  document.querySelectorAll('#finale-board .sq-error').forEach(sq => sq.classList.remove("sq-error"));
+  if (!_finaleHachures) return;
+  (squares || []).forEach(alg => {
+    const sq = document.getElementById(`finale-sq-${_algToCoord(alg)}`);
+    if (sq) sq.classList.add("sq-error");
+  });
+}
+
+function _finaleActivateBoard() {
+  _virtActivateVirtBoard("finales");
+}
+
+function _finaleDeactivateBoard() {
+  const cfg = _VIRT_BOARDS.finales;
+  const board = document.getElementById(cfg.containerId);
+  if (board) board.removeEventListener("click", cfg.handler);
+  _virtClearBoardHighlights(cfg.containerId);
+  _virtSelected   = null;
+  _virtLegalDests = [];
+}
+
+// ── Partie en cours ──────────────────────────────────────────────────────────
+
+// Appelée par app.js (socket.on("app_state")) à l'entrée sur l'écran
+// "finale_playing" — remet l'écran à zéro ; la position réelle (après
+// l'éventuel coup d'ouverture de l'adversaire) arrive juste après via
+// l'évènement "finale_etat".
+function finaleInitPlaying(data) {
+  _finaleCinquanteAffiche = false;
+  _finaleLastEtat = null;
+  const titre = document.getElementById("finale-playing-titre");
+  if (titre) titre.textContent = data.nom || "";
+  const finPanel = document.getElementById("finale-fin-panel");
+  if (finPanel) finPanel.style.display = "none";
+  const banner = document.getElementById("finale-cinquante-banner");
+  if (banner) { banner.style.display = "none"; banner.innerHTML = ""; }
+  const movesList = document.getElementById("finale-moves-list");
+  if (movesList) movesList.innerHTML = "";
+  finaleBuildBoard();
+}
+
+function finaleRenderFin(fin) {
+  const panel = document.getElementById("finale-fin-panel");
+  if (!panel) return;
+  if (!fin) { panel.style.display = "none"; return; }
+  panel.style.display = "block";
+  const raisonEl = document.getElementById("finale-fin-raison");
+  if (raisonEl) raisonEl.textContent = t("finales.fin.raison." + fin.raison);
+}
+
+// Règle des 50 coups (#481) : jamais automatique ni réclamable par Alain —
+// affichée UNE seule fois par épisode (tant que le signal reste actif côté
+// serveur, voir finale_partie.py), jamais reproposée après un refus.
+function finaleRenderCinquanteCoups(cinquante) {
+  const banner = document.getElementById("finale-cinquante-banner");
+  if (!banner) return;
+  if (!cinquante) {
+    banner.style.display = "none";
+    banner.innerHTML = "";
+    _finaleCinquanteAffiche = false;
+    return;
+  }
+  if (_finaleCinquanteAffiche) return;
+  _finaleCinquanteAffiche = true;
+  banner.style.display = "block";
+  banner.innerHTML = "";
+
+  const texte = document.createElement("div");
+  texte.textContent = t(cinquante.type === "proposition" ? "finales.nulle.proposition" : "finales.nulle.rappel");
+  banner.appendChild(texte);
+
+  if (cinquante.type === "proposition") {
+    const btns = document.createElement("div");
+    btns.style.cssText = "display:flex; gap:0.5rem; margin-top:0.4rem;";
+
+    const accepter = document.createElement("button");
+    accepter.className = "btn btn-reprendre";
+    accepter.style.cssText = "flex:0 0 auto; width:auto;";
+    accepter.textContent = t("finales.btn.accepter_nulle");
+    accepter.onclick = finaleAccepterNulle;
+    btns.appendChild(accepter);
+
+    const refuser = document.createElement("button");
+    refuser.className = "btn btn-continuer";
+    refuser.style.cssText = "flex:0 0 auto; width:auto;";
+    refuser.textContent = t("finales.btn.refuser_nulle");
+    refuser.onclick = finaleRefuserNulle;
+    btns.appendChild(refuser);
+
+    banner.appendChild(btns);
+  }
+}
+
+function finaleReprendre() {
+  sendAction({ type: "finale_reprendre_coup" });
+}
+
+function finaleAccepterNulle() {
+  sendAction({ type: "finale_accepter_nulle" });
+}
+
+function finaleRefuserNulle() {
+  // Purement local : la partie continue déjà normalement côté serveur
+  // (jamais automatique, voir finale_partie.py) — seule la bannière
+  // disparaît, sans redemander tant que le signal ne retombe pas puis ne
+  // revient pas (_finaleCinquanteAffiche reste à true entre-temps).
+  const banner = document.getElementById("finale-cinquante-banner");
+  if (banner) banner.style.display = "none";
+}
+
+function finaleRenderMoves(coups) {
+  const list = document.getElementById("finale-moves-list");
+  if (!list) return;
+  list.innerHTML = "";
+  (coups || []).forEach((san, i) => {
+    const span = document.createElement("span");
+    span.style.cssText = "display:inline-block; margin-right:0.6rem; color:#cdd;";
+    const numero = (i % 2 === 0) ? `${Math.floor(i / 2) + 1}. ` : "";
+    span.textContent = numero + san;
+    list.appendChild(span);
+  });
+}
+
+socket.on("finale_etat", (data) => {
+  if (!data) return;
+  _finaleLastEtat = data;
+  _finaleCampAlain = data.camp_alain === "noirs" ? "b" : "w";
+  _finaleBoardFlipped = orientationIsFlipped(data.camp_alain === "noirs" ? "black" : "white");
+
+  const chkInv = document.getElementById("finale-playing-camps-inverses");
+  if (chkInv) chkInv.checked = !!data.camps_inverses;
+
+  finaleRenderBoard(data.fen);
+  finaleMarkHachures(data.hachures || []);
+  finaleRenderMoves(data.coups || []);
+  finaleRenderFin(data.fin);
+  finaleRenderCinquanteCoups(data.cinquante_coups);
+  if (_virtualMode) _virtSyncChess(data.fen);
+
+  const top    = document.getElementById("finale-player-top");
+  const bottom = document.getElementById("finale-player-bottom");
+  if (top)    top.textContent    = t("finales.label.ordinateur");
+  if (bottom) bottom.textContent = t("finales.label.vous");
+
+  if (data.fin) {
+    _finaleDeactivateBoard();
+  } else {
+    _finaleActivateBoard();
+  }
+});
+
+socket.on("finale_erreur", (data) => {
+  afficherToast(t((data && data.message_key) || "toast.erreur_inattendue"), "warning");
+});
+

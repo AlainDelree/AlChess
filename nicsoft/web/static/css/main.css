@@ -339,6 +339,15 @@
       overflow-y: auto;
       width: 100%;
     }
+    #screen-finales {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      padding: 2.5rem 1.25rem;
+      gap: 1.5rem;
+      overflow-y: auto;
+      width: 100%;
+    }
     #screen-opening-explorer-select {
       display: none;
       flex-direction: column;
@@ -956,7 +965,7 @@
       color: #1a2a3a;
     }
 
-    #board, #rv-board, #board-pos-init, #board-lichess-wait-first-move, #board-lichess-puzzle, #retrans-board, #ex-board, #labo-board, #expl-board {
+    #board, #rv-board, #board-pos-init, #board-lichess-wait-first-move, #board-lichess-puzzle, #retrans-board, #ex-board, #labo-board, #expl-board, #finale-board {
       display: grid;
       grid-template-columns: repeat(8, 1fr);
       overflow: hidden;

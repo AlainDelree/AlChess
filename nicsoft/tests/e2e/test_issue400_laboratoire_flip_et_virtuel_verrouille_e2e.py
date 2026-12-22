@@ -218,7 +218,10 @@ def test_labo_init_reinitialise_toujours_l_orientation_normale(labo_flip_state):
 
 _SELECTEURS_CHK = [
     ("pedagogique", ".menu-card-primary .menu-card-chk"),
-    ("labo",        ".menu-card-secondary .menu-card-chk"),
+    # Scopé à #wrap-labo depuis #481 : la carte « Finales » partage aussi
+    # la classe .menu-card-secondary (même style de carte à case « Mode
+    # virtuel »), qui n'identifie donc plus Labo à elle seule.
+    ("labo",        "#wrap-labo .menu-card-secondary .menu-card-chk"),
     ("exercices",   ".ouvertures-chk-label .menu-card-chk"),
 ]
 

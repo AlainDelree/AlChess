@@ -1658,6 +1658,14 @@ socket.on("app_state", (data) => {
   const parametresEl = document.getElementById("screen-parametres");
   if (parametresEl) parametresEl.style.display = data.state === "parametres" ? "flex" : "none";
 
+  // Finales (issue #481) — liste (choix) et partie en cours
+  const finalesEl = document.getElementById("screen-finales");
+  if (finalesEl) finalesEl.style.display = data.state === "finales" ? "flex" : "none";
+  const finalePlayingEl = document.getElementById("screen-finale-playing");
+  if (finalePlayingEl) finalePlayingEl.style.display = data.state === "finale_playing" ? "flex" : "none";
+  if (data.state === "finales") finaleRenderListes(data);
+  if (data.state === "finale_playing") finaleInitPlaying(data);
+
   // Écran "Mes points faibles" (issue #442) : purement client, jamais
   // piloté par app_state — on le referme dès qu'on quitte Exercices pour
   // éviter qu'il reste affiché par-dessus un autre écran.
@@ -3863,6 +3871,14 @@ const _VIRT_BOARDS = {
     containerId:     "labo-board",
     idPrefix:        "labo-sq-",
     firstClickColor: () => _chessInstance.turn(),
+  },
+  // Issue #481 : comme les exercices, seul Alain clique sur cet échiquier
+  // (jamais l'ordinateur) — la couleur autorisée est la sienne (_finaleCampAlain,
+  // app_finales.js), pas celle qui a le trait.
+  finales: {
+    containerId:     "finale-board",
+    idPrefix:        "finale-sq-",
+    firstClickColor: () => _finaleCampAlain,
   },
 };
 Object.values(_VIRT_BOARDS).forEach(cfg => { cfg.handler = _virtMakeSquareClickHandler(cfg); });

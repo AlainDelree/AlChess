@@ -185,6 +185,20 @@
         <div class="menu-btn-desc" id="desc-labo" data-i18n="menu.desc.labo">Explorez librement n'importe quelle position. Placez les pièces sur l'échiquier physique et laissez le moteur suggérer les meilleurs coups pour les deux camps.</div>
       </div>
 
+      <div class="menu-btn-wrap" id="wrap-finales">
+        <div class="menu-card menu-card-secondary">
+          <div class="menu-card-head" data-action="menu_card_launch" data-mode="finales">♟ <span data-i18n="menu.btn.finales">🏁 Finales</span></div>
+          <div class="menu-card-sep"></div>
+          <div class="menu-card-foot">
+            <label class="menu-card-chk-label">
+              <input type="checkbox" class="menu-card-chk" checked disabled title="">
+              <span data-i18n="menu.mode_virtuel_label">Mode virtuel</span>
+            </label>
+          </div>
+        </div>
+        <div class="menu-btn-desc" id="desc-finales" data-i18n="menu.desc.finales">Entraînez-vous sur une finale ou un mat classique de la bibliothèque, contre Stockfish à pleine force (tables de finales comprises). Mode virtuel seulement pour l'instant.</div>
+      </div>
+
       <div class="menu-btn-wrap" id="wrap-ouvertures">
         <button class="menu-btn menu-btn-secondary" data-action="send_mode" data-mode="ouvertures" data-i18n="menu.btn.ouvertures">📖 Ouvertures</button>
         <div class="menu-btn-desc" id="desc-ouvertures" data-i18n="menu.desc.ouvertures">Entraînez-vous aux ouvertures avec un livre de Grands Maîtres ou explorez-les coup par coup avec des explications générées par IA.</div>
@@ -2436,6 +2450,74 @@
 
 </div>
 
+<!-- ── Écran Finales (issue #481) — choix d'une finale ou d'un mat ── -->
+<div id="screen-finales">
+
+  <div class="ouvertures-header">
+    <h2 class="ouvertures-h2" data-i18n="finales.titre">🏁 Finales</h2>
+    <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
+  </div>
+
+  <div style="width:100%; max-width:50rem; display:flex; flex-direction:column; gap:0.5rem; margin:0.5rem 0;">
+    <label class="menu-card-chk-label ouvertures-chk-label">
+      <input type="checkbox" id="finale-hachures" checked onchange="finaleSaveHachuresPref(this.checked)">
+      <span data-i18n="finales.hachures_label">Hachures (cases interdites au roi seul)</span>
+    </label>
+    <label class="menu-card-chk-label ouvertures-chk-label">
+      <input type="checkbox" id="finale-camps-inverses">
+      <span data-i18n="finales.camps_inverses_label">Camps inversés</span>
+    </label>
+  </div>
+
+  <div style="width:100%; max-width:50rem;">
+    <h3 style="color:#e94560; font-size:0.9rem; margin:0.5rem 0;" data-i18n="finales.h2.finales">— Finales —</h3>
+    <div id="finales-liste-finales"></div>
+    <h3 style="color:#e94560; font-size:0.9rem; margin:0.5rem 0;" data-i18n="finales.h2.mats">— Mats —</h3>
+    <div id="finales-liste-mats"></div>
+  </div>
+
+</div>
+
+<!-- ── Écran Finale en cours (issue #481) ── -->
+<div id="screen-finale-playing" class="screen-board-layout">
+  <div class="pos-init-board-col">
+    <div class="pos-init-label">
+      <span>♟</span><span id="finale-player-top"></span>
+    </div>
+    <div class="pos-init-board-row">
+      <div class="coord-rank" id="finale-coord-rank"></div>
+      <div id="finale-board"></div>
+    </div>
+    <div class="coord-file" id="finale-coord-file"></div>
+    <div class="pos-init-label">
+      <span>♙</span><span id="finale-player-bottom"></span>
+    </div>
+  </div>
+  <div class="pos-init-panel">
+    <div class="card">
+      <h2 class="card-title-lg" id="finale-playing-titre"></h2>
+
+      <label class="menu-card-chk-label">
+        <input type="checkbox" id="finale-playing-camps-inverses" disabled>
+        <span data-i18n="finales.camps_inverses_label">Camps inversés</span>
+      </label>
+
+      <div id="finale-cinquante-banner" class="lichess-info-banner" style="display:none;"></div>
+
+      <div id="finale-fin-panel" style="display:none;">
+        <h3 id="finale-fin-titre" data-i18n="finales.fin.titre">Partie terminée</h3>
+        <div id="finale-fin-raison"></div>
+      </div>
+
+      <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="finaleReprendre()" data-i18n="finales.btn.reprendre">↺ Reprendre mon coup</button>
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
+
+      <h3 data-i18n="finales.h2.coups">Coups</h3>
+      <div id="finale-moves-list"></div>
+    </div>
+  </div>
+</div>
+
 <!-- ── Écran Opening Explorer — sélecteur ── -->
 <div id="screen-opening-explorer-select">
 
@@ -2781,6 +2863,7 @@
 <script src="/static/app_review.js?v={{ app_review_js_version }}"></script>
 <script src="/static/app_lichess.js?v={{ app_lichess_js_version }}"></script>
 <script src="/static/app_lichess_puzzles.js?v={{ app_lichess_puzzles_js_version }}"></script>
+<script src="/static/app_finales.js?v={{ app_finales_js_version }}"></script>
 
 <!-- Overlay de démarrage -->
 <div id="startup-overlay" style="

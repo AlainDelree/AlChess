@@ -164,7 +164,7 @@ menu_queue: queue.Queue = queue.Queue()
 # lichess.py, y attend bloquant le seul bouton affiché, "Retour au menu").
 _ACTIVE_GAME_STATES = ("playing", "connecting", "game_over", "paused", "labo",
                        "exercice_running", "retrans_playing", "lichess_puzzle_playing",
-                       "lichess_puzzle_session_summary")
+                       "lichess_puzzle_session_summary", "finale_playing")
 
 # Types d'action qui démarrent une partie/un problème Lichess (issue #383,
 # point 4) — jamais le jeton dans ce qui suit (absent de ces actions, voir
@@ -446,6 +446,7 @@ def index():
         app_review_js_version=_static_file_version("app_review.js"),
         app_lichess_js_version=_static_file_version("app_lichess.js"),
         app_lichess_puzzles_js_version=_static_file_version("app_lichess_puzzles.js"),
+        app_finales_js_version=_static_file_version("app_finales.js"),
         i18n_js_version=_static_file_version("i18n.js"),
     )
 

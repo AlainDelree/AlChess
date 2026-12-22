@@ -32,6 +32,7 @@ from nicsoft.core.game_manager_modes.explorer import (
     explorer_get_list, explorer_load, explorer_next, explorer_prev,
     explorer_choose_move, explorer_get_state, explorer_cleanup,
 )
+from nicsoft.core.game_manager_modes.finales import launch_finales_menu, launch_finale
 
 __all__ = [
     "get_nl_inst_ref", "get_virtual_mode", "set_virtual_mode",
@@ -44,4 +45,5 @@ __all__ = [
     "launch_labo",
     "explorer_get_list", "explorer_load", "explorer_next", "explorer_prev",
     "explorer_choose_move", "explorer_get_state", "explorer_cleanup",
+    "launch_finales_menu", "launch_finale",
 ]
