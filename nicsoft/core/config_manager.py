@@ -47,6 +47,7 @@ DEFAULT_CONFIG = {
     "tts_rate": 150,            # débit pyttsx3, mots par minute
     "tts_volume": 80,           # volume mpg123, 0-100
     "player_names": [],  # issue #454 : noms/pseudos de l'utilisateur, pour orienter l'échiquier d'analyse (voir #451)
+    "finales_hachures": True,  # case « Hachures » de l'écran Finales (issue #481) — cochée par défaut, même mécanisme que drill_prioritize_missed (#478) : config.json, jamais localStorage.
 }
 
 

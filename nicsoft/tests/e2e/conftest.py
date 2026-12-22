@@ -213,6 +213,12 @@ def server_url(tmp_path_factory):
     # /usr/games/stockfish) serait réellement exécuté en arrière-plan par
     # CHAQUE test e2e qui charge un PGN, jamais voulu en test automatisé.
     env["ALCHESS_SKIP_AUTO_ANALYSE"] = "1"
+    # Issue #481 : le scénario Finales démarre une partie contre un
+    # adversaire "moteur pleine force" — sans ce réglage, un vrai Stockfish
+    # installé par le système serait réellement exécuté (voir commentaire
+    # ALCHESS_SKIP_AUTO_ANALYSE ci-dessus, même principe). Sans effet sur
+    # les autres scénarios.
+    env["ALCHESS_FINALES_FAKE_ENGINE"] = "1"
 
     proc = subprocess.Popen(
         [PYTHON, "-m", "nicsoft.web"],

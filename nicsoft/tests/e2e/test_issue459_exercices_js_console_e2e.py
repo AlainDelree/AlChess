@@ -121,6 +121,24 @@ Ne lance aucune partie ni recherche (jamais `start_lichess`/
 (`lichess-beep-toggle`) : les deux mémorisent un réglage côté serveur
 (`config_save`).
 
+Issue #481, étape 2b du portage du mode Finales : ajout du scénario Finales
+(`app_finales.js`, désormais dernier fichier chargé). Bibliothèque réduite
+au socle fourni par le code (`_SEED_FINALES`/mats fournis,
+`fusionner_mats_fournis()`), jamais les données personnelles d'Alain —
+aucune n'existe dans le dossier isolé de `server_url` (`finales` absent de
+`_REAL_DATA_ITEMS_EN_LIEN`/`_REAL_DATA_ITEMS_A_COPIER`, voir plus haut dans
+ce fichier). Adversaire factice (`ALCHESS_FINALES_FAKE_ENGINE=1`, posée sur
+le serveur de test par `server_url` ci-dessus) : jamais de vrai Stockfish.
+Coche puis décoche « Hachures » et « Camps inversés » (mémorisation
+`config_save`/lecture au lancement seulement), choisit la première entrée
+de la liste « Finales » (lance directement la partie, sans bouton
+« Démarrer »), joue le premier coup légal d'Alain par un vrai clic sur
+l'échiquier virtuel (deux cases, même chemin que l'utilisateur réel — pas
+un appel direct à `socket.emit`), puis clique « Reprendre mon coup ».
+Retour au menu laissé au `finally` générique du test (`_go_menu`), qui
+traverse `back_menu` normalement même depuis `#screen-finale-playing`
+(état actif, voir `_ACTIVE_GAME_STATES`).
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -629,6 +647,109 @@ def _open_lichess_game_onglets(page):
     )
 
 
+def _open_finales(page):
+    """Menu → carte « Finales » (`#wrap-finales`, même mécanisme de clic que
+    les autres cartes `data-action="menu_card_launch"` ci-dessus). Sans
+    échiquier (`ALCHESS_SKIP_BOARD=1`), la case « Mode virtuel » est cochée
+    et verrouillée par défaut (`_syncVirtualCheckboxes()`), donc ce clic
+    suffit à afficher l'écran de choix — aucune partie n'est encore lancée
+    ici (voir _open_finales_onglets)."""
+    _go_menu(page)
+    page.locator('#wrap-finales .menu-card-head[data-mode="finales"]').click()
+    page.wait_for_selector("#screen-finales", state="visible", timeout=5000)
+    page.wait_for_function(
+        "() => document.getElementById('finales-liste-finales').children.length > 0",
+        timeout=5000,
+    )
+
+
+def _open_finales_onglets(page):
+    """Issue #481, étape 2b : parcourt l'écran Finales (`app_finales.js`).
+    Bascule « Hachures » et « Camps inversés » (purement client, lues par le
+    serveur seulement au lancement — voir finales.py::launch_finale), choisit
+    la première entrée de la liste « Finales » (démarre directement la
+    partie, pas de bouton « Démarrer »), joue le premier coup légal d'Alain
+    par un vrai clic sur les deux cases de l'échiquier virtuel (même chemin
+    que l'utilisateur réel, voir _virtMakeSquareClickHandler dans app.js),
+    puis clique « Reprendre mon coup ». L'adversaire est un faux moteur
+    (ALCHESS_FINALES_FAKE_ENGINE=1, posé par server_url ci-dessus) : jamais
+    de vrai Stockfish. Retour au menu laissé au `finally` générique du test
+    (_go_menu), qui fonctionne aussi depuis #screen-finale-playing (état actif,
+    voir _ACTIVE_GAME_STATES côté serveur)."""
+    # Hachures — décocher puis recocher (réglage persistant, mémorisé par
+    # config_save, mais lu uniquement au lancement : aucun aller-retour
+    # visible ici, seulement l'état de la case à l'écran).
+    assert page.locator("#finale-hachures").is_checked()
+    page.locator("#finale-hachures").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-hachures').checked === false",
+        timeout=5000,
+    )
+    page.locator("#finale-hachures").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-hachures').checked === true",
+        timeout=5000,
+    )
+
+    # Camps inversés — cocher puis décocher avant de lancer la partie (état
+    # lu par le serveur seulement au clic sur une entrée, voir
+    # finaleSelectEntry dans app_finales.js).
+    page.locator("#finale-camps-inverses").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-camps-inverses').checked === true",
+        timeout=5000,
+    )
+    page.locator("#finale-camps-inverses").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-camps-inverses').checked === false",
+        timeout=5000,
+    )
+
+    # Choix direct d'une entrée — démarre la partie sans bouton « Démarrer ».
+    page.locator("#finales-liste-finales > div").first.click()
+    page.wait_for_selector("#screen-finale-playing", state="visible", timeout=10000)
+    page.wait_for_function(
+        "() => document.getElementById('finale-board').children.length > 0",
+        timeout=10000,
+    )
+
+    # L'entrée de départ ("roi_pion_colonne_e") a le trait aux Noirs dans sa
+    # FEN alors qu'Alain joue les Blancs — l'adversaire (faux moteur) répond
+    # donc toujours en premier. Attendre que ce soit au tour d'Alain avant de
+    # calculer son coup (sinon _chessInstance.moves() rendrait les coups de
+    # l'adversaire).
+    page.wait_for_function(
+        "() => _chessInstance && _chessInstance.turn() === _finaleCampAlain",
+        timeout=10000,
+    )
+
+    # Premier coup légal d'Alain, joué par un vrai clic sur les deux cases
+    # (pas un appel direct à socket.emit) — même chemin que l'utilisateur.
+    coups_avant = page.evaluate(
+        "() => document.getElementById('finale-moves-list').children.length"
+    )
+    de, vers = page.evaluate(
+        "() => { const m = _chessInstance.moves({verbose: true})[0]; "
+        "return [_algToCoord(m.from), _algToCoord(m.to)]; }"
+    )
+    page.locator(f"#finale-sq-{de}").click()
+    page.locator(f"#finale-sq-{vers}").click()
+    page.wait_for_function(
+        "(n) => document.getElementById('finale-moves-list').children.length > n",
+        arg=coups_avant, timeout=10000,
+    )
+
+    # « Reprendre mon coup » — annule le coup d'Alain (et la réponse du faux
+    # moteur), ramène la liste des coups à son état d'avant ce coup.
+    # (`.btn-reprendre` est une classe de couleur partagée par de nombreux
+    # boutons du site, non unique — scoper par l'attribut onclick dédié.)
+    page.locator('#screen-finale-playing button[onclick="finaleReprendre()"]').click()
+    page.wait_for_function(
+        "(n) => document.getElementById('finale-moves-list').children.length === n",
+        arg=coups_avant, timeout=10000,
+    )
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
@@ -643,6 +764,7 @@ SCENARIOS = [
     ("review", _open_review, _open_review_onglets),
     ("lichess_puzzles", _open_lichess, _open_lichess_onglets),
     ("lichess_game", _open_lichess, _open_lichess_game_onglets),
+    ("finales", _open_finales, _open_finales_onglets),
 ]
 
 
