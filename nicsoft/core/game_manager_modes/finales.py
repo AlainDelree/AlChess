@@ -65,13 +65,22 @@ def _current_finale_generation() -> int:
     return _finale_generation
 
 
+def _finales_screen_payload() -> dict:
+    """Données de l'écran de choix (deux listes seulement, issue #484 —
+    « Hachures »/« Camps inversés » ont déménagé dans l'écran de la partie,
+    voir docs/contexte/finales.md)."""
+    fusionner_mats_fournis()
+    return {
+        "finales": get_finales("finale"),
+        "mats": get_finales("mat"),
+    }
+
+
 def launch_finales_menu() -> None:
     """Écran de choix (deux listes) — jamais de garde virtuel ici, simple
     consultation (même principe que "ouvertures"). fusionner_mats_fournis()
     (idempotent) n'avait jamais été branché avant cette issue : premier
     point d'entrée réel du mode Finales, voir dossier de portage."""
-    from nicsoft.core.config_manager import load_config
-
     # "Retour au menu" (server.py::on_action) bascule _app_state sur "menu"
     # immédiatement, mais le fil _run_finale d'une partie encore active ne le
     # constate qu'ensuite (via action_queue) et refait lui-même set_app_state
@@ -83,13 +92,7 @@ def launch_finales_menu() -> None:
     if _finale_thread is not None and _finale_thread.is_alive():
         _finale_thread.join(timeout=3.0)
 
-    fusionner_mats_fournis()
-    cfg = load_config()
-    set_app_state("finales", {
-        "finales": get_finales("finale"),
-        "mats": get_finales("mat"),
-        "hachures": cfg.get("finales_hachures", True),
-    })
+    set_app_state("finales", _finales_screen_payload())
 
 
 def _build_jouer_fn(engine_holder: list):
@@ -140,11 +143,16 @@ def _build_jouer_fn(engine_holder: list):
 
 
 def launch_finale(action: dict) -> None:
-    """Démarre une partie de finale — action = {"id": ..., "camps_inverses": bool}.
-    Garde-fou (#481) : refuse de lancer quoi que ce soit (ni PartieFinale,
-    ni moteur) si le mode virtuel n'est pas actif, et le dit clairement au
-    navigateur — l'échiquier physique n'est pas encore pris en charge
-    (voir docstring de module et docs/contexte/finales.md)."""
+    """Démarre une partie de finale — action = {"id": ...}. « Camps inversés »
+    (issue #484) n'est plus transmis par le navigateur : lu dans config.json
+    (`finales_camps_inverses`, jamais localStorage — voir docs/contexte/
+    finales.md), comme « Hachures » (`finales_hachures`). Garde-fou (#481) :
+    refuse de lancer quoi que ce soit (ni PartieFinale, ni moteur) si le
+    mode virtuel n'est pas actif, et le dit clairement au navigateur —
+    l'échiquier physique n'est pas encore pris en charge (voir docstring de
+    module et docs/contexte/finales.md)."""
+    from nicsoft.core.config_manager import load_config
+
     global _finale_thread
     with _finale_launch_lock:
         if not get_virtual_mode():
@@ -172,13 +180,17 @@ def launch_finale(action: dict) -> None:
         generation = _bump_finale_generation()
         logger.info("[FINALES] Démarrage demandé (id=%s, génération=%d)", entree.get("id"), generation)
 
+        cfg = load_config()
+        hachures_pref = bool(cfg.get("finales_hachures", True))
+        camps_inverses = bool(cfg.get("finales_camps_inverses", False))
         set_app_state("finale_playing", {
-            "nom":       entree.get("nom", ""),
-            "categorie": entree.get("categorie", "finale"),
+            "nom":           entree.get("nom", ""),
+            "categorie":     entree.get("categorie", "finale"),
+            "hachures_pref": hachures_pref,
         })
         _finale_thread = threading.Thread(
             target=_run_finale,
-            args=(entree, bool(action.get("camps_inverses", False)), generation),
+            args=(entree, camps_inverses, generation),
             daemon=True, name="finale_session",
         )
         _finale_thread.start()
@@ -187,35 +199,53 @@ def launch_finale(action: dict) -> None:
 def _handle_finale_action(
     partie, vb, action: dict, back_requested: threading.Event,
     en_reflexion: threading.Event, partie_lock: threading.Lock,
+    autre_finale_requested: threading.Event,
 ) -> None:
     """Traite une action reçue pendant l'attente du coup d'Alain (fil
     `_actions_watcher` ci-dessous) — toujours suivie d'un réveil de
     `vb.await_move()` via `kill_switch` pour que la boucle principale
     relise l'état à jour sans délai.
 
-    "Reprendre mon coup"/"Accepter la nulle" modifient `partie` — la même
-    partie que la boucle principale (`_run_finale`) peut être en train de
-    faire avancer (coup d'Alain puis réponse du moteur, ~1s) sur ce même
-    fil `_actions_watcher`, donc en parallèle. `partie_lock` sérialise ces
-    deux accès (jamais un `board.push`/`pop` concurrent, qui corromprait
-    l'historique) ; `en_reflexion` (posé par la boucle principale pendant
-    cette fenêtre) fait en plus ignorer PUREMENT la demande si elle arrive
-    pendant la réflexion — comportement demandé explicitement par #482,
-    pas seulement une protection technique : Alain ne doit pas pouvoir agir
-    sur une partie dont il n'a pas encore vu la réponse de l'ordinateur.
-    "Retour au menu" n'est pas concerné (ne modifie pas `partie`), mais
-    déclenche quand même un changement de génération : `server.py::on_action`
-    affiche "menu" immédiatement (synchrone), AVANT que ce fil n'ait eu la
-    main pour constater `back_requested`, nettoyer, puis — en toute fin de
+    "Reprendre mon coup"/"Accepter la nulle"/"Camps inversés" modifient
+    `partie` — la même partie que la boucle principale (`_run_finale`) peut
+    être en train de faire avancer (coup d'Alain puis réponse du moteur,
+    ~1s) sur ce même fil `_actions_watcher`, donc en parallèle. `partie_lock`
+    sérialise ces deux accès (jamais un `board.push`/`pop` concurrent, qui
+    corromprait l'historique) ; `en_reflexion` (posé par la boucle
+    principale pendant cette fenêtre, ET par cette fonction elle-même
+    pendant le recalcul "Camps inversés" ci-dessous, qui peut aussi
+    appeler le moteur) fait en plus ignorer PUREMENT la demande si elle
+    arrive pendant la réflexion — comportement demandé explicitement par
+    #482, pas seulement une protection technique : Alain ne doit pas
+    pouvoir agir sur une partie dont il n'a pas encore vu la réponse de
+    l'ordinateur.
+    "Retour au menu" ne modifie pas `partie` non plus, mais déclenche quand
+    même un changement de génération : `server.py::on_action` affiche
+    "menu" immédiatement (synchrone), AVANT que ce fil n'ait eu la main pour
+    constater `back_requested`, nettoyer, puis — en toute fin de
     `_run_finale` — réaffirmer lui-même "menu" une seconde fois. Sans ce
     changement de génération, cette seconde émission, arrivée en retard,
     peut écraser l'écran "finales"/"finale_playing" d'une relance immédiate
     du mode (issue #482, constaté par le scénario e2e qui revient au menu
-    puis relance aussitôt une autre finale)."""
+    puis relance aussitôt une autre finale). "Choisir une autre finale"
+    (issue #484) n'a PAS cette particularité : rien n'affiche l'écran de
+    choix avant la toute fin de `_run_finale`, donc aucun changement de
+    génération ici (voir son propre commentaire ci-dessous)."""
     atype = action.get("type", "")
     if atype == "back_menu":
         back_requested.set()
         _bump_finale_generation()
+    elif atype == "finale_autre_finale":
+        # Contrairement à "back_menu", aucun changement de génération ici :
+        # l'écran de choix n'est affiché qu'à la toute fin de _run_finale
+        # (jamais avant, voir sa docstring) — le code qui l'affiche EST la
+        # garde de génération (`generation == _current_finale_generation()`),
+        # qu'un bump ici invaliderait pour ce thread lui-même avant qu'il
+        # n'ait eu la chance de s'en servir. Une éventuelle relance
+        # immédiate (launch_finale()) bascule de toute façon déjà la
+        # génération de son côté.
+        back_requested.set()
+        autre_finale_requested.set()
     elif atype == "finale_reprendre_coup":
         if not en_reflexion.is_set():
             with partie_lock:
@@ -239,6 +269,25 @@ def _handle_finale_action(
                 etat = partie.etat() if accepte else None
             if accepte:
                 send_event("finale_etat", {**etat, "reflexion": False})
+    elif atype == "finale_camps_inverses":
+        # Le serveur vérifie lui-même qu'Alain n'a joué aucun coup
+        # (PartieFinale.changer_camps_inverses) : une demande tardive (ou
+        # reçue pendant la réflexion) est ignorée, et l'état réel est
+        # renvoyé pour que la case reprenne sa valeur effective côté
+        # navigateur (issue #484). `en_reflexion` protège aussi le
+        # recalcul ci-dessous (peut rappeler le moteur pour l'ouverture de
+        # l'adversaire après l'échange) des mêmes actions concurrentes que
+        # la réflexion normale.
+        if not en_reflexion.is_set():
+            en_reflexion.set()
+            with partie_lock:
+                applique = partie.changer_camps_inverses(bool(action.get("value")))
+                etat = partie.etat()
+            en_reflexion.clear()
+            send_event("finale_etat", {**etat, "reflexion": False})
+            if applique:
+                from nicsoft.core.config_manager import save_config
+                save_config({"finales_camps_inverses": etat["camps_inverses"]})
     vb.kill_switch.set()
 
 
@@ -268,6 +317,11 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int) -> None:
     # de l'ordinateur joué, ou fin de partie directe) — voir
     # _handle_finale_action ci-dessus et docs/contexte/finales.md (#482).
     en_reflexion = threading.Event()
+    # "Choisir une autre finale" (issue #484) : distingue ce retour de
+    # "back_menu" à la toute fin de la fonction, pour afficher l'écran de
+    # choix plutôt que le menu principal (jamais les deux à la fois,
+    # back_requested suffit à sortir de la boucle ci-dessous).
+    autre_finale_requested = threading.Event()
     partie_lock = threading.Lock()
 
     def _actions_watcher():
@@ -275,7 +329,9 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int) -> None:
             action = get_action(timeout=0.3)
             if action is None:
                 continue
-            _handle_finale_action(partie, vb, action, back_requested, en_reflexion, partie_lock)
+            _handle_finale_action(
+                partie, vb, action, back_requested, en_reflexion, partie_lock, autre_finale_requested,
+            )
 
     watcher = threading.Thread(target=_actions_watcher, daemon=True, name="finale_actions_watcher")
     watcher.start()
@@ -347,9 +403,20 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int) -> None:
     set_nl_inst_ref(None)
 
     if generation == _current_finale_generation():
-        web_server._app_state = "menu"
-        set_app_state("menu")
-        logger.info("[FINALES] Session terminée (génération=%d)", generation)
+        if autre_finale_requested.is_set():
+            # "Choisir une autre finale" (issue #484) : affiche l'écran de
+            # choix directement, sans passage visible par le menu principal
+            # — jamais launch_finales_menu() ici, qui ferait un join() sur
+            # CE thread lui-même (RuntimeError, voir sa docstring) puisqu'il
+            # n'est pas encore terminé tant que cette fonction n'a pas
+            # fini de s'exécuter.
+            web_server._app_state = "finales"
+            set_app_state("finales", _finales_screen_payload())
+            logger.info("[FINALES] Session terminée -> écran de choix (génération=%d)", generation)
+        else:
+            web_server._app_state = "menu"
+            set_app_state("menu")
+            logger.info("[FINALES] Session terminée (génération=%d)", generation)
     else:
         logger.info(
             "[FINALES] Session terminée en retard, supplantée par une "

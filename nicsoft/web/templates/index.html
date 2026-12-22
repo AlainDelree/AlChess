@@ -2458,17 +2458,6 @@
     <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
   </div>
 
-  <div style="width:100%; max-width:50rem; display:flex; flex-direction:column; gap:0.5rem; margin:0.5rem 0;">
-    <label class="menu-card-chk-label ouvertures-chk-label">
-      <input type="checkbox" id="finale-hachures" checked onchange="finaleSaveHachuresPref(this.checked)">
-      <span data-i18n="finales.hachures_label">Hachures (cases interdites au roi seul)</span>
-    </label>
-    <label class="menu-card-chk-label ouvertures-chk-label">
-      <input type="checkbox" id="finale-camps-inverses">
-      <span data-i18n="finales.camps_inverses_label">Camps inversés</span>
-    </label>
-  </div>
-
   <div style="width:100%; max-width:50rem;">
     <h3 style="color:#e94560; font-size:0.9rem; margin:0.5rem 0;" data-i18n="finales.h2.finales">— Finales —</h3>
     <div id="finales-liste-finales"></div>
@@ -2498,7 +2487,11 @@
       <h2 class="card-title-lg" id="finale-playing-titre"></h2>
 
       <label class="menu-card-chk-label">
-        <input type="checkbox" id="finale-playing-camps-inverses" disabled>
+        <input type="checkbox" id="finale-playing-hachures" onchange="finaleSaveHachuresPref(this.checked)">
+        <span data-i18n="finales.hachures_label">Hachures (cases interdites au roi seul)</span>
+      </label>
+      <label class="menu-card-chk-label">
+        <input type="checkbox" id="finale-playing-camps-inverses" disabled onchange="finaleToggleCampsInverses(this.checked)">
         <span data-i18n="finales.camps_inverses_label">Camps inversés</span>
       </label>
 
@@ -2512,6 +2505,7 @@
       <div id="finale-reflexion-indicator" class="finale-reflexion" style="display:none;" data-i18n="finales.ordinateur_reflechit">L'ordinateur réfléchit…</div>
 
       <button id="finale-reprendre-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="finaleReprendre()" data-i18n="finales.btn.reprendre">↺ Reprendre mon coup</button>
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleChoisirAutre()" data-i18n="finales.btn.autre_finale">🏁 Choisir une autre finale</button>
       <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
 
       <h3 data-i18n="finales.h2.coups">Coups</h3>

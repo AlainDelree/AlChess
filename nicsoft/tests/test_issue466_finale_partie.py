@@ -213,24 +213,77 @@ def test_camps_inverses_applique_une_seule_fois_au_lancement():
     assert partie.coups_san == ["Qa3"]           # l'adversaire (blancs) a joué en premier
 
 
-def test_camps_inverses_refuses_des_le_premier_coup():
+def test_camps_inverses_accepte_apres_ouverture_adversaire_seule():
+    """Issue #484 : un coup d'ouverture de l'ADVERSAIRE (trait de départ) ne
+    bloque PAS le changement — contrairement à l'ancienne règle (#466/#481),
+    seul un coup d'ALAIN le bloque (voir test suivant). Le changement
+    accepté relance la finale depuis sa position de départ : ici, une fois
+    les camps échangés, Alain (désormais noirs) a le trait de départ ->
+    aucune ouverture adverse à rejouer, historique vidé."""
     fen = "7k/8/8/8/8/8/8/QK6 b - - 0 1"  # trait aux Noirs (adversaire, Alain=blancs)
     partie = fp.PartieFinale(fen, "blancs", False, _jouer_fn_scripte(["h8h7"]))
-    # L'adversaire a déjà ouvert la partie (trait de départ) : un coup a
-    # déjà été joué, le changement est donc refusé.
     assert partie.coups_san == ["Kh7"]
-    assert partie.changer_camps_inverses(True) is False
-    assert partie.camp_alain == chess.WHITE  # inchangé
+    assert partie.changer_camps_inverses(True) is True
+    assert partie.camp_alain == chess.BLACK
+    assert partie.coups_san == []
+    assert partie.board.turn == chess.BLACK
 
 
-def test_camps_inverses_accepte_avant_le_premier_coup():
+def test_camps_inverses_relance_rejoue_l_ouverture_adversaire_si_necessaire():
+    """Issue #484 : si, une fois les camps échangés, c'est l'ADVERSAIRE qui
+    a le trait de départ, il rejoue son ouverture (jamais Alain, qui n'a par
+    définition encore joué aucun coup dans ce scénario)."""
     fen = "6k1/8/6K1/8/8/8/Q7/8 b - - 0 1"  # trait aux noirs = Alain (camp_alain="noirs")
-    partie = fp.PartieFinale(fen, "noirs", False, _jamais_appele)
+    partie = fp.PartieFinale(fen, "noirs", False, _jouer_fn_scripte(["g8f8"]))
     # Alain a le trait (c'est lui qui doit jouer en premier) : aucun coup
     # joué encore -> le changement doit réussir.
     assert partie.coups_san == []
     assert partie.changer_camps_inverses(True) is True
     assert partie.camp_alain == chess.WHITE
+    assert partie.coups_san == ["Kf8"]  # l'adversaire (noirs) a maintenant le trait de départ
+
+
+def test_camps_inverses_refuse_apres_un_coup_d_alain():
+    """Issue #484 : un seul coup d'ALAIN (contrairement à l'ouverture de
+    l'adversaire, voir tests ci-dessus) bloque le changement."""
+    fen = "7k/8/6K1/8/8/8/8/1Q6 w - - 0 1"  # Alain (blancs) a le trait dès le départ
+    partie = fp.PartieFinale(fen, "blancs", False, _jamais_appele)
+    assert partie.coups_san == []
+    partie.jouer_coup_alain_seul(chess.Move.from_uci("b1b2"))
+    assert partie.coups_san == ["Qb2+"]
+    assert partie.changer_camps_inverses(True) is False
+    assert partie.camp_alain == chess.WHITE  # inchangé
+
+
+def test_camps_inverses_redevient_actif_apres_reprise_a_zero_coup():
+    """Issue #484 : "Reprendre mon coup", qui ramène Alain à zéro coup joué,
+    réactive le changement — rejeté juste avant, le coup d'Alain encore en
+    place."""
+    fen = "7k/8/6K1/8/8/8/8/1Q6 w - - 0 1"
+    partie = fp.PartieFinale(fen, "blancs", False, _jouer_fn_scripte(["b1b2"]))
+    partie.jouer_coup_alain_seul(chess.Move.from_uci("b1b2"))
+    assert partie.changer_camps_inverses(True) is False
+
+    assert partie.reprendre_mon_coup() is True
+    assert partie.coups_san == []
+
+    assert partie.changer_camps_inverses(True) is True
+    assert partie.camp_alain == chess.BLACK
+    # Camps échangés : l'adversaire (désormais blancs) a le trait de départ
+    # -> rejoue l'ouverture scriptée ci-dessus.
+    assert partie.coups_san == ["Qb2+"]
+
+
+def test_etat_camps_inverses_modifiable_reflete_les_coups_d_alain():
+    """`etat()["camps_inverses_modifiable"]` (issue #484) — champ transmis à
+    l'écran pour (dés)activer la case, jamais déduit côté navigateur."""
+    fen = "7k/8/6K1/8/8/8/8/1Q6 w - - 0 1"
+    partie = fp.PartieFinale(fen, "blancs", False, _jouer_fn_scripte(["b1b2"]))
+    assert partie.etat()["camps_inverses_modifiable"] is True
+    partie.jouer_coup_alain_seul(chess.Move.from_uci("b1b2"))
+    assert partie.etat()["camps_inverses_modifiable"] is False
+    partie.reprendre_mon_coup()
+    assert partie.etat()["camps_inverses_modifiable"] is True
 
 
 # ── Reprendre mon coup ───────────────────────────────────────────────────

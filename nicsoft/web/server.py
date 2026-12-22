@@ -608,6 +608,24 @@ def on_connect():
             emit("turn", turn)
         if feedback:
             emit("feedback", feedback)
+    # Rafraîchissement en pleine partie de finale (issue #484) : l'évènement
+    # "app_state" générique ci-dessus ne porte que l'état, jamais les
+    # données complémentaires de son dernier envoi (nom/catégorie, réglage
+    # "Hachures") — "finales_hachures" est relu FRAIS dans config.json (peut
+    # avoir changé depuis le lancement, voir app_finales.js::
+    # finaleSaveHachuresPref) plutôt que mémorisé, pour ne jamais resservir
+    # une valeur périmée. "finale_etat" (position, coups, "Camps inversés"
+    # réel) vient du cache _game_state, posé par send_event() ci-dessus.
+    if _app_state == "finale_playing":
+        from nicsoft.core.config_manager import load_config
+        emit("app_state", {
+            "state": "finale_playing",
+            "hachures_pref": bool(load_config().get("finales_hachures", True)),
+        })
+        with _game_state_lock:
+            finale_etat = _game_state.get("finale_etat")
+        if finale_etat:
+            emit("finale_etat", finale_etat)
 
 
 # Délai avant fermeture après déconnexion de la DERNIÈRE page (secondes).
@@ -1928,6 +1946,13 @@ def send_event(event_type: str, data: dict) -> None:
             _game_state["feedback"] = data
         elif event_type == "game_over":
             _game_state.pop("feedback", None)
+        elif event_type == "finale_etat":
+            # Mémorisé pour un navigateur qui se (re)connecte en pleine
+            # partie de finale (issue #484) — jamais résolu par les clés
+            # fen/history ci-dessus (évènement dédié, propre forme) ;
+            # effacé par set_app_state() dès qu'on quitte "finale_playing"
+            # pour ne jamais resservir l'état d'une finale terminée.
+            _game_state["finale_etat"] = data
     event_queue.put({"type": event_type, "data": data})
 
 
@@ -1986,6 +2011,11 @@ def set_app_state(state: str, data: dict = None) -> None:
         socketio.emit("app_state", {"state": state, **(data or {})})
         return
     _app_state = state
+    if state != "finale_playing":
+        # Jamais resservir le dernier "finale_etat" d'une partie de finale
+        # terminée à une future reconnexion sur un autre écran (issue #484).
+        with _game_state_lock:
+            _game_state.pop("finale_etat", None)
     payload = {"state": state}
     if data:
         payload.update(data)

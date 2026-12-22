@@ -665,12 +665,10 @@ def _open_finales(page):
 
 def _open_finales_onglets(page):
     """Issue #481, étape 2b : parcourt l'écran Finales (`app_finales.js`).
-    Bascule « Hachures » et « Camps inversés » (purement client, lues par le
-    serveur seulement au lancement — voir finales.py::launch_finale), choisit
-    la première entrée de la liste « Finales » (démarre directement la
-    partie, pas de bouton « Démarrer »), joue le premier coup légal d'Alain
-    par un vrai clic sur les deux cases de l'échiquier virtuel (même chemin
-    que l'utilisateur réel, voir _virtMakeSquareClickHandler dans app.js),
+    Choisit la première entrée de la liste « Finales » (démarre directement
+    la partie, pas de bouton « Démarrer »), joue le premier coup légal
+    d'Alain par un vrai clic sur les deux cases de l'échiquier virtuel (même
+    chemin que l'utilisateur réel, voir _virtMakeSquareClickHandler dans app.js),
     puis clique « Reprendre mon coup ». L'adversaire est un faux moteur
     (ALCHESS_FINALES_FAKE_ENGINE=1, posé par server_url ci-dessus) : jamais
     de vrai Stockfish. Retour au menu laissé au `finally` générique du test
@@ -692,36 +690,19 @@ def _open_finales_onglets(page):
       app.js) ;
     - la numérotation quand les Blancs ouvrent ("1. ..."), sur une entrée
       « Mats » où Alain (Blancs) a le trait dès le départ — état de base
-      restauré avant le retour au menu (dernière étape du scénario)."""
-    # Hachures — décocher puis recocher (réglage persistant, mémorisé par
-    # config_save, mais lu uniquement au lancement : aucun aller-retour
-    # visible ici, seulement l'état de la case à l'écran).
-    assert page.locator("#finale-hachures").is_checked()
-    page.locator("#finale-hachures").click()
-    page.wait_for_function(
-        "() => document.getElementById('finale-hachures').checked === false",
-        timeout=5000,
-    )
-    page.locator("#finale-hachures").click()
-    page.wait_for_function(
-        "() => document.getElementById('finale-hachures').checked === true",
-        timeout=5000,
-    )
+      restauré avant le retour au menu (dernière étape du scénario).
 
-    # Camps inversés — cocher puis décocher avant de lancer la partie (état
-    # lu par le serveur seulement au clic sur une entrée, voir
-    # finaleSelectEntry dans app_finales.js).
-    page.locator("#finale-camps-inverses").click()
-    page.wait_for_function(
-        "() => document.getElementById('finale-camps-inverses').checked === true",
-        timeout=5000,
-    )
-    page.locator("#finale-camps-inverses").click()
-    page.wait_for_function(
-        "() => document.getElementById('finale-camps-inverses').checked === false",
-        timeout=5000,
-    )
-
+    Issue #484 : « Hachures »/« Camps inversés » ont déménagé dans l'écran
+    de la partie (#finale-playing-hachures/#finale-playing-camps-inverses,
+    jamais plus dans l'écran de choix) — bascule chacune dans un sens puis
+    dans l'autre avant le premier coup d'Alain. Le bouton « Choisir une
+    autre finale » est cliqué pendant la réflexion du faux moteur retardé —
+    arrête la partie puis affiche l'écran de choix, jamais le menu
+    principal — et la finale « Mats » choisie juste après doit se lancer
+    normalement (remplace l'ancien passage par _open_finales(page)/
+    _go_menu). La garde de timing exacte (l'écran de choix n'apparaît pas
+    AVANT la fin de la réflexion) est vérifiée séparément, de façon
+    déterministe, côté Python (test_issue482_finales_reflexion.py)."""
     # Choix direct d'une entrée — démarre la partie sans bouton « Démarrer ».
     page.locator("#finales-liste-finales > div").first.click()
     page.wait_for_selector("#screen-finale-playing", state="visible", timeout=10000)
@@ -746,6 +727,40 @@ def _open_finales_onglets(page):
         "() => document.getElementById('finale-moves-list').children[0].textContent"
     )
     assert premier_coup_affiche.startswith("1... "), premier_coup_affiche
+
+    # Issue #484 : « Hachures »/« Camps inversés », désormais dans l'écran
+    # de la partie, actives toutes les deux tant qu'Alain n'a joué aucun
+    # coup — bascule dans un sens puis dans l'autre, état de base restauré
+    # (« Camps inversés » relance la finale depuis son départ : la liste
+    # des coups se vide le temps de l'échange, puis se repeuple à
+    # l'identique au retour, le faux moteur étant déterministe).
+    assert page.locator("#finale-playing-hachures").is_checked()
+    page.locator("#finale-playing-hachures").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-playing-hachures').checked === false",
+        timeout=5000,
+    )
+    page.locator("#finale-playing-hachures").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-playing-hachures').checked === true",
+        timeout=5000,
+    )
+
+    assert not page.locator("#finale-playing-camps-inverses").is_checked()
+    assert not page.locator("#finale-playing-camps-inverses").is_disabled()
+    page.locator("#finale-playing-camps-inverses").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-moves-list').children.length === 0",
+        timeout=5000,
+    )
+    page.locator("#finale-playing-camps-inverses").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-moves-list').children.length === 1",
+        timeout=5000,
+    )
+    assert page.evaluate(
+        "() => document.getElementById('finale-moves-list').children[0].textContent"
+    ).startswith("1... ")
 
     # Premier coup légal d'Alain, joué par un vrai clic sur les deux cases
     # (pas un appel direct à socket.emit) — même chemin que l'utilisateur.
@@ -826,12 +841,34 @@ def _open_finales_onglets(page):
         timeout=5000,
     )
 
-    # Numérotation (#482, point C) côté Blancs : nouvelle partie, sur une
-    # entrée où Alain (Blancs) a le trait dès le départ ("— Mats —", premier
-    # mat fourni) — termine le scénario sur cet état de base (Alain aux
-    # Blancs, aucun camp inversé) avant le retour au menu.
-    # (_open_finales ci-dessous repasse par _go_menu(page) lui-même.)
-    _open_finales(page)
+    # Issue #484, bouton « Choisir une autre finale » : un nouveau coup
+    # (même fenêtre de réflexion retardée que ci-dessus), puis clic sur ce
+    # bouton PENDANT la réflexion — le fil s'arrête proprement (fils et
+    # moteur fermés) puis affiche l'écran de choix, jamais de passage
+    # visible par le menu principal (la garde de timing exacte — l'écran de
+    # choix n'apparaît pas AVANT la fin de la réflexion — est déjà vérifiée
+    # de façon déterministe côté Python, moteur bloqué sur un évènement :
+    # test_issue482_finales_reflexion.py::
+    # test_finale_autre_finale_pendant_reflexion_puis_relance_immediate).
+    de3, vers3 = page.evaluate(
+        "() => { const m = _chessInstance.moves({verbose: true})[0]; "
+        "return [_algToCoord(m.from), _algToCoord(m.to)]; }"
+    )
+    page.locator(f"#finale-sq-{de3}").click()
+    page.locator(f"#finale-sq-{vers3}").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-reflexion-indicator').style.display !== 'none'",
+        timeout=5000,
+    )
+
+    page.locator('#screen-finale-playing button[onclick="finaleChoisirAutre()"]').click()
+    page.wait_for_selector("#screen-finales", state="visible", timeout=10000)
+
+    # Lancer aussitôt une autre finale doit fonctionner — numérotation
+    # (#482, point C) côté Blancs : nouvelle partie, sur une entrée où
+    # Alain (Blancs) a le trait dès le départ ("— Mats —", premier mat
+    # fourni) — termine le scénario sur cet état de base (Alain aux Blancs,
+    # aucun camp inversé) avant le retour au menu.
     page.wait_for_function(
         "() => document.getElementById('finales-liste-mats').children.length > 0",
         timeout=5000,
