@@ -56,9 +56,11 @@ Issue #388, point 1 (choix du thème/de la phase) — complément consulté le
     structure exacte (confirmée par la spec, jamais appelée pour cette
     vérification — endpoint authentifié).
   - Angle de POST /api/puzzle/batch/{angle} (envoi du résultat) : decision
-    prise de ne RIEN changer ("mix" toujours) — voir le commentaire détaillé
-    de puzzle_themes.py (segment sans effet sur la cote/le tableau de bord
-    tant qu'AlChess envoie nb=0, ce qui reste le cas).
+    prise de ne RIEN changer ("mix" toujours, choix délibéré d'Alain) —
+    voir le commentaire détaillé de puzzle_themes.py pour l'effet réel sur
+    la cote (correction #485 : "mix" n'est PAS neutre, contrairement à
+    l'ancienne explication ici — il garde le poids plein de variation de
+    cote, au lieu du poids réduit d'un thème/une phase précis).
 """
 
 import io

@@ -53,17 +53,20 @@ vérification) : {"days", "global": PuzzlePerformance,
 puzzle_client.py::get_puzzle_dashboard.
 
 Décision sur l'angle de l'envoi du résultat (POST /api/puzzle/batch/mix,
-inchangé) : la spécification publique (doc/specs/tags/puzzles/
-api-puzzle-batch-angle.yaml) précise que le segment d'adresse {angle} de ce
-POST ne sert qu'à décrire le NOUVEAU lot de problèmes renvoyé quand
-`nb` > 0 ("equivalent to calling GET .../batch/{angle}") — AlChess envoie
-toujours `nb=0` (aucun nouveau lot demandé par cet appel, voir
-puzzle_client.py) : ce segment n'a donc aucun effet sur la mise à jour de
-cote ni sur le tableau de bord, qui s'appuient sur les thèmes RÉELS du
-problème résolu (`puzzle.themes`), jamais sur l'angle utilisé pour
-l'obtenir. Garder "mix" sans condition reste donc correct même pour un
-problème demandé avec un thème ou une phase précis — aucun changement
-nécessaire ici.
+inchangé) : CORRECTION (issue #485) — l'explication précédente ici
+("segment sans effet sur la cote/le tableau de bord") était fausse. Le
+code source public de Lichess (lichess-org/lila,
+modules/puzzle/src/main/PuzzleFinisher.scala, objet `ponder`, lu le
+22/12/2026) réduit le poids de variation de la cote selon l'angle
+RÉELLEMENT envoyé à ce POST — poids plein pour "mix" (gain comme perte),
+poids réduit pour un thème/une phase précis (réduit encore si la cote du
+problème est provisoire), connaître l'angle aidant à trouver la solution.
+Envoyer "mix" sans condition — même pour un problème demandé avec un
+thème ou une phase précis dans AlChess — donne donc toujours le poids
+plein : c'est un choix délibéré d'Alain, pas une absence d'effet. Le
+tableau de bord, lui, s'appuie bien sur les thèmes RÉELS du problème
+résolu (`puzzle.themes`), jamais sur l'angle envoyé à ce POST — cette
+partie de l'ancienne explication reste juste.
 """
 
 # Phases de partie (issue #388, point 2) — ordre d'affichage voulu par

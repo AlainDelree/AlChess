@@ -267,7 +267,7 @@ def page(server_url):
     """
     Page Playwright connectée au serveur, mode virtuel activé.
     Session-scoped : une seule page pour toute la suite de tests,
-    ce qui évite de déclencher le timer de déconnexion (5s).
+    ce qui évite de déclencher le timer de déconnexion (30s depuis #483).
     """
     from playwright.sync_api import sync_playwright
 
