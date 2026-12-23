@@ -193,7 +193,7 @@ class ExerciceStats:
         (partagées en cas de position commune, issue #442). `good_ucis`
         (issue #450) : coups « bons aussi » joués avant le bon — jamais
         comptés dans `attempts`/`wrong_uci`, stockés à part pour le bilan
-        « Mes points faibles » (voir line_top_good_moves ci-dessous)."""
+        « Mes statistiques » (voir line_top_good_moves ci-dessous)."""
         pos = self.data["positions"].setdefault(pos_key, {
             "path_uci": path_uci, "expected_uci": expected_uci, "passages": [],
         })
@@ -256,7 +256,7 @@ class ExerciceStats:
     def line_ever_played(self, line_key: str) -> bool:
         """Vrai si cette ligne a déjà été terminée au moins une fois
         (`record_line`) — jamais sur un simple abandon (issue #449, même
-        notion que le bilan « Mes points faibles », voir #448). Utilisé par
+        notion que le bilan « Mes statistiques », voir #448). Utilisé par
         la case « Jouer en priorité les lignes jamais jouées » : une ligne
         remise à zéro redevient "jamais jouée" (ExerciceStats.reset retire
         son entrée de self.data["lines"])."""
@@ -530,7 +530,7 @@ def _line_reports(exstats: "ExerciceStats", lignes: list, locale: str) -> list:
 
 
 def build_report(exstats: "ExerciceStats", mes_lignes: list, locale: str = "fr") -> dict:
-    """Construit les données structurées du bilan (« Mes points faibles »)
+    """Construit les données structurées du bilan (« Mes statistiques »)
     et le texte brut prêt à copier (issue #448 — condensé PAR LIGNE,
     remplace l'ancien affichage par position de l'issue #442), dans la
     locale demandée."""

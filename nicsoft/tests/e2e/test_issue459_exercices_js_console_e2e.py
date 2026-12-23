@@ -4,7 +4,7 @@ nicsoft/tests/e2e/test_issue459_exercices_js_console_e2e.py — AlChess
 Issue #459, étape 1 du découpage d'`app.js` par écran (#455/#457) : premier
 test de bout en bout générique qui ouvre un écran JS fraîchement extrait
 (ici l'écran Exercices → `app_exercices.js`, avec ses sous-écrans Drill /
-Mes lignes / Mes points faibles) et vérifie qu'AUCUNE erreur JavaScript
+Mes lignes / Mes statistiques) et vérifie qu'AUCUNE erreur JavaScript
 (`console.error`, exception non interceptée — `ReferenceError` en
 particulier, le risque principal d'une extraction qui casserait l'ordre de
 chargement des scripts, voir "app.js" dans docs/contexte/architecture.md)
@@ -148,7 +148,7 @@ capture console/pageerror.
 Partage la page/session socket.io de session (fixture `page`/`at_menu`,
 conftest.py) — JAMAIS une seconde page/onglet (un seul client socket.io à la
 fois, voir CLAUDE.md et architecture.md). État de base restauré à la fin de
-chaque scénario : onglet Blancs ré-affiché, overlay "Mes points faibles"
+chaque scénario : onglet Blancs ré-affiché, overlay "Mes statistiques"
 refermé, retour à l'écran menu.
 
 Lancer : pytest nicsoft/tests/e2e/test_issue459_exercices_js_console_e2e.py -v
@@ -177,7 +177,7 @@ def _open_exercices(page):
 
 def _open_exercices_onglets(page):
     """Parcourt les sous-écrans de l'écran Exercices : onglet ★ Mes lignes
-    (bascule la barre Drill en visible), overlay 📉 Mes points faibles (aller-
+    (bascule la barre Drill en visible), overlay 📊 Mes statistiques (aller-
     retour réel socket "exercice_bilan_get"/"exercice_bilan_data"), puis
     remet l'onglet Blancs par défaut avant de rendre la main (état de base)."""
     page.locator("#ex-tab-mes-lignes").click()

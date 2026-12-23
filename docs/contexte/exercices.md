@@ -1,9 +1,9 @@
 # AlChess — Statistiques Exercices/Drill (`stats.py`)
 
 Lire avant toute tâche touchant `nicsoft/modes/exercices/stats.py`, l'instrumentation
-de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points faibles ».
+de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes statistiques ».
 
-- **Code front** : l'écran Exercices/Drill/Mes lignes/Mes points faibles (JS) vit dans
+- **Code front** : l'écran Exercices/Drill/Mes lignes/Mes statistiques (JS) vit dans
   `nicsoft/web/static/app_exercices.js`, extrait d'`app.js` à l'issue #459 (étape 1 du
   découpage par écran) — jamais dans `app.js` lui-même désormais.
 - **Périmètre** : uniquement les lignes personnelles et les Drills (`ouverture.get("source")`
@@ -80,7 +80,7 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   `exLancerDrill()` lit l'état réel des 2 cases dans le DOM au moment du lancement, jamais une
   valeur en cache qui pourrait être désynchronisée.
 - **Remise à zéro par ligne** (`exercice_stats_reset` avec `scope: "line", source: <clé>`,
-  bouton par ligne dans « Mes points faibles », issue #449) : réutilise `ExerciceStats.reset`
+  bouton par ligne dans « Mes statistiques », issue #449) : réutilise `ExerciceStats.reset`
   avec un ensemble à une seule clé — mêmes garanties que la remise à zéro par groupe (positions
   partagées conservées si une autre ligne les rend encore possibles), `reset_at` global jamais
   modifié. Une ligne remise à zéro (seule ou via son groupe) redevient aussitôt « jamais jouée »
@@ -134,3 +134,22 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   2e ligne et perdrait l'indicateur). Corrige au passage un défaut préexistant :
   `exercice_retry` pendant `_wait_placement_adv` (attente du coup adverse) arrêtait la
   session au lieu de recommencer.
+- **Rafraîchissement de la liste « ★ Mes lignes » au retour d'un exercice/Drill et après
+  une remise à zéro** (issue #497) : les DEUX points d'entrée qui ramènent l'état à
+  "exercices" — `server.py::on_action` ("exercice_back" en `exercice_running`) et
+  `alchess.py::_handle_menu_action` (même atype, routé par `menu_queue`) —
+  renvoient désormais `_exercices_menu_payload()` (SEULE fonction qui construit les
+  données de la liste) au lieu d'un état nu ; `on_exercice_stats_reset` fait de même
+  après chaque remise à zéro (totale/groupe/ligne), en plus du bilan
+  `exercice_bilan_data` habituel. Fiable sans attendre l'arrêt du thread exercice : au
+  moment où "exercice_back" est traité, les stats de la ligne qui vient de s'arrêter
+  sont déjà sur disque (fin naturelle : `_finalize_line_stats` tourne avant l'écran de
+  fin ; abandon : aucune écriture, #448) et `_exercices_menu_payload()` relit toujours
+  le fichier. Côté client, `exRenderMesLignes` (app_exercices.js) vide et reconstruit
+  tout le DOM à chaque appel mais conserve désormais les cases cochées/l'état
+  "partiellement coché" des groupes (capturées juste avant, restaurées juste après) et
+  le défilement de la PAGE — capturé en continu par un listener `scroll` tant que
+  `#screen-exercices` est visible (`_exSavedScrollY`), jamais au moment de la
+  reconstruction elle-même : un aller-retour par un Drill cache cet écran
+  (`display:none`) le temps de la session, ce qui fait déjà redescendre
+  `window.scrollY` bien avant le retour.

@@ -1624,7 +1624,7 @@
   <div id="ex-drill-bar" class="ex-drill-bar">
     <span id="ex-drill-count" class="ex-drill-count"></span>
     <button class="btn ex-drill-btn-menu" data-action="back">← Menu</button>
-    <button class="btn" onclick="exOpenWeakpoints()" data-i18n="exercices.points_faibles.btn">📉 Mes points faibles</button>
+    <button class="btn" onclick="exOpenWeakpoints()" data-i18n="exercices.points_faibles.btn">📊 Mes statistiques</button>
     <label class="ex-drill-priority" data-i18n-title="exercices.drill.priorite_title" title="Les lignes et positions que vous ratez le plus souvent reviennent plus souvent, mais jamais seules — et tout redevient normal dès que vous les réussissez plusieurs fois de suite.">
       <input type="checkbox" id="ex-drill-priorite" onchange="exDrillSavePrioritizePref(this.checked)">
       <span data-i18n="exercices.drill.priorite">Jouer en priorité les lignes ratées</span>
@@ -1640,10 +1640,10 @@
 
 </div>
 
-<!-- ── Écran "Mes points faibles" (issue #442) — purement client ── -->
+<!-- ── Écran "Mes statistiques" (issue #442, renommé #497) — purement client ── -->
 <div id="screen-ex-weakpoints">
   <div style="display:flex; align-items:center; justify-content:space-between; width:100%; max-width:50rem;">
-    <div class="ex-titre" data-i18n="exercices.points_faibles.titre" style="margin:0;">Mes points faibles</div>
+    <div class="ex-titre" data-i18n="exercices.points_faibles.titre" style="margin:0;">Mes statistiques</div>
     <button class="btn btn-continuer" style="flex:0 0 auto; width:auto; margin:0;" onclick="exCloseWeakpoints()" data-i18n="exercices.points_faibles.fermer">← Retour</button>
   </div>
   <div id="ex-wp-toast" style="display:none; background:#2e7d32; color:#fff; padding:6px 12px; border-radius:6px; font-size:0.82rem; width:100%; max-width:50rem; box-sizing:border-box;"></div>
@@ -1651,7 +1651,7 @@
     <span id="ex-wp-periode" style="color:#8aa; font-size:0.8rem;"></span>
     <span style="display:flex; gap:8px; flex-shrink:0;">
       <button class="btn btn-reprendre" style="margin:0;" onclick="exCopierBilanTotal()" data-i18n="exercices.points_faibles.copier">📋 Copier le bilan</button>
-      <button class="btn" style="margin:0; background:#5a2a2a;" onclick="exResetAllConfirm()" data-i18n="exercices.points_faibles.reset_tout">🗑 Tout remettre à zéro</button>
+      <button class="btn" style="margin:0; background:#5a2a2a; color:#fff;" onclick="exResetAllConfirm()" data-i18n="exercices.points_faibles.reset_tout">🗑 Tout remettre à zéro</button>
     </span>
   </div>
   <textarea id="ex-wp-copy-fallback" readonly style="display:none; width:100%; max-width:50rem; height:8rem; box-sizing:border-box; background:#16213e; color:#cdd; border:1px solid #0f3460; border-radius:6px; font-family:monospace; font-size:0.78rem;"></textarea>

@@ -1,7 +1,7 @@
 """
 nicsoft/tests/e2e/test_issue448_points_faibles_condense_e2e.py — AlChess
 
-Issue #448, point 1 : l'écran « Mes points faibles » affiche désormais UNE
+Issue #448, point 1 : l'écran « Mes statistiques » affiche désormais UNE
 entrée compacte PAR LIGNE (réussites/essais + ses 5 erreurs les plus
 fréquentes), regroupée par groupe d'ouverture — plus une grande carte par
 POSITION ratée comme avant (issue #442), illisible après des dizaines de

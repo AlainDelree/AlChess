@@ -1,7 +1,7 @@
 """
 nicsoft/tests/e2e/test_issue453_points_faibles_bouton_ligne_e2e.py — AlChess
 
-Issue #453 : dans « Mes points faibles » (bilan condensé #448, bouton de
+Issue #453 : dans « Mes statistiques » (bilan condensé #448, bouton de
 remise à zéro par ligne #449), chaque entrée de ligne héritait de `.btn`
 (main.css, `display:block; width:100%`) sans override de largeur — même
 défaut que #447, mais sur le bouton de remise à zéro PAR LIGNE cette fois

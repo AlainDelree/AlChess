@@ -1,5 +1,5 @@
 /**
- * AlChess — écran Exercices / Drill / Mes lignes / Mes points faibles
+ * AlChess — écran Exercices / Drill / Mes lignes / Mes statistiques
  *
  * Extrait de app.js (issue #459, étape 1 du découpage #455/#457).
  * Chargé après app.js dans index.html. `socket` est déclaré dans app.js,
@@ -18,7 +18,7 @@ let _exOuvertures  = [];        // cache pour re-render au changement d'onglet
 // Statistiques Drill/lignes perso (issue #442) — map {source: résumé},
 // alimentée par socket.on("app_state") à chaque (ré)affichage de l'écran
 // Exercices ; _exBilanData = dernier bilan reçu (exercice_bilan_data) pour
-// l'écran "Mes points faibles" ; _exBilanCopie = presse-papiers déjà
+// l'écran "Mes statistiques" ; _exBilanCopie = presse-papiers déjà
 // rappelé depuis la dernière remise à zéro (pour le rappel de confirmation).
 let _exLigneStats  = {};
 let _exBilanData   = null;
@@ -544,7 +544,48 @@ function exOuvrirLigneSurLichess(o, eventName) {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
+// Position de défilement de la liste "★ Mes lignes" (issue #497) — mise à
+// jour en continu tant que #screen-exercices reste visible, PAS capturée au
+// moment de la reconstruction (trop tard : un aller-retour par un Drill
+// cache #screen-exercices entre-temps — display:none — le temps de la
+// session, et un contenu plus court pendant ce laps (#screen-exercice-running)
+// peut avoir déjà fait redescendre window.scrollY bien avant qu'on revienne
+// à la liste). Défilement de la PAGE (window), pas d'un conteneur interne :
+// #screen-exercices porte bien `overflow-y:auto` (main.css) mais `body` n'a
+// qu'un `min-height:100vh` (jamais de hauteur bornée) — sans ancêtre à
+// hauteur fixe au-dessus, cette règle ne crée donc jamais de barre de
+// défilement interne en pratique ; c'est la page elle-même qui défile.
+// getComputedStyle (pas style.display) : fiable que la visibilité vienne de
+// la feuille de style (état initial) ou d'un style inline posé par app.js.
+let _exSavedScrollY = 0;
+window.addEventListener("scroll", () => {
+  const scr = document.getElementById("screen-exercices");
+  if (scr && getComputedStyle(scr).display !== "none") _exSavedScrollY = window.scrollY;
+}, { passive: true });
+
+// Capture/restitution de la sélection Drill (cases cochées) autour d'une
+// reconstruction complète de la liste (retour d'un Drill, remise à zéro) —
+// exRenderMesLignes vide et reconstruit tout le DOM à chaque appel. Les
+// groupes repliés sont déjà conservés par ailleurs (_exMeslCollapsed,
+// persistant en localStorage) — rien à faire pour eux ici.
+function _exCaptureSelectionState() {
+  const checkedIds = new Set(
+    Array.from(document.querySelectorAll(".ex-drill-check:checked")).map(c => c.dataset.id)
+  );
+  return { checkedIds };
+}
+
+function _exRestoreSelectionState(state) {
+  if (!state || !state.checkedIds.size) return;
+  document.querySelectorAll(".ex-drill-check").forEach(c => {
+    if (state.checkedIds.has(c.dataset.id)) c.checked = true;
+  });
+  document.querySelectorAll(".ex-drill-group-check").forEach(cb => exDrillUpdateGroupCheck(cb.id));
+  exDrillUpdateCount();
+}
+
 function exRenderMesLignes(lignes) {
+  const _selState = _exCaptureSelectionState();
   _exMesLignes = lignes;
   _exGroupIdToName = {};
   const list = document.getElementById("ex-ouvertures-list");
@@ -657,6 +698,8 @@ function exRenderMesLignes(lignes) {
     list.appendChild(section);
   });
   exDrillUpdateCount();
+  _exRestoreSelectionState(_selState);
+  window.scrollTo(0, _exSavedScrollY);
 }
 
 function exDrillToggleGroup(groupId, checked) {
@@ -768,7 +811,7 @@ function exLancerDrill() {
   });
 }
 
-// ── Écran "Mes points faibles" (issue #442) ──────────────────────────────────
+// ── Écran "Mes statistiques" (issue #442) ──────────────────────────────────
 // Bilan des statistiques Drill/lignes perso : positions les plus ratées,
 // résumé par groupe, copie presse-papiers, remise à zéro. Écran purement
 // client (jamais piloté par app_state, voir socket.on("app_state") plus
@@ -953,7 +996,7 @@ function exRenderBilan(data) {
         <button class="btn" style="margin:0; padding:4px 8px; font-size:0.72rem; background:#0f3460;"
           onclick="exCopyGroupBilan('${groupId}')" data-i18n-title="exercices.points_faibles.copier"
           title="${esc(t("exercices.points_faibles.copier"))}">📋</button>
-        <button class="btn" style="margin:0; padding:4px 8px; font-size:0.72rem; background:#5a2a2a;"
+        <button class="btn" style="margin:0; padding:4px 8px; font-size:0.72rem; background:#5a2a2a; color:#fff;"
           onclick="exResetGroupConfirm('${groupId}')">${esc(t("exercices.points_faibles.reset_groupe"))}</button>
       </span>`;
     wrap.appendChild(header);
@@ -983,7 +1026,7 @@ function _exRenderLigneBilan(l) {
   // (issue #453 — même défaut que #447) — flex:0 0 auto + width:auto en priorité
   // sur .btn via le style inline, même motif que le bouton 📋 d'en-tête de groupe
   // plus haut dans ce fichier.
-  resetBtn.style.cssText = "display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:auto; margin:0; padding:0.2em 0.4em; font-size:0.85rem; line-height:1; background:#5a2a2a;";
+  resetBtn.style.cssText = "display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:auto; margin:0; padding:0.2em 0.4em; font-size:0.85rem; line-height:1; background:#5a2a2a; color:#fff;";
   resetBtn.textContent = "🗑";
   resetBtn.title = t("exercices.points_faibles.reset_ligne");
   resetBtn.setAttribute("data-i18n-title", "exercices.points_faibles.reset_ligne");

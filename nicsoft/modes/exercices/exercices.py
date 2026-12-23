@@ -1658,7 +1658,7 @@ _DRILL_PRIORITY_DECAY = 0.4
 # qu'un coup différent du coup préparé soit annoncé « bon coup aussi »
 # plutôt que compté comme une erreur — décision d'Alain : la ligne préparée
 # reste exigée pour continuer, seules les statistiques (poids des lignes,
-# "Mes points faibles", "réussie sans faute") ne doivent pas être gonflées
+# "Mes statistiques", "réussie sans faute") ne doivent pas être gonflées
 # par un coup qui n'était pas vraiment une faute. Constante nommée pour
 # rester facile à ajuster.
 BON_COUP_AUSSI_SEUIL_PIONS = 0.3
@@ -1829,7 +1829,7 @@ class DrillSession(ExerciceSession):
         l'ensemble des lignes du groupe partageant le même préfixe de coups
         (ExerciceSession._stats_possible_lines ci-dessus), qui faisait
         apparaître une même erreur sous CHAQUE ligne passant par cette
-        position dans « Mes points faibles », même quand une seule ligne
+        position dans « Mes statistiques », même quand une seule ligne
         était réellement en cours (issue #456, bug n°2)."""
         ligne = self._current_line_ligne
         if ligne is None:

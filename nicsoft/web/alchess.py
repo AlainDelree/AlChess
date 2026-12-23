@@ -710,7 +710,11 @@ def _handle_menu_action(action):
     elif atype == "start_drill":
         gm.start_drill(action)
     elif atype in ("exercice_back",):
-        set_app_state("exercices")
+        # Chiffres à jour tout de suite dans la liste (issue #497) — même
+        # payload que server.py::on_action pour "exercice_back" en
+        # exercice_running (même source unique _exercices_menu_payload()).
+        from nicsoft.core.game_manager_modes.exercices import _exercices_menu_payload
+        set_app_state("exercices", _exercices_menu_payload())
         send_event("exercice_back", {})
     elif atype == "back":
         set_app_state("menu")

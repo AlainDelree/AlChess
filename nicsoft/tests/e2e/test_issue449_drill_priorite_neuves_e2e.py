@@ -7,7 +7,7 @@ Issue #449, écran Exercices / onglet ★ Mes lignes :
     dans l'action "start_drill" (champ prioritize_new), combinable avec
     #ex-drill-priorite (prioritize_missed) ;
   - bouton d'aide « ? » commun aux deux cases (modal informatif) ;
-  - bouton de remise à zéro par LIGNE dans l'écran « Mes points faibles ».
+  - bouton de remise à zéro par LIGNE dans l'écran « Mes statistiques ».
 
 Retenue d'un lancement d'AlChess à l'autre CÔTÉ SERVEUR (data/config.json,
 drill_prioritize_new, issue #478 — remplace l'ancien localStorage, lié à
@@ -222,7 +222,7 @@ def test_aide_affiche_les_deux_regles_sans_jargon(mes_lignes_state):
     page.wait_for_selector("#modal-overlay.open", state="hidden", timeout=5000)
 
 
-# ── Remise à zéro d'UNE ligne, dans « Mes points faibles » ─────────────────
+# ── Remise à zéro d'UNE ligne, dans « Mes statistiques » ─────────────────
 
 def _montrer_points_faibles(page, data):
     page.evaluate(

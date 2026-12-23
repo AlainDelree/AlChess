@@ -65,13 +65,17 @@ Les vérifications minimales avant de continuer à travailler.
 □ Mes lignes → replier un groupe → retour menu → rouvrir Exercices → reste replié
 □ Mes lignes → jouer une ligne perso avec une erreur → fin de ligne → bilan "erreurs/essais" affiché dans le cadre de fin
 □ Mes lignes → carte d'une ligne déjà jouée → indication "jouée N fois — M sans faute — durée"
-□ Mes lignes → "📉 Mes points faibles" → écran s'ouvre, une entrée par ligne jouée (réussites/essais + top 5 erreurs), triées de la plus ratée à la moins ratée
-□ Mes points faibles → déplier une erreur d'une ligne → mini échiquier apparaît, replier → disparaît
-□ Mes points faibles → "📋 Copier le bilan" → message de confirmation (ou zone de texte de secours)
-□ Mes points faibles → 📋 d'un seul groupe → texte copié ne contient que ce groupe
-□ Mes points faibles → "🗑 Tout remettre à zéro" → confirmation → statistiques à 0, date de remise à zéro affichée
+□ Mes lignes → "📊 Mes statistiques" → écran s'ouvre, une entrée par ligne jouée (réussites/essais + top 5 erreurs), triées de la plus ratée à la moins ratée
+□ Mes statistiques → déplier une erreur d'une ligne → mini échiquier apparaît, replier → disparaît
+□ Mes statistiques → "📋 Copier le bilan" → message de confirmation (ou zone de texte de secours)
+□ Mes statistiques → 📋 d'un seul groupe → texte copié ne contient que ce groupe
+□ Mes statistiques → "🗑 Tout remettre à zéro" → confirmation → statistiques à 0, date de remise à zéro affichée ; texte des 3 boutons de remise à zéro bien lisible (pas de texte noir sur fond brun)
 □ Drill → terminer une ligne → grand V translucide visible sur l'échiquier, disparaît seul ou à la ligne suivante
-□ Drill → quitter une ligne avant sa fin (retour menu) → aucune trace dans Mes points faibles (ni essai, ni erreur)
+□ Drill → quitter une ligne avant sa fin (retour menu) → aucune trace dans Mes statistiques (ni essai, ni erreur)
+□ Mes lignes → cocher 2-3 lignes dans un groupe → lancer un Drill → terminer une ligne → "← Menu" → chiffres de la carte ET du groupe à jour, cases encore cochées, compteur "N / M" correct
+□ Mes lignes → cocher des lignes → lancer un Drill → abandonner (retour menu en cours de ligne) → chiffres inchangés (pas de passage compté), cases encore cochées
+□ Mes statistiques → "🗑 Tout remettre à zéro" → fermer l'écran ("← Retour") → liste "Mes lignes" à jour (groupes et lignes à 0, 🔥 disparu), sans repasser par le menu
+□ Mes statistiques → remettre un seul groupe ou une seule ligne à zéro → fermer l'écran → seuls les chiffres de ce groupe/cette ligne sont retombés à 0 dans la liste
 ```
 
 ### Retranscription

@@ -1669,7 +1669,7 @@ socket.on("app_state", (data) => {
   if (data.state === "finales") finaleRenderListes(data);
   if (data.state === "finale_playing") finaleInitPlaying(data);
 
-  // Écran "Mes points faibles" (issue #442) : purement client, jamais
+  // Écran "Mes statistiques" (issue #442) : purement client, jamais
   // piloté par app_state — on le referme dès qu'on quitte Exercices pour
   // éviter qu'il reste affiché par-dessus un autre écran.
   if (data.state !== "exercices") {

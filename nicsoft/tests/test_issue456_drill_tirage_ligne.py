@@ -1,7 +1,7 @@
 """
 nicsoft/tests/test_issue456_drill_tirage_ligne.py — AlChess
 
-Issue #456 : Drill et « Mes points faibles » — rapport de clôture : point 1
+Issue #456 : Drill et « Mes statistiques » — rapport de clôture : point 1
 (tirage déséquilibré, avec en indice supplémentaire les lignes jamais
 finies) et point 2 (erreur dupliquée) de l'issue, séparés ici en 3
 mécanismes de correction distincts pour plus de clarté.
@@ -30,7 +30,7 @@ mécanismes de correction distincts pour plus de clarté.
    coups joués — correct pour une ligne perso seule (une seule ligne
    possible), mais pour un Drill multi-lignes cela listait TOUTES les
    lignes du groupe encore possibles à une position partagée, dupliquant
-   une même erreur sous chacune d'elles dans « Mes points faibles ». La
+   une même erreur sous chacune d'elles dans « Mes statistiques ». La
    correction (DrillSession._stats_possible_lines, surchargée) renvoie
    toujours EXACTEMENT la ligne tirée pour ce passage.
 
@@ -211,7 +211,7 @@ def test_erreurs_sur_meme_position_partagee_restent_isolees_par_passage(isole_st
     désormais `line_keys` à une seule entrée (la ligne réellement tirée ce
     jour-là), jamais la liste de toutes les lignes dont le préfixe
     correspondait encore. Chaque ligne ne voit donc que SES PROPRES
-    erreurs dans « Mes points faibles », et remettre à zéro l'une d'elles
+    erreurs dans « Mes statistiques », et remettre à zéro l'une d'elles
     n'efface jamais celles de l'autre."""
     es = ex_stats.ExerciceStats.load()
     pos_key = "sharedpos"

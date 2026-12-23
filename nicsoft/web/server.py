@@ -786,9 +786,17 @@ def on_action(data):
         threading.Thread(target=check_lichess_puzzle_dashboard, daemon=True).start()
         threading.Thread(target=check_lichess_puzzle_daily_counts, daemon=True).start()
         return
-    # Retour sélection exercices — même pattern que back_menu
+    # Retour sélection exercices — même pattern que back_menu. Chiffres de
+    # la liste (groupes/lignes/🔥) à jour tout de suite (issue #497) : à cet
+    # instant, les statistiques de la ligne qui vient de s'arrêter sont déjà
+    # sauvegardées (fin naturelle : _finalize_line_stats tourne dans le
+    # thread exercice AVANT l'écran de fin ; abandon : aucune écriture) —
+    # _exercices_menu_payload() lit toujours le fichier à jour. Évite de
+    # dépendre du nettoyage du thread exercice (_run_exercice/_run_drill),
+    # qui ne renverrait plus rien puisque l'état est déjà "exercices" ici.
     if atype == "exercice_back" and _app_state == "exercice_running":
-        set_app_state("exercices")
+        from nicsoft.core.game_manager_modes.exercices import _exercices_menu_payload
+        set_app_state("exercices", _exercices_menu_payload())
         action_queue.put(data)  # arrêter le thread exercice proprement
         return
     # Reconnexion échiquier — traitée directement, quel que soit l état
@@ -1607,7 +1615,7 @@ def on_explorer_get_list(_data):
 
 @socketio.on("exercice_bilan_get")
 def on_exercice_bilan_get(data):
-    """Bilan « Mes points faibles » (issue #442, condensé par ligne depuis
+    """Bilan « Mes statistiques » (issue #442, condensé par ligne depuis
     #448) : réussites/essais + 5 erreurs les plus fréquentes par ligne,
     groupées par ouverture, dans la locale demandée par le client. Un champ
     "groupe" (envoyé par le bouton 📋 d'un groupe précis, exCopyGroupBilan
@@ -1653,6 +1661,17 @@ def on_exercice_stats_reset(data):
         exstats.reset(None)
     report = ex_stats.build_report(exstats, mes_lignes, locale)
     emit("exercice_bilan_data", report)
+    # Rafraîchit aussi la liste "Mes lignes" derrière l'écran du bilan
+    # (issue #497) — même source unique que l'arrivée sur l'écran
+    # Exercices (_exercices_menu_payload()) ; état inchangé ("exercices"),
+    # seul le payload (chiffres/🔥 à jour) importe ici. Pas de flicker
+    # visible : l'écran "Mes statistiques" reste au premier plan tant que
+    # exCloseWeakpoints() n'a pas été cliqué. Rien à renvoyer si
+    # l'utilisateur a déjà quitté l'écran Exercices entre-temps (course
+    # rare) — jamais forcer un retour à "exercices" depuis un autre écran.
+    if _app_state == "exercices":
+        from nicsoft.core.game_manager_modes.exercices import _exercices_menu_payload
+        set_app_state("exercices", _exercices_menu_payload())
 
 
 def _emit_explorer_explanation(sid, state, language, my_gen=0):
