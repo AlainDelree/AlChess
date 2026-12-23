@@ -278,6 +278,22 @@ class SessionRepetition:
             return "diverge"
         return "refuse"
 
+    def reprise_atteint_frontiere(self) -> None:
+        """Issue #502, point 2 : à appeler par l'appelant (sans filet
+        seulement) quand « Reprendre mon coup » ramène EXACTEMENT à la
+        position d'avant l'écart (`len(partie.board.move_stack) ==
+        partie.coups_herites`, voir core/game_manager_modes/finales.py) —
+        remet la session sur la recette (point 16, déjà fait par
+        l'appelant avant #502) ET retire de `coups_alain_joues` le coup de
+        l'écart lui-même, compté au moment de la divergence
+        (`jouer_coup_alain` ci-dessus) mais plus un coup réellement joué
+        par Alain une fois qu'on est revenu pile avant lui. L'erreur et
+        l'aide déjà comptées (`erreurs`/`aides`) ne sont JAMAIS touchées
+        ici — seul ce compteur distinct."""
+        self.diverged = False
+        self.cursor_divergence = None
+        self.coups_alain_joues = max(0, self.coups_alain_joues - 1)
+
     def enregistrer_verdict(self, verdict: str | None) -> None:
         """Guidée seulement (point 17) — appelé par l'appelant une fois le
         verdict d'un coup refusé calculé (point 10), SEULEMENT s'il n'est
