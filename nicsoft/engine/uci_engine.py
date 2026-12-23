@@ -227,17 +227,36 @@ class EngineManager(EngineAnalysisMixin):
                 return None
 
     def quit(self) -> None:
-        """Arrête proprement les deux instances du moteur."""
-        for engine in [self._engine_play, self._engine_eval]:
-            if engine:
+        """Arrête proprement les deux instances du moteur.
+
+        Issue #489 : acquiert `_lock_play`/`_lock_eval` avant de fermer
+        chaque instance — un appel `play()`/`analyse()` encore en vol sur
+        un autre fil (ex. `_IndiceCoordinator` du mode Finales, ou
+        désormais le jugement du coup manqué, tous deux dans un fil démon
+        jamais joint) tenait déjà ce verrou pendant toute sa durée, mais
+        `quit()` fermait directement la même instance SANS le prendre :
+        `chess.engine.SimpleEngine` n'est pas documenté thread-safe pour un
+        tel croisement, repéré (jamais corrigé) par le rapport de clôture
+        de l'issue #487. Un appel encore en vol fait maintenant simplement
+        attendre `quit()` jusqu'à sa fin (toujours bornée dans le temps —
+        `chess.engine.Limit`, jamais une attente indéfinie), plutôt que de
+        fermer le process UCI sous lui."""
+        with self._lock_play:
+            if self._engine_play:
                 try:
-                    engine.quit()
+                    self._engine_play.quit()
                 except Exception:
                     # nettoyage best-effort en fin de vie : le moteur peut déjà
                     # être arrêté/mort (EngineTerminatedError), ne pas répondre
                     # à temps (TimeoutError) ou échouer pour une raison OS
                     # diverse — sans conséquence fonctionnelle ici, mais tracé
                     # pour le debug.
-                    logger.debug("Échec quit() sur moteur UCI", exc_info=True)
-        self._engine_play = None
-        self._engine_eval = None
+                    logger.debug("Échec quit() sur moteur UCI (jeu)", exc_info=True)
+                self._engine_play = None
+        with self._lock_eval:
+            if self._engine_eval:
+                try:
+                    self._engine_eval.quit()
+                except Exception:
+                    logger.debug("Échec quit() sur moteur UCI (évaluation)", exc_info=True)
+                self._engine_eval = None

@@ -54,6 +54,18 @@ corrigés au moins une fois dans ChessCoach :
   (indépendant du trait, même principe que `_finale_restricted_king_squares`
   côté ChessCoach, réimplémenté ici à partir de `chess.BB_KING_ATTACKS`,
   une constante publique de python-chess).
+- **« Montrer le coup que j'aurais dû jouer »** (issue #489) : jugement du
+  dernier coup d'Alain (`juger_coup_fn`, injecté — voir finale_coup_du.py),
+  calculé en DEUX TEMPS pour ne jamais retarder l'affichage de son coup
+  (voir `jouer_coup_alain_seul`/`juger_dernier_coup_alain` ci-dessous).
+  Trace permanente par coup (`coup_du`, parallèle à `coups_san`) ET
+  affichage courant (`dernier_coup_du`, persiste pendant la réflexion de
+  l'ordinateur, jamais au-delà du coup SUIVANT d'Alain) — les deux sont
+  vidés par « Reprendre mon coup »/« Camps inversés », même comportement
+  que ChessCoach (`_finaleApplyRevert` y appelle aussi
+  `_finaleClearHintEtCoupDu()`) plutôt que celui qu'on pourrait attendre
+  d'un simple "reste affiché pour qu'Alain puisse le rejouer" (voir
+  docs/contexte/finales.md).
 
 Notation : `san_ep()` partout (coups en anglais, prise en passant notée).
 """
@@ -146,7 +158,9 @@ class PartieFinale:
     injecté par l'appelant (même principe que les autres modules du
     paquet) : jamais aucun moteur réel importé ici."""
 
-    def __init__(self, fen: str, camp_alain: str, camps_inverses: bool, jouer_fn) -> None:
+    def __init__(
+        self, fen: str, camp_alain: str, camps_inverses: bool, jouer_fn, juger_coup_fn=None,
+    ) -> None:
         # Conservé pour "Camps inversés" (issue #484) : relance la finale
         # depuis cette même position de départ, jamais recalculé depuis
         # self.board (qui avance au fil de la partie).
@@ -164,7 +178,26 @@ class PartieFinale:
         self._camp_alain_base = camp_depuis_str(camp_alain)
         self.camps_inverses = bool(camps_inverses)
         self._jouer_fn = jouer_fn
+        # Issue #489 : juger_coup_fn(fen_avant, move) -> dict | None — None
+        # par défaut (jamais aucun jugement), pour les appelants/tests
+        # antérieurs à cette issue qui ne le fournissent pas.
+        self._juger_coup_fn = juger_coup_fn or (lambda fen_avant, move: None)
         self.coups_san: list[str] = []
+        # Parallèle à coups_san (même index, même longueur) — None pour
+        # tout coup de l'adversaire ou tout coup d'Alain non fautif/non
+        # inutile (voir _pousser_coup/jouer_coup_alain_seul).
+        self.coup_du: list[dict | None] = []
+        # Affichage COURANT (case rouge + ligne d'état) : persiste pendant
+        # la réflexion de l'ordinateur, jusqu'au coup SUIVANT d'Alain (voir
+        # docstring de module) — distinct de coup_du, qui garde la trace de
+        # TOUS les coups passés pour la liste.
+        self.dernier_coup_du: dict | None = None
+        # Jeton du jugement en attente (issue #489, voir
+        # juger_dernier_coup_alain) — (fen_avant, move, index dans coup_du)
+        # posé par jouer_coup_alain_seul, consommé UNE SEULE FOIS par
+        # l'appelant APRÈS avoir affiché le coup d'Alain (jamais avant,
+        # pour ne jamais retarder cet affichage).
+        self._jugement_en_attente: tuple[str, chess.Move, int] | None = None
         self.fin: dict | None = None
         self.cinquante_coups: dict | None = None
         # Coups joués par ALAIN seul (jamais ceux de l'adversaire, y compris
@@ -196,6 +229,9 @@ class PartieFinale:
         self.camps_inverses = bool(valeur)
         self.board = chess.Board(self._fen_depart)
         self.coups_san = []
+        self.coup_du = []
+        self.dernier_coup_du = None
+        self._jugement_en_attente = None
         self.fin = None
         self.cinquante_coups = None
         self._coups_alain_joues = 0
@@ -203,10 +239,11 @@ class PartieFinale:
             self._jouer_coup_adversaire()
         return True
 
-    def _pousser_coup(self, move: chess.Move) -> None:
+    def _pousser_coup(self, move: chess.Move, jugement: dict | None = None) -> None:
         san = san_ep(self.board, move)
         self.board.push(move)
         self.coups_san.append(san)
+        self.coup_du.append(jugement)
         self.fin = etat_fin_partie(self.board)
         self._mettre_a_jour_cinquante_coups()
 
@@ -245,9 +282,47 @@ class PartieFinale:
         if move not in self.board.legal_moves:
             return {**self.etat(), "erreur": "coup_illegal"}
 
+        fen_avant = self.board.fen()
         self._pousser_coup(move)
         self._coups_alain_joues += 1
+        # Issue #489 : jugement calculé PLUS TARD par
+        # juger_dernier_coup_alain (appelant) — jamais ici, un appel moteur
+        # à cet endroit retarderait l'affichage de CE coup (etat(),
+        # retourné juste en dessous), ce que l'issue interdit explicitement.
+        # L'affichage courant de la faute précédente disparaît dès
+        # maintenant (coup SUIVANT d'Alain), avant même que le nouveau
+        # jugement ne soit prêt.
+        self.dernier_coup_du = None
+        self._jugement_en_attente = (fen_avant, move, len(self.coup_du) - 1)
         return self.etat()
+
+    def juger_dernier_coup_alain(self) -> dict | None:
+        """À appeler par l'appelant APRÈS avoir affiché le coup d'Alain
+        (jamais avant — voir jouer_coup_alain_seul ci-dessus), avant la
+        réponse de l'adversaire (ou juste après une fin de partie sur son
+        coup, qui peut aussi être jugée) : calcule le jugement (tables ou
+        moteur, voir finale_coup_du.py) et le mémorise (coup_du ET
+        dernier_coup_du). Jeton à usage unique
+        (self._jugement_en_attente, posé par jouer_coup_alain_seul) : sans
+        effet si la partie a changé depuis (« Reprendre mon coup »/« Camps
+        inversés » reçus entre-temps, sous le même partie_lock — l'index
+        ne correspond alors plus au même coup, ou a disparu) — jamais un
+        jugement recalculé ou réappliqué à une position périmée."""
+        attente = self._jugement_en_attente
+        self._jugement_en_attente = None
+        if attente is None:
+            return None
+        fen_avant, move, index = attente
+        if index >= len(self.coup_du) or self.coup_du[index] is not None:
+            return None
+        jugement = None
+        try:
+            jugement = self._juger_coup_fn(fen_avant, move)
+        except Exception:
+            jugement = None
+        self.coup_du[index] = jugement
+        self.dernier_coup_du = jugement
+        return jugement
 
     def jouer_coup_adversaire(self) -> dict:
         """Joue la réponse de l'adversaire (pleine force, injecté) si la
@@ -264,17 +339,26 @@ class PartieFinale:
     def jouer_coup_alain(self, move: chess.Move) -> dict:
         """Joue le coup d'Alain, puis — si la partie continue — le coup de
         l'adversaire (pleine force, injecté). Retourne l'état (voir etat()),
-        avec une clé "erreur" en plus si le coup n'a pas été joué."""
+        avec une clé "erreur" en plus si le coup n'a pas été joué. Issue
+        #489 : appelle aussi juger_dernier_coup_alain() entre les deux,
+        pour que ce raccourci (appelants qui n'ont pas besoin de séparer
+        les deux coups, ex. tests) reste cohérent avec jouer_coup_alain_seul
+        + jouer_coup_adversaire appelés séparément."""
         etat = self.jouer_coup_alain_seul(move)
         if "erreur" in etat:
             return etat
+        self.juger_dernier_coup_alain()
         return self.jouer_coup_adversaire()
 
     def reprendre_mon_coup(self) -> bool:
         """Annule le dernier coup complet d'Alain (son coup, puis la
         réponse de l'adversaire si elle a suivi) — refusé (False, sans
         effet) s'il n'y a encore aucun coup d'Alain dans l'historique (ex.
-        seule l'ouverture de trait de l'adversaire a été jouée)."""
+        seule l'ouverture de trait de l'adversaire a été jouée). Issue
+        #489 : vide aussi la trace du jugement du coup annulé (coup_du) et
+        l'affichage courant (dernier_coup_du) — même comportement que
+        ChessCoach (voir docstring de module), jamais conservé pour
+        qu'Alain le rejoue."""
         if not self.coups_san:
             return False
         a_annuler = 2 if self.board.turn == self.camp_alain else 1
@@ -283,8 +367,11 @@ class PartieFinale:
         for _ in range(a_annuler):
             self.board.pop()
             self.coups_san.pop()
+            self.coup_du.pop()
         self._coups_alain_joues -= 1
         self.fin = None
+        self.dernier_coup_du = None
+        self._jugement_en_attente = None
         self._mettre_a_jour_cinquante_coups()
         return True
 
@@ -310,11 +397,19 @@ class PartieFinale:
             "fin": self.fin,
             "cinquante_coups": self.cinquante_coups,
             "hachures": cases_hachurees(self.board, self.camp_perdant),
+            # Issue #489 : trace permanente par coup (parallèle à "coups",
+            # même index) et affichage courant — voir docstring de module.
+            "coup_du": list(self.coup_du),
+            "dernier_coup_du": self.dernier_coup_du,
         }
 
 
-def nouvelle_partie(entree_finale: dict, camps_inverses: bool, jouer_fn) -> PartieFinale:
+def nouvelle_partie(
+    entree_finale: dict, camps_inverses: bool, jouer_fn, juger_coup_fn=None,
+) -> PartieFinale:
     """Construit une PartieFinale à partir d'une entrée de bibliothèque
     (nicsoft.modes.finales.finales.get_finales(), champs "fen"/"camp_alain")
     — voir PartieFinale pour le détail des règles appliquées."""
-    return PartieFinale(entree_finale["fen"], entree_finale["camp_alain"], camps_inverses, jouer_fn)
+    return PartieFinale(
+        entree_finale["fen"], entree_finale["camp_alain"], camps_inverses, jouer_fn, juger_coup_fn,
+    )

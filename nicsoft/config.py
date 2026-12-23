@@ -95,3 +95,11 @@ FINALE_IMPORT_SEUIL_NULLE_CP = 30
 # celle du coup de la recette — même valeur que ChessCoach (délibérément
 # distincte de FINALE_ADVERSAIRE_VARIE_MARGE_CP, deux décisions différentes).
 FINALE_REPETITION_MARGE_CP = 30
+
+# Case "Montrer le coup que j'aurais dû jouer" (issue #489) : verdict
+# "gagnant mais inutile" (tables Syzygy, coup qui garde le gain mais dont la
+# distance corrigée — ou, pour un coup de pion/une prise, la distance de la
+# phase suivante, voir syzygy_tables.distance_corrigee — dépasse celle du
+# meilleur coup de plus que ce seuil, en DEMI-COUPS). Même nom/valeur que
+# ChessCoach (FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS).
+FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS = 6

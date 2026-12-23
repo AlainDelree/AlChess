@@ -17,6 +17,7 @@
 let _finaleCampAlain        = "w";    // couleur d'Alain ("w"/"b") — lue depuis finale_etat
 let _finaleHachures         = true;   // case « Hachures », mémorisée côté serveur (config.json, #478/#481/#484)
 let _finaleIndice           = false;  // case « Indice : coup à jouer », mémorisée côté serveur (config.json, #487)
+let _finaleCoupDu           = true;   // case « Montrer le coup que j'aurais dû jouer », mémorisée côté serveur (config.json, #489)
 let _finaleAdversaireVarie  = true;   // case « Défenses variées de l'adversaire », mémorisée côté serveur (config.json, #487)
 let _finaleCinquanteAffiche = false;  // le bandeau de nulle des 50 coups ne s'affiche qu'une fois par épisode
 let _finaleLastEtat         = null;
@@ -46,6 +47,22 @@ function finaleToggleIndice(checked) {
   socket.emit("config_save", { finales_indice: _finaleIndice });
   if (!_finaleIndice) finaleMarkIndice(null);
   sendAction({ type: "finale_indice_toggle", value: _finaleIndice });
+}
+
+// ── Réglage « Montrer le coup que j'aurais dû jouer » (config.json, issue
+// #489) : relu FRAIS par le serveur à chaque coup d'Alain (même principe
+// que « Défenses variées », ci-dessous) — aucun calcul tables/moteur côté
+// serveur tant qu'elle reste décochée. Décochée : masque tout de suite la
+// case rouge ET les parenthèses déjà affichées, sans attendre le serveur
+// (même esprit que finaleToggleIndice — jamais un flash du dernier état
+// avant que le prochain finale_etat ne confirme la case décochée).
+function finaleToggleCoupDu(checked) {
+  _finaleCoupDu = !!checked;
+  socket.emit("config_save", { finales_coup_du: _finaleCoupDu });
+  if (_finaleLastEtat) {
+    finaleMarkCoupDu(_finaleCoupDu ? _finaleLastEtat.dernier_coup_du : null);
+    finaleRenderMoves(_finaleLastEtat.coups || [], _finaleLastEtat.camp_depart, _finaleLastEtat.fullmove_depart, _finaleLastEtat.coup_du || []);
+  }
 }
 
 // ── Réglage « Défenses variées de l'adversaire » (config.json, issue #487) ──
@@ -189,6 +206,22 @@ function finaleMarkIndice(uciMove) {
   });
 }
 
+// « Montrer le coup que j'aurais dû jouer » (issue #489) : `jugement` est
+// PartieFinale.etat()["dernier_coup_du"] ({"coup_uci","coup_san","raison"}
+// ou null) — jamais affiché si la case est décochée, même si le serveur en
+// a transmis un (voir finaleToggleCoupDu). Style propre ("finale-coup-du",
+// main.css), distinct du bleu de l'indice, des hachures ET de sq-error.
+function finaleMarkCoupDu(jugement) {
+  document.querySelectorAll('#finale-board .finale-coup-du').forEach(sq => sq.classList.remove("finale-coup-du"));
+  if (!_finaleCoupDu || !jugement || !jugement.coup_uci) return;
+  const from = jugement.coup_uci.slice(0, 2);
+  const to   = jugement.coup_uci.slice(2, 4);
+  [from, to].forEach(alg => {
+    const sq = document.getElementById(`finale-sq-${_algToCoord(alg)}`);
+    if (sq) sq.classList.add("finale-coup-du");
+  });
+}
+
 // Indicateur "l'ordinateur réfléchit" (#482/#487) : place réservée dans le
 // panneau (main.css, min-height) — visibility plutôt que display, pour que
 // son apparition/disparition À CHAQUE coup ne déplace jamais les boutons
@@ -234,6 +267,7 @@ function finaleInitPlaying(data) {
   if (movesList) movesList.innerHTML = "";
   finaleMarkReflexion(false);
   finaleMarkIndice(null);
+  finaleMarkCoupDu(null);
   const reprendreBtn = document.getElementById("finale-reprendre-btn");
   if (reprendreBtn) reprendreBtn.disabled = false;
   if (typeof data.hachures_pref === "boolean") _finaleHachures = data.hachures_pref;
@@ -242,6 +276,9 @@ function finaleInitPlaying(data) {
   if (typeof data.indice_pref === "boolean") _finaleIndice = data.indice_pref;
   const chkIndice = document.getElementById("finale-playing-indice");
   if (chkIndice) chkIndice.checked = _finaleIndice;
+  if (typeof data.coup_du_pref === "boolean") _finaleCoupDu = data.coup_du_pref;
+  const chkCoupDu = document.getElementById("finale-playing-coup-du");
+  if (chkCoupDu) chkCoupDu.checked = _finaleCoupDu;
   if (typeof data.adversaire_varie_pref === "boolean") _finaleAdversaireVarie = data.adversaire_varie_pref;
   const chkAdvVarie = document.getElementById("finale-playing-adversaire-varie");
   if (chkAdvVarie) chkAdvVarie.checked = _finaleAdversaireVarie;
@@ -344,7 +381,17 @@ function finaleRefuserNulle() {
 // PartieFinale.etat()) — jamais déduits du seul index dans la liste, sinon
 // "1... Kd7 2. Kd5 Ke7" (Noirs au trait au départ) s'affiche à tort
 // "1. Kd7 Kd5 2. Ke7 Ke5".
-function finaleRenderMoves(coups, campDepart, fullmoveDepart) {
+// Issue #489 : clé i18n de l'infobulle selon "raison" — imprécision/erreur/
+// gaffe réutilisent les clés déjà traduites de l'écran d'analyse après
+// partie (feedback.*, jamais dupliquées ici), seul "gagnant_mais_inutile"
+// (verdict technique propre aux tables Syzygy, absent de ce classement) a
+// sa propre clé.
+function _finaleRaisonCoupDuKey(raison) {
+  if (raison === "gagnant_mais_inutile") return "finales.coup_du.raison.gagnant_mais_inutile";
+  return "feedback." + raison;
+}
+
+function finaleRenderMoves(coups, campDepart, fullmoveDepart, coupDu) {
   const list = document.getElementById("finale-moves-list");
   if (!list) return;
   list.innerHTML = "";
@@ -363,7 +410,17 @@ function finaleRenderMoves(coups, campDepart, fullmoveDepart) {
     // Couleur contrastée sur le fond clair de .card (#c2d4e8) — #cdd
     // (ancienne valeur) y était presque illisible (ratio ~1.1:1, #482).
     span.style.cssText = "display:inline-block; margin-right:0.6rem; color:#1a2a3a;";
-    span.textContent = prefixe + san;
+    let texte = prefixe + san;
+    // « Montrer le coup que j'aurais dû jouer » (issue #489) : bon coup
+    // entre parenthèses + infobulle, case décochée = rien (même esprit que
+    // finaleMarkCoupDu, jamais affiché si _finaleCoupDu est faux, même si
+    // le serveur a bien transmis la trace).
+    const jugement = _finaleCoupDu ? (coupDu || [])[i] : null;
+    if (jugement && jugement.coup_san) {
+      texte += ` (${jugement.coup_san})`;
+      span.title = t(_finaleRaisonCoupDuKey(jugement.raison));
+    }
+    span.textContent = texte;
     list.appendChild(span);
   });
   // Défilement interne qui suit le dernier coup (issue #487, hauteur
@@ -394,7 +451,14 @@ socket.on("finale_etat", (data) => {
   // un éventuel nouveau "finale_indice" (qui ne revient que si la case
   // est cochée ET que c'est de nouveau au trait d'Alain).
   finaleMarkIndice(null);
-  finaleRenderMoves(data.coups || [], data.camp_depart, data.fullmove_depart);
+  // « Montrer le coup que j'aurais dû jouer » (issue #489) : affichage
+  // courant (case rouge) tiré de data.dernier_coup_du — PartieFinale ne le
+  // transmet jamais pour une position périmée (voir finale_partie.py et
+  // docs/contexte/finales.md), donc toujours à jour ici, y compris quand
+  // il vaut encore null juste après le coup d'Alain (jugement pas encore
+  // calculé, voir core/game_manager_modes/finales.py::_run_finale).
+  finaleMarkCoupDu(data.dernier_coup_du);
+  finaleRenderMoves(data.coups || [], data.camp_depart, data.fullmove_depart, data.coup_du || []);
   finaleRenderFin(data.fin);
   finaleRenderCinquanteCoups(data.cinquante_coups);
   if (_virtualMode) _virtSyncChess(data.fen);

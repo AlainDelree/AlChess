@@ -2513,7 +2513,7 @@
            défense" ne serait pas vrai pour toute finale fournie, ex. une
            future entrée Philidor où Alain défend déjà au départ — voir
            docs/contexte/finales.md). -->
-      <label class="menu-card-chk-label">
+      <label class="menu-card-chk-label finale-camps-inverses-item">
         <input type="checkbox" id="finale-playing-camps-inverses" disabled onchange="finaleToggleCampsInverses(this.checked)">
         <span data-i18n="finales.camps_inverses_label">Camps inversés</span>
       </label>
@@ -2538,6 +2538,14 @@
           <span data-i18n="finales.indice_label">Indice : coup à jouer</span>
         </label>
         <p class="finale-aide-desc" data-i18n="finales.indice_desc">Affiche en bleu, sur l'échiquier, le meilleur coup à jouer quand c'est à vous de jouer.</p>
+      </div>
+
+      <div class="finale-aide-item">
+        <label class="menu-card-chk-label">
+          <input type="checkbox" id="finale-playing-coup-du" onchange="finaleToggleCoupDu(this.checked)">
+          <span data-i18n="finales.coup_du_label">Montrer le coup que j'aurais dû jouer</span>
+        </label>
+        <p class="finale-aide-desc" data-i18n="finales.coup_du_desc">Après une faute, affiche en rouge le coup qu'il fallait jouer, et le note entre parenthèses dans la liste.</p>
       </div>
 
       <div class="finale-aide-item">

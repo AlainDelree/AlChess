@@ -30,7 +30,7 @@ from nicsoft.core.ihm_port import (
     app_state_proxy as web_server,
 )
 from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_nl_inst_ref
-from nicsoft.modes.finales import finale_indice
+from nicsoft.modes.finales import finale_coup_du, finale_indice
 from nicsoft.modes.finales.finale_adversaire_varie import choisir_coup_adversaire_varie
 from nicsoft.modes.finales.finales import get_finales, get_finale_by_id, fusionner_mats_fournis
 from nicsoft.modes.finales.finale_partie import nouvelle_partie
@@ -135,7 +135,12 @@ def _build_jouer_fn(engine_holder: list):
     from nicsoft.core.config_manager import validated_engine_path, load_config
 
     engine_path = validated_engine_path(load_config()) or find_stockfish() or "stockfish"
-    engine = EngineManager(engine_path, analyse_active=False, engine_options=finale_engine_options())
+    # analyse_active=True (issue #489, auparavant False : aucun besoin
+    # jusqu'ici) — requis par evaluate_move(), seule source de la
+    # classification imprécision/erreur/gaffe hors périmètre des tables
+    # (voir finale_coup_du.py) ; get_move_full_strength()/get_multipv()
+    # (adversaire, Indice, Adversaire varié) n'en dépendaient déjà pas.
+    engine = EngineManager(engine_path, analyse_active=True, engine_options=finale_engine_options())
     engine_holder.append(engine)
 
     def jouer_fn(board):
@@ -186,12 +191,14 @@ def launch_finale(action: dict) -> None:
         hachures_pref = bool(cfg.get("finales_hachures", True))
         camps_inverses = bool(cfg.get("finales_camps_inverses", False))
         indice_pref = bool(cfg.get("finales_indice", False))
+        coup_du_pref = bool(cfg.get("finales_coup_du", True))
         adversaire_varie_pref = bool(cfg.get("finales_adversaire_varie", True))
         set_app_state("finale_playing", {
             "nom":                    entree.get("nom", ""),
             "categorie":              entree.get("categorie", "finale"),
             "hachures_pref":          hachures_pref,
             "indice_pref":            indice_pref,
+            "coup_du_pref":           coup_du_pref,
             "adversaire_varie_pref":  adversaire_varie_pref,
         })
         _finale_thread = threading.Thread(
@@ -400,9 +407,29 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
                 return resultat["move"]
         return jouer_fn(board)
 
+    def juger_coup_fn(fen_avant: str, move: chess.Move):
+        """« Montrer le coup que j'aurais dû jouer » (issue #489) : lu FRAIS
+        à chaque coup d'Alain (même principe que finales_adversaire_varie
+        ci-dessus) — case décochée : aucun calcul (ni tables ni moteur),
+        retourne None immédiatement. `jouer_fn` : même repli moteur pleine
+        force que l'adversaire/l'indice (jamais un second moteur).
+        `evaluer_coup_fn` = `engine.evaluate_move` telle quelle (même
+        signature, voir finale_coup_du.py) — jamais appelée si les tables
+        couvrent déjà la position."""
+        from nicsoft.core.config_manager import load_config
+        if not load_config().get("finales_coup_du", True):
+            return None
+
+        def _evaluer_coup_fn(board, mv):
+            if engine is None or not hasattr(engine, "evaluate_move"):
+                return "bon", 0, None
+            return engine.evaluate_move(board, mv, depth=8)
+
+        return finale_coup_du.juger_coup_alain(fen_avant, move, jouer_fn, _evaluer_coup_fn)
+
     indice = _IndiceCoordinator(jouer_fn, indice_pref)
 
-    partie = nouvelle_partie(entree, camps_inverses, jouer_fn_adversaire)
+    partie = nouvelle_partie(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
     vb = VirtualBoard()
     set_virtual_board(vb)
     set_nl_inst_ref(vb)
@@ -472,11 +499,22 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
             continue
         if partie.fin is not None:
             # Le coup d'Alain termine la partie directement : la fin
-            # s'affiche sans aucune indication de réflexion (#482, point A).
+            # s'affiche sans aucune indication de réflexion (#482, point A)
+            # — AVANT le jugement du coup (issue #489, ci-dessous), qui ne
+            # doit jamais la retarder, même si ce coup est lui aussi jugé
+            # (ex. pat donné dans une position gagnée).
             en_reflexion.clear()
             vb.discard_pending_moves()
             send_event("finale_etat", {**etat_alain, "reflexion": False})
             indice.notifier(partie, partie_lock)
+            with partie_lock:
+                jugement = partie.juger_dernier_coup_alain()
+                etat_juge = partie.etat() if jugement is not None else None
+            # Un second évènement seulement s'il y a effectivement quelque
+            # chose de nouveau à montrer (jamais un envoi vide/redondant) —
+            # la position reste la même, inutile de réémettre si None.
+            if etat_juge is not None:
+                send_event("finale_etat", {**etat_juge, "reflexion": False})
             continue
         send_event("finale_etat", {**etat_alain, "reflexion": True})
         # Alain vient de jouer : tout indice affiché pour la position
@@ -484,6 +522,12 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         # (jamais affiché), avant même la réflexion de l'ordinateur.
         indice.notifier(partie, partie_lock)
         with partie_lock:
+            # Issue #489 : jugement du coup d'Alain calculé ICI (jamais
+            # avant l'envoi de son coup ci-dessus) — reste du budget
+            # "~1 seconde" déjà accordé à la réflexion de l'ordinateur
+            # (jouer_coup_adversaire, juste après, même verrou/même
+            # réflexion visible côté écran), jamais un second délai visible.
+            partie.juger_dernier_coup_alain()
             etat_final = partie.jouer_coup_adversaire()
         en_reflexion.clear()
         # Tout coup arrivé pendant la réflexion (ex. second clic) est
