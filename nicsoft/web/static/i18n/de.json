@@ -1273,5 +1273,18 @@
   "finales.erreur.echiquier_physique": "Endspiele funktionieren vorerst nur im virtuellen Modus — aktivieren Sie „Virtueller Modus“, um diese Partie zu starten.",
   "finales.erreur.introuvable": "Dieses Endspiel wurde in der Bibliothek nicht gefunden.",
   "finales.erreur.moteur": "Schach-Engine nicht verfügbar — das Endspiel kann nicht gestartet werden.",
-  "finales.ordinateur_reflechit": "Der Computer überlegt…"
+  "finales.ordinateur_reflechit": "Der Computer überlegt…",
+  "finales.h2.etape": "Übungsschritt",
+  "finales.etape.demonstration_label": "Demonstration",
+  "finales.etape.demonstration_desc": "Die Züge einer bekannten Lösung werden Schritt für Schritt nachgespielt, mit Kommentaren, falls ein Rezept existiert — sonst spielt der Computer beide Seiten.",
+  "finales.etape.partie_libre_label": "Freies Spiel",
+  "finales.etape.partie_libre_desc": "Sie spielen selbst gegen den Computer, wie bisher.",
+  "finales.btn.recommencer_etape": "↺ Schritt neu starten",
+  "finales.confirm.changer_etape": "Die laufende Partie ist nicht beendet — ein Wechsel des Schritts gibt sie auf. Fortfahren?",
+  "finales.demo.ligne_titre": "Linie",
+  "finales.btn.demo_debut": "⏮ Anfang",
+  "finales.btn.demo_reculer": "← Zurück",
+  "finales.btn.demo_avancer": "Weiter →",
+  "finales.btn.demo_jouer_ici": "▶ Von hier aus spielen",
+  "finales.fin.raison.fin_ligne": "Ende der Demonstrationslinie — die Fortsetzung ist über diese Stellung hinaus nicht ausgearbeitet."
 }

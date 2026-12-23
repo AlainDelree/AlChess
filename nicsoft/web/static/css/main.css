@@ -43,6 +43,17 @@
        d'éval du labo, rangée supplémentaire des exercices). */
     #screen-exercice-running        { --bd-vw-offset: 43.75rem; --bd-vh-offset: 13.75rem; }
     #screen-labo                    { --bd-vw-offset: 48.75rem; --bd-vh-offset: 11.875rem; }
+    /* Issue #496, étape 4a : deuxième colonne de réglages (9rem + 0.75rem
+       d'écart) uniquement quand elle est effectivement affichée en colonne
+       séparée (html.finale-2col, index.html — à partir de 1920px de large,
+       exactement la résolution à laquelle l'échiquier doit rester
+       inchangé) ; en dessous, une seule colonne (même ordre) et le budget
+       PAR DÉFAUT (47.5rem, comme avant cette issue) s'applique, donc aucun
+       changement de taille d'échiquier tant que les deux colonnes ne sont
+       pas côte à côte. Valeur vérifiée par calcul (voir le rapport final) :
+       échiquier strictement identique à 1920×1080 par rapport à avant
+       cette issue. */
+    html.finale-2col #screen-finale-playing { --bd-vw-offset: 57.25rem; }
 
     /* Taille calculée — héritée par tous les descendants */
     #screen-game, .screen-board-layout,
@@ -1497,6 +1508,27 @@
    jamais les boutons sous elle (jamais display:none, piloté par JS via
    finaleMarkReflexion dans app_finales.js). */
 .finale-reflexion { font-size: 0.82rem; font-style: italic; color: #3a5a7a; margin: 0.2rem 0; min-height: 1.2em; visibility: hidden; }
+/* Zone de messages de l'écran Finales (issue #496, étape 4a, point 3) :
+   hauteur minimale réservée pour que les boutons placés après ELLE ne
+   bougent jamais, quel que soit le message affiché dedans (réflexion/50
+   coups/fin de partie/commentaire de démonstration — chacun garde son
+   propre display:none individuel, c'est le min-height du conteneur qui
+   empêche tout déplacement) ; hauteur maximale + défilement interne pour
+   qu'un commentaire de démonstration un peu long ne pousse jamais, lui,
+   les boutons (point 8 — "long comments scroll"). */
+.finale-messages { min-height: 4.5rem; max-height: 10rem; overflow-y: auto; margin-bottom: 0.5rem; }
+.finale-demo-commentaire { color: #1a2a3a; font-size: 0.85rem; line-height: 1.4; margin: 0.3rem 0; }
+/* Navigation de démonstration (issue #496, point 8) : même motif que
+   .labo-pgn-nav-btns (boutons répartis à largeur égale). */
+.finale-demo-nav { margin-bottom: 0.75rem; }
+.finale-demo-nav-btns { display: flex; gap: 0.375rem; margin-bottom: 0.5rem; }
+.finale-demo-nav-btn { flex: 1; margin-bottom: 0; padding: 0.3125rem; font-size: 0.82rem; }
+/* Étape d'entraînement (issue #496, points 4 à 7) : même espacement que
+   .finale-aide-item, nom distinct pour ne jamais lier leur style au cas où
+   l'un des deux évoluerait seul plus tard. */
+.finale-etape-item { margin-bottom: 0.75rem; }
+.finale-ligne-menu label { display: block; font-size: 0.8rem; color: #3a5a7a; margin-bottom: 0.2rem; }
+.finale-ligne-select { width: 100%; font-size: 0.8rem; }
 /* Liste des coups de l'écran Finales (issue #487) : hauteur limitée avec
    défilement interne (scrollTop porté au dernier coup par
    finaleRenderMoves, app_finales.js) — les réglages placés après dans le
@@ -1573,6 +1605,21 @@
    que le panneau garde une taille stable au lieu de suivre le contenu de
    sa carte (qui a elle-même width:100% — sinon rétrécissement en cascade). */
 .pos-init-panel { display: flex; flex-direction: column; gap: 1rem; width: 18.75rem; flex-shrink: 0; }
+/* Écran Finales (issue #496, étape 4a) : panneau à deux colonnes (jeu /
+   réglages) — .pos-init-panel garde sa largeur fixe PARTOUT AILLEURS
+   (.pos-init-panel ci-dessus, partagée avec d'autres écrans, jamais
+   touchée en dur) ; seul cet écran la laisse suivre ses deux colonnes
+   internes. Une seule colonne par défaut (même ordre que la disposition en
+   deux colonnes, point 2 du plan) ; .finale-panel-cols passe en ligne
+   seulement à partir de 1920px de large (html.finale-2col, index.html),
+   avec une colonne de réglages alors plus étroite (9rem) — la colonne
+   d'origine du jeu, elle, garde toujours 18.75rem (inchangée). */
+#screen-finale-playing .pos-init-panel { width: auto; }
+.finale-panel-cols { display: flex; flex-direction: column; gap: 1rem; }
+.finale-panel-col-jeu { width: 18.75rem; }
+.finale-panel-col-reglages { width: 18.75rem; }
+html.finale-2col .finale-panel-cols { flex-direction: row; align-items: flex-start; gap: 0.75rem; }
+html.finale-2col .finale-panel-col-reglages { width: 9rem; }
 .pos-init-texte { color: #1a2a3a; font-size: 0.9rem; line-height: 1.7; margin-bottom: 1rem; }
 .pos-init-attente { display: flex; align-items: center; gap: 0.625rem; color: #2a3a4a; font-size: 0.85rem; }
 .pos-init-spinner { width: 0.875rem; height: 0.875rem; border:2px solid #e94560; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; flex-shrink: 0; }

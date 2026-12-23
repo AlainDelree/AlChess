@@ -1273,5 +1273,18 @@
   "finales.erreur.echiquier_physique": "Endgames only work in virtual mode for now — tick \"Virtual mode\" to start this game.",
   "finales.erreur.introuvable": "This endgame could not be found in the library.",
   "finales.erreur.moteur": "Chess engine unavailable — cannot start the endgame.",
-  "finales.ordinateur_reflechit": "The computer is thinking…"
+  "finales.ordinateur_reflechit": "The computer is thinking…",
+  "finales.h2.etape": "Training stage",
+  "finales.etape.demonstration_label": "Demonstration",
+  "finales.etape.demonstration_desc": "The moves of a known solution are replayed step by step, with comments if a recipe exists — otherwise the computer plays both sides.",
+  "finales.etape.partie_libre_label": "Free play",
+  "finales.etape.partie_libre_desc": "You play yourself against the computer, as before.",
+  "finales.btn.recommencer_etape": "↺ Restart this stage",
+  "finales.confirm.changer_etape": "The current game isn't finished — changing stage abandons it. Continue?",
+  "finales.demo.ligne_titre": "Line",
+  "finales.btn.demo_debut": "⏮ Start",
+  "finales.btn.demo_reculer": "← Back",
+  "finales.btn.demo_avancer": "Forward →",
+  "finales.btn.demo_jouer_ici": "▶ Play from here",
+  "finales.fin.raison.fin_ligne": "End of the demonstration line — the continuation isn't detailed beyond this position."
 }

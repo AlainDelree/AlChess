@@ -263,11 +263,63 @@ class PartieFinale:
         # "Camps inversés" reste modifiable (issue #484, voir
         # changer_camps_inverses).
         self._coups_alain_joues = 0
+        # Issue #496 (étape 4a) : nombre de coups HÉRITÉS d'une démonstration
+        # (« Jouer à partir d'ici », voir depuis_demo ci-dessous) — jamais
+        # annulables par « Reprendre mon coup » (voir sa docstring), puisque
+        # aucun n'a été réellement joué par Alain. 0 pour une partie normale.
+        self._coups_herites = 0
 
         # Si l'adversaire a le trait dans la FEN de départ, il joue avant
         # qu'Alain ne voie la position (dossier de portage, « Trait »).
         if self.board.turn != self.camp_alain:
             self._jouer_coup_adversaire()
+
+    @classmethod
+    def depuis_demo(
+        cls, fen_depart: str, camp_alain: str, categorie: str,
+        board_actuel: chess.Board, coups_san_herites: list[str],
+        jouer_fn, juger_coup_fn=None,
+    ) -> "PartieFinale":
+        """« Jouer à partir d'ici » (issue #496, étape 4a) : construit une
+        PartieFinale de partie libre qui REPREND la position atteinte par une
+        démonstration (`board_actuel`, déjà avancée), avec les coups déjà
+        montrés (`coups_san_herites`, SAN) conservés dans la liste affichée —
+        mais jamais annulables par « Reprendre mon coup » (voir
+        reprendre_mon_coup, `_coups_herites` ci-dessus), puisqu'aucun n'a été
+        réellement joué par Alain. Toujours du côté NORMAL d'Alain
+        (`camp_alain`, jamais inversé — une démonstration ne se regarde que de
+        ce côté, voir docs/contexte/finales.md) : si c'est le tour de
+        l'adversaire sur `board_actuel`, il joue tout de suite, comme à
+        l'ouverture d'une partie normale.
+
+        Construit l'instance par `cls.__new__` (jamais `__init__`, qui
+        jouerait à tort l'ouverture de l'adversaire depuis `fen_depart` plutôt
+        que depuis `board_actuel`) : TOUT attribut d'instance doit être posé
+        ici, à la main — à tenir à jour si `__init__` en gagne un nouveau."""
+        partie = cls.__new__(cls)
+        partie._fen_depart = fen_depart
+        partie.board = board_actuel.copy()
+        board_depart = chess.Board(fen_depart)
+        partie._camp_depart = board_depart.turn
+        partie._fullmove_depart = board_depart.fullmove_number
+        partie.camp_perdant = determiner_camp_perdant(board_depart)
+        partie._camp_alain_base = camp_depuis_str(camp_alain)
+        partie.camps_inverses = False
+        partie._jouer_fn = jouer_fn
+        partie._categorie = categorie
+        partie._juger_coup_fn = juger_coup_fn or (lambda fen_avant, move: None)
+        partie.coups_san = list(coups_san_herites)
+        partie.coup_du = [None] * len(coups_san_herites)
+        partie.dernier_coup_du = None
+        partie._jugement_en_attente = None
+        partie.fin = etat_fin_partie(partie.board)
+        partie.cinquante_coups = None
+        partie._coups_alain_joues = 0
+        partie._coups_herites = len(coups_san_herites)
+        partie._mettre_a_jour_cinquante_coups()
+        if partie.fin is None and partie.board.turn != partie.camp_alain:
+            partie._jouer_coup_adversaire()
+        return partie
 
     @property
     def camp_alain(self) -> bool:
@@ -281,8 +333,11 @@ class PartieFinale:
         camps échangés : historique vidé, puis l'adversaire rejoue son
         éventuel coup d'ouverture si, une fois les camps échangés, c'est
         lui qui a le trait de départ (jamais Alain, qui n'a par définition
-        encore joué aucun coup ici)."""
-        if self._coups_alain_joues != 0:
+        encore joué aucun coup ici). Issue #496 : refusé aussi si des coups
+        hérités d'une démonstration (« Jouer à partir d'ici ») sont déjà
+        dans l'historique — ce n'est alors plus la position de départ
+        réelle de la finale."""
+        if self._coups_alain_joues != 0 or self._coups_herites != 0:
             return False
         self.camps_inverses = bool(valeur)
         self.board = chess.Board(self._fen_depart)
@@ -424,11 +479,15 @@ class PartieFinale:
         #489 : vide aussi la trace du jugement du coup annulé (coup_du) et
         l'affichage courant (dernier_coup_du) — même comportement que
         ChessCoach (voir docstring de module), jamais conservé pour
-        qu'Alain le rejoue."""
+        qu'Alain le rejoue. Issue #496 : ne remonte JAMAIS avant le premier
+        coup réellement joué par Alain — un coup hérité d'une démonstration
+        (« Jouer à partir d'ici », `_coups_herites`) n'est pas le sien et
+        reste donc définitivement acquis, refusé (False) comme s'il n'y
+        avait encore aucun coup à annuler."""
         if not self.coups_san:
             return False
         a_annuler = 2 if self.board.turn == self.camp_alain else 1
-        if len(self.board.move_stack) < a_annuler:
+        if len(self.board.move_stack) - a_annuler < self._coups_herites:
             return False
         for _ in range(a_annuler):
             self.board.pop()
@@ -452,8 +511,10 @@ class PartieFinale:
             "camp_perdant": camp_vers_str(self.camp_perdant) if self.camp_perdant is not None else None,
             "camps_inverses": self.camps_inverses,
             # « Camps inversés » modifiable tant qu'Alain n'a joué aucun
-            # coup — voir changer_camps_inverses (issue #484).
-            "camps_inverses_modifiable": self._coups_alain_joues == 0,
+            # coup — voir changer_camps_inverses (issue #484). Issue #496 :
+            # aussi indisponible si la partie a hérité de coups d'une
+            # démonstration (« Jouer à partir d'ici »).
+            "camps_inverses_modifiable": self._coups_alain_joues == 0 and self._coups_herites == 0,
             "trait": camp_vers_str(self.board.turn),
             # Camp/numéro de la position de DÉPART (avant tout coup) — pour
             # numéroter l'historique affiché (voir __init__, issue #482).

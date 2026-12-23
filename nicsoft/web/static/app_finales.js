@@ -22,6 +22,7 @@ let _finaleAdversaireVarie  = true;   // case « Défenses variées de l'adversa
 let _finaleCinquanteAffiche = false;  // le bandeau de nulle des 50 coups ne s'affiche qu'une fois par épisode
 let _finaleLastEtat         = null;
 let _finaleEnReflexion      = false;  // true entre le coup d'Alain et le retour du trait (#482)
+let _finaleEtape            = null;   // "demonstration"/"partie_libre" — issue #496, étape 4a
 
 // ── Réglage « Hachures » (config.json, jamais localStorage — #478/#481/#484) ─
 // Case désormais dans l'écran de la partie seulement (#finale-playing-hachures,
@@ -257,6 +258,17 @@ function finaleInitPlaying(data) {
   _finaleCinquanteAffiche = false;
   _finaleLastEtat = null;
   _finaleEnReflexion = false;
+  _finaleEtape = null;
+  const navWrap = document.getElementById("finale-demo-nav");
+  if (navWrap) navWrap.style.display = "none";
+  const ligneMenu = document.getElementById("finale-ligne-menu");
+  if (ligneMenu) ligneMenu.style.display = "none";
+  const commentaireEl = document.getElementById("finale-demo-commentaire");
+  if (commentaireEl) { commentaireEl.style.display = "none"; commentaireEl.textContent = ""; }
+  const radioDemo = document.getElementById("finale-etape-demonstration");
+  const radioLibre = document.getElementById("finale-etape-partie-libre");
+  if (radioDemo) radioDemo.checked = false;
+  if (radioLibre) radioLibre.checked = false;
   const titre = document.getElementById("finale-playing-titre");
   if (titre) titre.textContent = data.nom || "";
   const finPanel = document.getElementById("finale-fin-panel");
@@ -368,6 +380,152 @@ function finaleToggleCampsInverses(checked) {
   sendAction({ type: "finale_camps_inverses", value: !!checked });
 }
 
+// ── Étape d'entraînement / Démonstration (issue #496, étape 4a) ─────────────
+//
+// La confirmation « partie non terminée, changer d'étape l'abandonne »
+// (point 6) est ENTIÈREMENT côté client : le serveur exécute toujours la
+// demande telle quelle, sans second aller-retour (voir
+// core/game_manager_modes/finales.py::_handle_finale_action). Ne concerne
+// que la PARTIE LIBRE et un coup réellement joué PAR ALAIN (jamais la seule
+// ouverture de l'adversaire, voir point 6, "si Alain a déjà joué au moins
+// un coup en partie non terminée") — `camps_inverses_modifiable` vaut déjà
+// exactement `_coups_alain_joues == 0 and _coups_herites == 0`
+// (finale_partie.py::PartieFinale.etat()), donc son inverse est le bon
+// signal, sans en dupliquer un second. Naviguer dans une démonstration ne
+// redemande jamais rien (elle ne construit jamais cet état).
+function _finalePartieLibreEnCoursNonTerminee() {
+  return !!_finaleLastEtat
+    && _finaleLastEtat.etape === "partie_libre"
+    && _finaleLastEtat.camps_inverses_modifiable === false
+    && !_finaleLastEtat.fin;
+}
+
+// Remet les boutons radio de l'écran en accord avec la DERNIÈRE étape
+// confirmée par le serveur — utilisé après un refus de confirmation
+// (point 6, "un refus laisse la partie intacte et le bouton radio revient
+// à son état précédent").
+function _finaleRestaurerRadioEtape() {
+  if (_finaleLastEtat) finaleRenderEtape(_finaleLastEtat);
+}
+
+function finaleChoisirEtape(etape) {
+  if (_finalePartieLibreEnCoursNonTerminee() && !confirm(t("finales.confirm.changer_etape"))) {
+    _finaleRestaurerRadioEtape();
+    return;
+  }
+  sendAction({ type: "finale_etape_choisir", etape: etape });
+}
+
+// « Recommencer l'étape » (point 7) : relance TOUJOURS l'étape ACTIVE
+// (jamais l'autre), même règle de confirmation que ci-dessus.
+function finaleRecommencerEtape() {
+  if (_finalePartieLibreEnCoursNonTerminee() && !confirm(t("finales.confirm.changer_etape"))) {
+    return;
+  }
+  sendAction({ type: "finale_etape_recommencer" });
+}
+
+// Menu « Ligne » (point 13) : ne relance la démonstration qu'avec une
+// ligne déjà dans la liste reçue du serveur — jamais de confirmation ici
+// (on reste en démonstration, aucune partie libre n'est abandonnée).
+function finaleChoisirLigne(fichier) {
+  sendAction({ type: "finale_demo_ligne_choisir", fichier: fichier });
+}
+
+function finaleDemoAvancer() {
+  sendAction({ type: "finale_demo_avancer" });
+}
+
+function finaleDemoReculer() {
+  sendAction({ type: "finale_demo_reculer" });
+}
+
+function finaleDemoDebut() {
+  sendAction({ type: "finale_demo_debut" });
+}
+
+// « Jouer à partir d'ici » (point 12) : bascule en partie libre depuis la
+// position affichée — jamais de confirmation (on QUITTE la démonstration,
+// pas une partie libre en cours).
+function finaleDemoJouerIci() {
+  sendAction({ type: "finale_demo_jouer_ici" });
+}
+
+// Radios + description (points 4/5), bouton « Recommencer l'étape » posé
+// une fois pour toutes dans le HTML (pas de rendu dynamique nécessaire) et
+// menu « Ligne » (point 13, affiché seulement en démonstration avec ≥2
+// lignes valides pour cette position de départ).
+function finaleRenderEtape(data) {
+  _finaleEtape = data.etape;
+  const radioDemo  = document.getElementById("finale-etape-demonstration");
+  const radioLibre = document.getElementById("finale-etape-partie-libre");
+  if (radioDemo)  { radioDemo.checked  = data.etape === "demonstration"; radioDemo.disabled  = _finaleEnReflexion; }
+  if (radioLibre) { radioLibre.checked = data.etape === "partie_libre";  radioLibre.disabled = _finaleEnReflexion; }
+  const recommencerBtn = document.getElementById("finale-recommencer-etape-btn");
+  if (recommencerBtn) recommencerBtn.disabled = _finaleEnReflexion;
+
+  const navWrap = document.getElementById("finale-demo-nav");
+  if (navWrap) navWrap.style.display = data.etape === "demonstration" ? "block" : "none";
+  const reprendreBtn = document.getElementById("finale-reprendre-btn");
+  if (reprendreBtn) reprendreBtn.style.display = data.etape === "partie_libre" ? "" : "none";
+
+  const lignesValides = (data.lignes_demo || []).filter(l => l.valide);
+  const ligneMenu = document.getElementById("finale-ligne-menu");
+  const afficherMenu = data.etape === "demonstration" && lignesValides.length >= 2;
+  if (ligneMenu) ligneMenu.style.display = afficherMenu ? "block" : "none";
+  if (afficherMenu) {
+    const select = document.getElementById("finale-ligne-select");
+    if (select) {
+      const cle = lignesValides.map(l => l.fichier).join("\u0000");
+      if (select.dataset.cle !== cle) {
+        select.dataset.cle = cle;
+        select.innerHTML = "";
+        lignesValides.forEach(ligne => {
+          const opt = document.createElement("option");
+          opt.value = ligne.fichier;
+          opt.textContent = ligne.titre || ligne.fichier;
+          select.appendChild(opt);
+        });
+      }
+      select.value = data.ligne_demo_choisie || "";
+      select.disabled = _finaleEnReflexion;
+    }
+  }
+}
+
+// Navigation de démonstration (point 8/9/12) : désactivée pendant la
+// réflexion (calcul Stockfish en cours, point 9) ou quand elle n'a pas de
+// sens à la position affichée (début/fin de ligne, voir
+// SessionDemo.etat()).
+function finaleRenderDemoNav(data) {
+  const btnDebut    = document.getElementById("finale-demo-debut-btn");
+  const btnReculer  = document.getElementById("finale-demo-reculer-btn");
+  const btnAvancer  = document.getElementById("finale-demo-avancer-btn");
+  const btnJouerIci = document.getElementById("finale-demo-jouer-ici-btn");
+  const peutReculer = !!data.demo_peut_reculer;
+  if (btnDebut)    btnDebut.disabled    = _finaleEnReflexion || !peutReculer;
+  if (btnReculer)  btnReculer.disabled  = _finaleEnReflexion || !peutReculer;
+  if (btnAvancer)  btnAvancer.disabled  = _finaleEnReflexion || !data.demo_peut_avancer;
+  if (btnJouerIci) btnJouerIci.disabled = _finaleEnReflexion || !data.jouer_ici_dispo;
+}
+
+// Commentaire de démonstration (point 8) : commentaire d'introduction
+// (position de départ) ou du dernier coup joué — jamais en mode
+// "stockfish" (aucun commentaire n'est inventé, voir
+// SessionDemo.commentaire_info()). textContent (jamais innerHTML) : le
+// commentaire vient d'un fichier PGN, jamais interprété comme du HTML.
+function finaleRenderDemoCommentaire(data) {
+  const el = document.getElementById("finale-demo-commentaire");
+  if (!el) return;
+  if (data.etape !== "demonstration" || !data.demo_commentaire) {
+    el.style.display = "none";
+    el.textContent = "";
+    return;
+  }
+  el.style.display = "block";
+  el.textContent = data.demo_commentaire;
+}
+
 // « Choisir une autre finale » (issue #484) : disponible à tout moment, y
 // compris pendant la réflexion de l'ordinateur et après la fin de partie —
 // arrête proprement la partie courante puis affiche l'écran de choix
@@ -450,13 +608,35 @@ socket.on("finale_etat", (data) => {
   _finaleCampAlain = data.camp_alain === "noirs" ? "b" : "w";
   _finaleBoardFlipped = orientationIsFlipped(data.camp_alain === "noirs" ? "black" : "white");
 
+  const enPartieLibre = data.etape === "partie_libre";
+
+  // « Camps inversés » (issue #484, étendu #496 point 15) : hors partie
+  // libre, ce réglage n'a aucun effet pendant la démonstration — grisé,
+  // valeur conservée (data.camps_inverses n'est transmis QUE par
+  // PartieFinale.etat(), jamais par SessionDemo.etat() : on ne touche donc
+  // jamais .checked hors partie libre, pour ne jamais effacer la valeur
+  // réelle mémorisée).
   const chkInv = document.getElementById("finale-playing-camps-inverses");
   if (chkInv) {
-    chkInv.checked = !!data.camps_inverses;
+    if (enPartieLibre) chkInv.checked = !!data.camps_inverses;
     // Grisée tant qu'Alain a déjà joué un coup (data.camps_inverses_modifiable
-    // === false) OU pendant la réflexion de l'ordinateur (issue #484).
-    chkInv.disabled = _finaleEnReflexion || data.camps_inverses_modifiable === false;
+    // === false), pendant la réflexion de l'ordinateur (issue #484) OU hors
+    // partie libre (issue #496, point 15).
+    chkInv.disabled = !enPartieLibre || _finaleEnReflexion || data.camps_inverses_modifiable === false;
   }
+  // Indice / « coup que j'aurais dû jouer » / défenses variées : même
+  // principe, grisées hors partie libre, valeurs conservées (issue #496,
+  // point 15) — Hachures n'est JAMAIS grisée (fonctionne toujours).
+  const chkIndice   = document.getElementById("finale-playing-indice");
+  const chkCoupDu    = document.getElementById("finale-playing-coup-du");
+  const chkAdvVarie = document.getElementById("finale-playing-adversaire-varie");
+  if (chkIndice)   chkIndice.disabled   = !enPartieLibre;
+  if (chkCoupDu)    chkCoupDu.disabled    = !enPartieLibre;
+  if (chkAdvVarie) chkAdvVarie.disabled = !enPartieLibre;
+
+  finaleRenderEtape(data);
+  finaleRenderDemoNav(data);
+  finaleRenderDemoCommentaire(data);
 
   finaleRenderBoard(data.fen);
   finaleMarkHachures(data.hachures || []);
@@ -490,7 +670,9 @@ socket.on("finale_etat", (data) => {
   const reprendreBtn = document.getElementById("finale-reprendre-btn");
   if (reprendreBtn) reprendreBtn.disabled = _finaleEnReflexion;
 
-  if (data.fin || _finaleEnReflexion) {
+  // L'échiquier ne répond jamais aux clics pendant une démonstration
+  // (issue #496, point 11) — seule la partie libre accepte un coup.
+  if (data.fin || _finaleEnReflexion || !enPartieLibre) {
     _finaleDeactivateBoard();
   } else {
     _finaleActivateBoard();

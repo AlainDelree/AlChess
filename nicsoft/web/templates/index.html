@@ -14,9 +14,17 @@
     // 1024px (colonne unique au lieu de la grille à 3 colonnes). Au-dessus,
     // la taille suit en continu l'unité de base définie dans main.css
     // (html { font-size: clamp(...) }) : plus de palier figé par résolution.
+    // finale-2col (issue #496, étape 4a) : deux colonnes dans le panneau de
+    // réglages de l'écran Finales seulement en dessous de 1920px de large,
+    // exactement la largeur à laquelle l'échiquier doit rester inchangé
+    // (voir --bd-vw-offset, main.css) — en dessous, une seule colonne
+    // (même ordre), comportement strictement identique à avant cette issue.
     function _updateResClass() {
       var w = window.innerWidth;
-      document.documentElement.className = w < 1024 ? 'res-small' : '';
+      var classes = [];
+      if (w < 1024) classes.push('res-small');
+      if (w >= 1850) classes.push('finale-2col');
+      document.documentElement.className = classes.join(' ');
     }
     _updateResClass();
     window.addEventListener('resize', _updateResClass);
@@ -2484,77 +2492,138 @@
     </div>
   </div>
   <div class="pos-init-panel">
-    <div class="card">
-      <!-- 1. Titre de la finale (issue #487, point A) -->
-      <h2 class="card-title-lg" id="finale-playing-titre"></h2>
+    <!-- Issue #496, étape 4a : deux colonnes (jeu / réglages), repliées en
+         une seule colonne (même ordre) quand la fenêtre est trop étroite
+         pour le plateau + les deux colonnes (voir html.finale-2col,
+         main.css) — l'échiquier garde la même taille qu'avant cette issue
+         dans les deux cas (budget --bd-vw-offset dédié, voir
+         docs/contexte/interface.md). -->
+    <div class="finale-panel-cols">
+      <div class="finale-panel-col-jeu card">
+        <!-- 1. Titre de la finale (issue #487, point A) -->
+        <h2 class="card-title-lg" id="finale-playing-titre"></h2>
 
-      <!-- 2. Messages : réflexion de l'ordinateur (place réservée, jamais
-           display:none — sa seule apparition/disparition ne doit jamais
-           déplacer les boutons ci-dessous, voir finaleMarkReflexion dans
-           app_finales.js), règle des 50 coups, fin de partie. -->
-      <div id="finale-reflexion-indicator" class="finale-reflexion" data-i18n="finales.ordinateur_reflechit">L'ordinateur réfléchit…</div>
-      <div id="finale-cinquante-banner" class="lichess-info-banner" style="display:none;"></div>
-      <div id="finale-fin-panel" style="display:none;">
-        <h3 id="finale-fin-titre" data-i18n="finales.fin.titre">Partie terminée</h3>
-        <div id="finale-fin-raison"></div>
+        <!-- 2. Messages : zone à hauteur réservée (finale-messages,
+             main.css) — réflexion de l'ordinateur (jamais display:none,
+             voir finaleMarkReflexion), règle des 50 coups, fin de partie,
+             commentaire de démonstration (issue #496, point 8, défilement
+             interne si trop long). Rien de ce qui suit cette zone ne doit
+             jamais se déplacer selon ce qu'elle affiche (point 3). -->
+        <div id="finale-messages" class="finale-messages">
+          <div id="finale-reflexion-indicator" class="finale-reflexion" data-i18n="finales.ordinateur_reflechit">L'ordinateur réfléchit…</div>
+          <div id="finale-cinquante-banner" class="lichess-info-banner" style="display:none;"></div>
+          <div id="finale-fin-panel" style="display:none;">
+            <h3 id="finale-fin-titre" data-i18n="finales.fin.titre">Partie terminée</h3>
+            <div id="finale-fin-raison"></div>
+          </div>
+          <div id="finale-demo-commentaire" class="finale-demo-commentaire" style="display:none;"></div>
+        </div>
+
+        <!-- 3. Boutons : navigation de démonstration (issue #496, point 8,
+             affichée seulement pendant la démonstration) puis boutons
+             existants, inchangés. -->
+        <div id="finale-demo-nav" class="finale-demo-nav" style="display:none;">
+          <div class="finale-demo-nav-btns">
+            <button id="finale-demo-debut-btn" class="btn btn-continuer finale-demo-nav-btn" onclick="finaleDemoDebut()" data-i18n="finales.btn.demo_debut">⏮ Début</button>
+            <button id="finale-demo-reculer-btn" class="btn btn-continuer finale-demo-nav-btn" onclick="finaleDemoReculer()" data-i18n="finales.btn.demo_reculer">← Reculer</button>
+            <button id="finale-demo-avancer-btn" class="btn btn-continuer finale-demo-nav-btn" onclick="finaleDemoAvancer()" data-i18n="finales.btn.demo_avancer">Avancer →</button>
+          </div>
+          <button id="finale-demo-jouer-ici-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="finaleDemoJouerIci()" data-i18n="finales.btn.demo_jouer_ici">▶ Jouer à partir d'ici</button>
+        </div>
+        <button id="finale-reprendre-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="finaleReprendre()" data-i18n="finales.btn.reprendre">↺ Reprendre mon coup</button>
+        <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleChoisirAutre()" data-i18n="finales.btn.autre_finale">🏁 Choisir une autre finale</button>
+        <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
+
+        <!-- 4. Coups : hauteur limitée, défilement interne (finale-moves-list,
+             main.css) qui suit le dernier coup — les réglages de la colonne
+             voisine ne descendent jamais au fil de la partie. -->
+        <h3 data-i18n="finales.h2.coups">Coups</h3>
+        <div id="finale-moves-list" class="finale-moves-list"></div>
       </div>
 
-      <!-- 3. Boutons -->
-      <button id="finale-reprendre-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="finaleReprendre()" data-i18n="finales.btn.reprendre">↺ Reprendre mon coup</button>
-      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleChoisirAutre()" data-i18n="finales.btn.autre_finale">🏁 Choisir une autre finale</button>
-      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
-
-      <!-- 4. Coups : hauteur limitée, défilement interne (finale-moves-list,
-           main.css) qui suit le dernier coup — les réglages ci-dessous ne
-           descendent jamais au fil de la partie. -->
-      <h3 data-i18n="finales.h2.coups">Coups</h3>
-      <div id="finale-moves-list" class="finale-moves-list"></div>
-
-      <!-- 5. Camps inversés, seul (texte sans parenthèse : "je joue la
-           défense" ne serait pas vrai pour toute finale fournie, ex. une
-           future entrée Philidor où Alain défend déjà au départ — voir
-           docs/contexte/finales.md). -->
-      <label class="menu-card-chk-label finale-camps-inverses-item">
-        <input type="checkbox" id="finale-playing-camps-inverses" disabled onchange="finaleToggleCampsInverses(this.checked)">
-        <span data-i18n="finales.camps_inverses_label">Camps inversés</span>
-      </label>
-
-      <!-- 6. Aides : chaque case avec une courte explication grisée
-           dessous (issue #487, point A). Le futur sélecteur « Étape
-           d'entraînement » (étape 4 du plan) se placera ici, avant ce
-           titre — jamais affiché, même grisé, avant cette étape. -->
-      <h3 data-i18n="finales.h2.aides">Aides</h3>
-
-      <div class="finale-aide-item">
-        <label class="menu-card-chk-label">
-          <input type="checkbox" id="finale-playing-hachures" onchange="finaleSaveHachuresPref(this.checked)">
-          <span data-i18n="finales.hachures_label">Hachures</span>
+      <div class="finale-panel-col-reglages card">
+        <!-- 5. Camps inversés, seul (texte sans parenthèse : "je joue la
+             défense" ne serait pas vrai pour toute finale fournie, ex. une
+             future entrée Philidor où Alain défend déjà au départ — voir
+             docs/contexte/finales.md). Sans effet pendant une démonstration
+             (grisée, valeur conservée — issue #496, point 15). -->
+        <label class="menu-card-chk-label finale-camps-inverses-item">
+          <input type="checkbox" id="finale-playing-camps-inverses" disabled onchange="finaleToggleCampsInverses(this.checked)">
+          <span data-i18n="finales.camps_inverses_label">Camps inversés</span>
         </label>
-        <p class="finale-aide-desc" data-i18n="finales.hachures_desc">Les cases où le roi seul ne peut pas aller.</p>
-      </div>
 
-      <div class="finale-aide-item">
-        <label class="menu-card-chk-label">
-          <input type="checkbox" id="finale-playing-indice" onchange="finaleToggleIndice(this.checked)">
-          <span data-i18n="finales.indice_label">Indice : coup à jouer</span>
-        </label>
-        <p class="finale-aide-desc" data-i18n="finales.indice_desc">Affiche en bleu, sur l'échiquier, le meilleur coup à jouer quand c'est à vous de jouer.</p>
-      </div>
+        <!-- 6. Étape d'entraînement (issue #496, points 4 à 7/13) : choix
+             entre "Démonstration" et "Partie libre" — chacune avec une
+             courte explication grisée (même esprit que les Aides
+             ci-dessous). La confirmation « partie non terminée » est gérée
+             entièrement côté client, voir finaleChoisirEtape/
+             finaleRecommencerEtape dans app_finales.js. -->
+        <h3 data-i18n="finales.h2.etape">Étape d'entraînement</h3>
 
-      <div class="finale-aide-item">
-        <label class="menu-card-chk-label">
-          <input type="checkbox" id="finale-playing-coup-du" onchange="finaleToggleCoupDu(this.checked)">
-          <span data-i18n="finales.coup_du_label">Montrer le coup que j'aurais dû jouer</span>
-        </label>
-        <p class="finale-aide-desc" data-i18n="finales.coup_du_desc">Après une faute, affiche en rouge le coup qu'il fallait jouer, et le note entre parenthèses dans la liste.</p>
-      </div>
+        <div class="finale-etape-item">
+          <label class="menu-card-chk-label">
+            <input type="radio" name="finale-etape" id="finale-etape-demonstration" onchange="finaleChoisirEtape('demonstration')">
+            <span data-i18n="finales.etape.demonstration_label">Démonstration</span>
+          </label>
+          <p class="finale-aide-desc" data-i18n="finales.etape.demonstration_desc">Les coups d'une solution connue sont rejoués pas à pas, commentés si une recette existe — sinon l'ordinateur joue les deux camps.</p>
+        </div>
 
-      <div class="finale-aide-item">
-        <label class="menu-card-chk-label">
-          <input type="checkbox" id="finale-playing-adversaire-varie" onchange="finaleToggleAdversaireVarie(this.checked)">
-          <span data-i18n="finales.adversaire_varie_label">Défenses variées de l'adversaire</span>
-        </label>
-        <p class="finale-aide-desc" data-i18n="finales.adversaire_varie_desc">L'ordinateur ne joue pas toujours la même défense.</p>
+        <div class="finale-etape-item">
+          <label class="menu-card-chk-label">
+            <input type="radio" name="finale-etape" id="finale-etape-partie-libre" onchange="finaleChoisirEtape('partie_libre')">
+            <span data-i18n="finales.etape.partie_libre_label">Partie libre</span>
+          </label>
+          <p class="finale-aide-desc" data-i18n="finales.etape.partie_libre_desc">Vous jouez vous-même contre l'ordinateur, comme avant.</p>
+        </div>
+
+        <button id="finale-recommencer-etape-btn" class="btn btn-continuer finale-etape-item" style="flex:0 0 auto; width:auto;" onclick="finaleRecommencerEtape()" data-i18n="finales.btn.recommencer_etape">↺ Recommencer l'étape</button>
+
+        <!-- Menu "Ligne" (issue #496, point 13) : affiché seulement en
+             démonstration quand plusieurs recettes valides existent pour
+             cette position de départ — une seule ligne valide ne montre
+             jamais ce menu. -->
+        <div id="finale-ligne-menu" class="finale-ligne-menu finale-etape-item" style="display:none;">
+          <label for="finale-ligne-select" data-i18n="finales.demo.ligne_titre">Ligne</label>
+          <select id="finale-ligne-select" class="finale-ligne-select" onchange="finaleChoisirLigne(this.value)"></select>
+        </div>
+
+        <!-- 7. Aides : chaque case avec une courte explication grisée
+             dessous (issue #487, point A). Sans effet pendant une
+             démonstration (grisées, valeurs conservées), sauf Hachures qui
+             fonctionne toujours (issue #496, point 15). -->
+        <h3 data-i18n="finales.h2.aides">Aides</h3>
+
+        <div class="finale-aide-item">
+          <label class="menu-card-chk-label">
+            <input type="checkbox" id="finale-playing-hachures" onchange="finaleSaveHachuresPref(this.checked)">
+            <span data-i18n="finales.hachures_label">Hachures</span>
+          </label>
+          <p class="finale-aide-desc" data-i18n="finales.hachures_desc">Les cases où le roi seul ne peut pas aller.</p>
+        </div>
+
+        <div class="finale-aide-item">
+          <label class="menu-card-chk-label">
+            <input type="checkbox" id="finale-playing-indice" onchange="finaleToggleIndice(this.checked)">
+            <span data-i18n="finales.indice_label">Indice : coup à jouer</span>
+          </label>
+          <p class="finale-aide-desc" data-i18n="finales.indice_desc">Affiche en bleu, sur l'échiquier, le meilleur coup à jouer quand c'est à vous de jouer.</p>
+        </div>
+
+        <div class="finale-aide-item">
+          <label class="menu-card-chk-label">
+            <input type="checkbox" id="finale-playing-coup-du" onchange="finaleToggleCoupDu(this.checked)">
+            <span data-i18n="finales.coup_du_label">Montrer le coup que j'aurais dû jouer</span>
+          </label>
+          <p class="finale-aide-desc" data-i18n="finales.coup_du_desc">Après une faute, affiche en rouge le coup qu'il fallait jouer, et le note entre parenthèses dans la liste.</p>
+        </div>
+
+        <div class="finale-aide-item">
+          <label class="menu-card-chk-label">
+            <input type="checkbox" id="finale-playing-adversaire-varie" onchange="finaleToggleAdversaireVarie(this.checked)">
+            <span data-i18n="finales.adversaire_varie_label">Défenses variées de l'adversaire</span>
+          </label>
+          <p class="finale-aide-desc" data-i18n="finales.adversaire_varie_desc">L'ordinateur ne joue pas toujours la même défense.</p>
+        </div>
       </div>
     </div>
   </div>

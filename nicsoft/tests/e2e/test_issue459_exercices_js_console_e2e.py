@@ -716,7 +716,20 @@ def _open_finales_onglets(page):
     réseau Lichess ici (dossier isolé de ce test, branche "hors tables" de
     finale_coup_du.py) — le repli/la vraie DTM (#490, point A) sont testés
     séparément, de façon déterministe, côté Python
-    (test_issue489_finale_coup_du.py/test_issue458_finale_tablebase.py)."""
+    (test_issue489_finale_coup_du.py/test_issue458_finale_tablebase.py).
+
+    Issue #496, étape 4a (ajouté juste après la vérification de l'ordre du
+    panneau, AVANT le premier coup d'Alain — `_coups_alain_joues` encore à
+    0, donc aucune confirmation n'est demandée) : bascule en
+    « Démonstration » (aucune recette PGN dans ce dossier isolé, source
+    "stockfish" — même faux moteur que l'adversaire), avance d'un demi-coup
+    (le faux moteur répond après le même délai que d'habitude), recule puis
+    ravance (rejoue EXACTEMENT le même coup, sans recalcul), revient au
+    début, puis « Jouer à partir d'ici » depuis cette position de départ —
+    reconstruit une partie libre où l'adversaire rejoue aussitôt son
+    ouverture, exactement comme au lancement initial un peu plus haut, sans
+    aucun coup hérité (« Camps inversés » reste modifiable). L'échiquier
+    virtuel n'est cliqué nulle part dans ce passage (point 11)."""
     # Choix direct d'une entrée — démarre la partie sans bouton « Démarrer ».
     page.locator("#finales-liste-finales > div").first.click()
     page.wait_for_selector("#screen-finale-playing", state="visible", timeout=10000)
@@ -756,6 +769,75 @@ def _open_finales_onglets(page):
         ].map(id => document.getElementById(id).getBoundingClientRect().top)"""
     )
     assert tops == sorted(tops), f"ordre du panneau Finales inattendu : {tops}"
+
+    # Issue #496, étape 4a : étape d'entraînement / démonstration — testée
+    # ICI, AVANT le premier coup d'Alain (_coups_alain_joues encore à 0,
+    # donc aucune confirmation ne doit être demandée, voir
+    # _finalePartieLibreEnCoursNonTerminee dans app_finales.js). Aucune
+    # recette PGN n'existe dans le dossier isolé de ce test (même remarque
+    # que la bibliothèque, docstring ci-dessus) : "Démonstration" fait donc
+    # jouer le faux moteur des deux camps (source "stockfish").
+    assert page.evaluate("() => _finaleEtape") == "partie_libre"
+    assert page.evaluate("() => document.getElementById('finale-demo-nav').style.display") == "none"
+    assert page.evaluate("() => document.getElementById('finale-ligne-menu').style.display") == "none"
+    coups_adversaire_ouverture = page.evaluate(
+        "() => document.getElementById('finale-moves-list').children.length"
+    )
+
+    page.locator("#finale-etape-demonstration").click()
+    page.wait_for_function("() => _finaleEtape === 'demonstration'", timeout=5000)
+    assert page.evaluate("() => document.getElementById('finale-demo-nav').style.display") != "none"
+    # La démonstration repart TOUJOURS de la position de DÉPART de la
+    # finale (point 14) : liste vide, jamais les coups de la partie libre
+    # quittée (ici l'ouverture de l'adversaire, pourtant déjà affichée).
+    assert page.evaluate("() => document.getElementById('finale-moves-list').children.length") == 0
+    # L'échiquier ne répond à aucun clic pendant une démonstration (point 11).
+    assert not page.locator("#finale-demo-avancer-btn").is_disabled()
+    assert page.locator("#finale-demo-reculer-btn").is_disabled()
+
+    page.locator("#finale-demo-avancer-btn").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-moves-list').children.length === 1", timeout=10000,
+    )
+    page.wait_for_function(
+        "() => document.getElementById('finale-reflexion-indicator').style.visibility === 'hidden'",
+        timeout=5000,
+    )
+    premier_coup_demo = page.evaluate(
+        "() => document.getElementById('finale-moves-list').children[0].textContent"
+    )
+
+    # Reculer puis avancer rejoue EXACTEMENT le même coup sans recalcul
+    # (point 9, SessionDemo.avancer ne recalcule qu'à la frontière) — aucun
+    # nouvel indicateur "réfléchit" ici (sinon le wait_for_function suivant,
+    # sur un délai bien plus court que celui du faux moteur, échouerait).
+    page.locator("#finale-demo-reculer-btn").click()
+    page.wait_for_function("() => document.getElementById('finale-moves-list').children.length === 0", timeout=5000)
+    page.locator("#finale-demo-avancer-btn").click()
+    page.wait_for_function("() => document.getElementById('finale-moves-list').children.length === 1", timeout=5000)
+    assert page.evaluate(
+        "() => document.getElementById('finale-moves-list').children[0].textContent"
+    ) == premier_coup_demo
+
+    page.locator("#finale-demo-debut-btn").click()
+    page.wait_for_function("() => document.getElementById('finale-moves-list').children.length === 0", timeout=5000)
+    assert page.locator("#finale-demo-reculer-btn").is_disabled()
+
+    # « Jouer à partir d'ici », depuis le DÉBUT de la démonstration (aucun
+    # coup hérité, point 12) : reconstruit la partie libre depuis cette
+    # même position de départ — l'adversaire (qui a le trait dans la FEN de
+    # départ) rejoue alors immédiatement son ouverture, exactement comme au
+    # lancement initial de cette même finale un peu plus haut.
+    page.locator("#finale-demo-jouer-ici-btn").click()
+    page.wait_for_function("() => _finaleEtape === 'partie_libre'", timeout=10000)
+    page.wait_for_function(
+        "(n) => document.getElementById('finale-moves-list').children.length === n",
+        arg=coups_adversaire_ouverture, timeout=10000,
+    )
+    assert page.evaluate("() => document.getElementById('finale-demo-nav').style.display") == "none"
+    # Aucun coup hérité ici (reprise depuis le tout début) : « Camps
+    # inversés » reste modifiable, comme avant ce détour (point 15).
+    assert not page.locator("#finale-playing-camps-inverses").is_disabled()
 
     # Place réservée à l'indicateur de réflexion (issue #487, point A) : sa
     # visibilité seule (visibility, jamais display) ne doit jamais déplacer

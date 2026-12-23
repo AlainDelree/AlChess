@@ -1273,5 +1273,18 @@
   "finales.erreur.echiquier_physique": "Les finales ne fonctionnent qu'en mode virtuel pour l'instant — cochez « Mode virtuel » pour lancer cette partie.",
   "finales.erreur.introuvable": "Cette finale est introuvable dans la bibliothèque.",
   "finales.erreur.moteur": "Moteur d'échecs indisponible — impossible de lancer la finale.",
-  "finales.ordinateur_reflechit": "L'ordinateur réfléchit…"
+  "finales.ordinateur_reflechit": "L'ordinateur réfléchit…",
+  "finales.h2.etape": "Étape d'entraînement",
+  "finales.etape.demonstration_label": "Démonstration",
+  "finales.etape.demonstration_desc": "Les coups d'une solution connue sont rejoués pas à pas, commentés si une recette existe — sinon l'ordinateur joue les deux camps.",
+  "finales.etape.partie_libre_label": "Partie libre",
+  "finales.etape.partie_libre_desc": "Vous jouez vous-même contre l'ordinateur, comme avant.",
+  "finales.btn.recommencer_etape": "↺ Recommencer l'étape",
+  "finales.confirm.changer_etape": "La partie en cours n'est pas terminée — changer d'étape l'abandonne. Continuer ?",
+  "finales.demo.ligne_titre": "Ligne",
+  "finales.btn.demo_debut": "⏮ Début",
+  "finales.btn.demo_reculer": "← Reculer",
+  "finales.btn.demo_avancer": "Avancer →",
+  "finales.btn.demo_jouer_ici": "▶ Jouer à partir d'ici",
+  "finales.fin.raison.fin_ligne": "Fin de la ligne de démonstration — la suite n'est pas détaillée au-delà de cette position."
 }
