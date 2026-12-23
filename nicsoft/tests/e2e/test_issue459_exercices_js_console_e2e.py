@@ -792,7 +792,7 @@ def _open_finales_onglets(page):
     # Issue #496, étape 4a : étape d'entraînement / démonstration — testée
     # ICI, AVANT le premier coup d'Alain (_coups_alain_joues encore à 0,
     # donc aucune confirmation ne doit être demandée, voir
-    # _finalePartieLibreEnCoursNonTerminee dans app_finales.js). Aucune
+    # _finaleEtapeEnCoursNonTerminee dans app_finales.js). Aucune
     # recette PGN n'existe dans le dossier isolé de ce test (même remarque
     # que la bibliothèque, docstring ci-dessus) : "Démonstration" fait donc
     # jouer le faux moteur des deux camps (source "stockfish").
@@ -841,6 +841,19 @@ def _open_finales_onglets(page):
     page.locator("#finale-demo-debut-btn").click()
     page.wait_for_function("() => document.getElementById('finale-moves-list').children.length === 0", timeout=5000)
     assert page.locator("#finale-demo-reculer-btn").is_disabled()
+
+    # Issue #500, point 3 : aucune recette PGN n'existe dans le dossier
+    # isolé de ce test (même remarque que plus haut) — les deux radios de
+    # répétition sont donc grisées, avec la raison affichée dessous ; un
+    # clic dessus reste sans effet (toujours en démonstration).
+    assert page.locator("#finale-etape-repetition-guidee").is_disabled()
+    assert page.locator("#finale-etape-repetition-sans-filet").is_disabled()
+    assert page.evaluate(
+        "() => document.getElementById('finale-etape-repetition-guidee-raison').style.display"
+    ) != "none"
+    assert page.evaluate(
+        "() => document.getElementById('finale-etape-repetition-sans-filet-raison').style.display"
+    ) != "none"
 
     # « Jouer à partir d'ici », depuis le DÉBUT de la démonstration (aucun
     # coup hérité, point 12) : reconstruit la partie libre depuis cette

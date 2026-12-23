@@ -325,6 +325,16 @@ class PartieFinale:
     def camp_alain(self) -> bool:
         return (not self._camp_alain_base) if self.camps_inverses else self._camp_alain_base
 
+    @property
+    def coups_herites(self) -> int:
+        """Nombre de coups HÉRITÉS (issue #496, « Jouer à partir d'ici » ;
+        réutilisé par la répétition sans filet, issue #500, point 16, pour
+        détecter qu'un « Reprendre mon coup » est revenu EXACTEMENT à la
+        frontière d'avant l'écart — voir core/game_manager_modes/
+        finales.py). Accesseur public de `_coups_herites`, jamais modifié
+        depuis l'extérieur."""
+        return self._coups_herites
+
     def changer_camps_inverses(self, valeur: bool) -> bool:
         """« Camps inversés » (issue #484) : refusé (False, aucun effet) dès
         qu'Alain a joué au moins un coup — un coup d'ouverture de
@@ -515,6 +525,15 @@ class PartieFinale:
             # aussi indisponible si la partie a hérité de coups d'une
             # démonstration (« Jouer à partir d'ici »).
             "camps_inverses_modifiable": self._coups_alain_joues == 0 and self._coups_herites == 0,
+            # Issue #500, correctif A2 : coups RÉELLEMENT joués par Alain
+            # lui-même (jamais ceux hérités d'une démonstration, voir
+            # "Jouer à partir d'ici") — signal distinct de
+            # "camps_inverses_modifiable" ci-dessus, qui mélange à tort les
+            # deux (un coup hérité bloque aussi le changement de camps,
+            # mais ne doit PAS déclencher la confirmation « partie non
+            # terminée » d'un changement d'étape, Alain n'ayant encore rien
+            # joué lui-même — voir docs/contexte/finales.md).
+            "coups_alain_joues": self._coups_alain_joues,
             "trait": camp_vers_str(self.board.turn),
             # Camp/numéro de la position de DÉPART (avant tout coup) — pour
             # numéroter l'historique affiché (voir __init__, issue #482).

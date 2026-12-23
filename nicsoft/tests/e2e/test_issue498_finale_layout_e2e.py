@@ -196,6 +196,84 @@ def test_aucun_defilement_de_page_1912x958_partie_libre(_viewport_restaure):
     _retour_menu(page)
 
 
+# Lignes de démonstration (issue #500, point 4) : une seule entrée valide
+# suffit à activer les deux radios de répétition (grisées sinon, point 3).
+_LIGNES_DEMO_UNE_VALIDE = [{"fichier": "ligne.pgn", "titre": "Ligne de test", "valide": True}]
+
+
+def _etat_repetition_guidee(**overrides):
+    """État synthétique minimal d'une répétition guidée EN COURS (ligne pas
+    encore finie) — mêmes champs que SessionRepetition.etat() (voir
+    nicsoft/modes/finales/finale_repetition.py)."""
+    base = dict(
+        etape="repetition_guidee", lignes_demo=_LIGNES_DEMO_UNE_VALIDE,
+        ligne_demo_choisie="ligne.pgn", ligne_titre="Ligne de test", ligne_fichier="ligne.pgn",
+        rep_mode="guidee", rep_erreurs=0, rep_aides=0, rep_aussi_valables=0,
+        rep_diverged=False, rep_hint_dispo=True, rep_hint_deja_utilise=False,
+        rep_commentaire=None, rep_commentaire_coup=None, rep_resume=None,
+        coups=["Kg7"],
+    )
+    base.update(overrides)
+    return _etat_finale_base(**base)
+
+
+def _etat_resume_guidee(**overrides):
+    """Même ligne, mais TERMINÉE (point 17/18) : résumé sans aucune erreur
+    ni aide — le cas le plus fréquent, et celui que point 17 demande
+    d'énoncer clairement malgré des compteurs à zéro."""
+    base = dict(
+        fin={"gagnant": "blancs", "raison": "echec_et_mat"},
+        rep_resume={"ligne_titre": "Ligne de test", "nb_coups": 2, "erreurs": 0, "aides": 0, "aussi_valables": 0},
+    )
+    base.update(overrides)
+    return _etat_repetition_guidee(**base)
+
+
+def test_aucun_defilement_de_page_1912x958_repetition_guidee(_viewport_restaure):
+    """Issue #500, point 19 : la répétition guidée EN COURS (radios, menu
+    Ligne, compteurs, "Voir le coup") tient sans défilement de page à
+    1912x958 — même exigence que la partie libre (#498, point 6)."""
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1912, "height": 958})
+    _montrer_finale_playing(page, etape="repetition_guidee", **{
+        k: v for k, v in _etat_repetition_guidee().items() if k != "etape"
+    })
+    assert page.evaluate(
+        "() => document.documentElement.scrollHeight <= "
+        "document.documentElement.clientHeight + 1"
+    ), "La page défile à 1912x958 en répétition guidée"
+    assert _sans_debordement(page)
+    _retour_menu(page)
+
+
+def test_resume_visible_sans_defilement_1912x958(_viewport_restaure):
+    """Issue #500, point 19 : le résumé de fin de ligne (titre, compteurs,
+    boutons "Rejouer"/"Autre ligne") doit être ENTIÈREMENT visible sans
+    défiler à 1912x958, sans avoir déplacé "Reprendre mon coup"/"Voir le
+    coup" (masqués pendant que le résumé est affiché, voir
+    finaleRenderEtape, app_finales.js)."""
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1912, "height": 958})
+    _montrer_finale_playing(page, etape="repetition_guidee", **{
+        k: v for k, v in _etat_resume_guidee().items() if k != "etape"
+    })
+    assert page.evaluate(
+        "() => document.documentElement.scrollHeight <= "
+        "document.documentElement.clientHeight + 1"
+    ), "La page défile à 1912x958 avec le résumé affiché"
+    assert _sans_debordement(page)
+
+    panel = _box(page, "#finale-repetition-resume-panel")
+    viewport = page.evaluate("() => ({w: window.innerWidth, h: window.innerHeight})")
+    assert panel["y"] + panel["height"] <= viewport["h"] + 1, (
+        "Le panneau de résumé déborde verticalement du viewport à 1912x958"
+    )
+    assert page.locator("#finale-repetition-rejouer-btn").is_visible()
+    assert page.evaluate("() => document.getElementById('finale-reprendre-btn').style.display") == "none"
+    assert page.evaluate("() => document.getElementById('finale-repetition-voir-coup-btn').style.display") == "none"
+    _retour_menu(page)
+
+
 # ── Point 1/2/3 : disposition — étape à gauche, jeu+aides à droite ─────────
 
 def test_disposition_colonnes_gauche_centre_droite(_viewport_restaure):
@@ -330,20 +408,35 @@ def test_aucun_debordement_selon_la_langue(_viewport_restaure, locale):
     try:
         page.evaluate("(l) => i18n.load(l)", locale)
         page.wait_for_timeout(200)
-        _montrer_finale_playing(page, etape="partie_libre")
-        assert _sans_debordement(page), f"Débordement (locale={locale})"
-        # Aucun texte ne doit dépasser visuellement du cadre de sa carte.
-        for selector in (".finale-col-left", ".finale-card-jeu", ".finale-card-aides"):
-            carte = _box(page, selector)
-            enfants = page.eval_on_selector_all(
-                f"{selector} *",
-                "els => els.map(e => e.getBoundingClientRect().right)"
-            )
-            if enfants:
-                assert max(enfants) <= carte["x"] + carte["width"] + 2, (
-                    f"Débordement de texte hors de {selector} (locale={locale})"
+        # Issue #500, point 3/4/5 : les 4 étapes (dont le résumé de fin de
+        # ligne, texte le plus long des quatre) — jamais seulement
+        # "partie_libre" comme avant #500.
+        etats = [
+            ("partie_libre", {}),
+            ("demonstration", {}),
+            ("repetition_guidee", {k: v for k, v in _etat_repetition_guidee().items() if k != "etape"}),
+            ("repetition_sans_filet", {k: v for k, v in _etat_resume_guidee(
+                rep_mode="sans_filet", rep_aussi_valables=None,
+                rep_resume={"ligne_titre": "Ligne de test", "nb_coups": 3, "erreurs": 1, "aides": 1, "aussi_valables": None},
+            ).items() if k != "etape"}),
+        ]
+        for etape, overrides in etats:
+            _montrer_finale_playing(page, etape=etape, **overrides)
+            assert _sans_debordement(page), f"Débordement (locale={locale}, étape={etape})"
+            # Aucun texte ne doit dépasser visuellement du cadre de sa carte.
+            for selector in (".finale-col-left", ".finale-card-jeu", ".finale-card-aides"):
+                carte = _box(page, selector)
+                enfants = page.eval_on_selector_all(
+                    f"{selector} *",
+                    "els => els.map(e => e.getBoundingClientRect().right)"
                 )
+                if enfants:
+                    assert max(enfants) <= carte["x"] + carte["width"] + 2, (
+                        f"Débordement de texte hors de {selector} (locale={locale}, étape={etape})"
+                    )
         _retour_menu(page)
     finally:
         page.evaluate("() => i18n.load('fr')")
         page.wait_for_timeout(200)
+
+

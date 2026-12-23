@@ -41,19 +41,36 @@ confirmation ici.
 import queue as _queue
 import threading
 import time
+from pathlib import Path
 
 import chess
 
+from nicsoft import config
 from nicsoft.core.ihm_port import (
     send_event, set_app_state, get_action, set_virtual_board,
     app_state_proxy as web_server,
 )
 from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_nl_inst_ref
-from nicsoft.modes.finales import finale_coup_du, finale_demo_session, finale_indice, finale_tablebase
+from nicsoft.engine.board_utils import san_ep
+from nicsoft.modes.finales import (
+    finale_coup_du, finale_demo_session, finale_demos, finale_indice, finale_repetition, finale_tablebase,
+)
 from nicsoft.modes.finales.finale_adversaire_varie import choisir_coup_adversaire_varie
 from nicsoft.modes.finales.finales import get_finales, get_finale_by_id, fusionner_mats_fournis
 from nicsoft.modes.finales.finale_partie import PartieFinale, nouvelle_partie
 from nicsoft.niclink.nl_exceptions import ExitNicLink
+
+# Étapes d'entraînement (issue #496 pour les deux premières, #500 pour les
+# deux suivantes) — voir docs/contexte/finales.md. "repetition_guidee"/
+# "repetition_sans_filet" réutilisent les MÊMES recettes PGN que
+# "demonstration" (finale_demos.py) : c'est toujours la recette qui dit le
+# coup à jouer tant qu'on la suit, jamais les tables/Stockfish (issue #500).
+ETAPE_DEMONSTRATION = "demonstration"
+ETAPE_PARTIE_LIBRE = "partie_libre"
+ETAPE_REPETITION_GUIDEE = "repetition_guidee"
+ETAPE_REPETITION_SANS_FILET = "repetition_sans_filet"
+ETAPES_REPETITION = (ETAPE_REPETITION_GUIDEE, ETAPE_REPETITION_SANS_FILET)
+ETAPES_AVEC_LIGNE = (ETAPE_DEMONSTRATION,) + ETAPES_REPETITION
 
 # Raison de fin propre à ce lanceur — jamais produite par
 # finale_partie.etat_fin_partie() (qui ne décide que des fins "dures" :
@@ -309,14 +326,62 @@ class _IndiceCoordinator:
             self._token += 1
 
 
+class _RepetitionVerdictCoordinator:
+    """Calcule en arrière-plan le verdict ("aussi_valable"/"moins_bon") d'un
+    coup refusé en répétition guidée (issue #500, point 10) — MÊME principe
+    de jeton que _IndiceCoordinator ci-dessus (point 11) : un verdict qui
+    arrive après qu'un AUTRE essai (correct ou non) ou un changement
+    d'étape/de ligne ait déjà eu lieu pour cette même session de répétition
+    n'est jamais affiché, même s'il se termine après coup. Jamais dans le
+    fil appelant : l'annulation du coup refusé (revert visuel, même fen
+    renvoyée) et le nouvel essai d'Alain ne doivent JAMAIS attendre ce
+    calcul (point 11)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._token = 0
+
+    def nouveau_jeton(self) -> int:
+        """À appeler pour CHAQUE évènement qui rend périmé un verdict en
+        vol : un nouvel essai (accepté ou refusé), un changement d'étape/
+        de ligne, "Recommencer l'étape", ou la fin de la session."""
+        with self._lock:
+            self._token += 1
+            return self._token
+
+    def calculer_en_arriere_plan(
+        self, token: int, fen_avant: str, move_joue: chess.Move, move_recette: chess.Move,
+        evaluer_apres_fn, dtm_fn, rep: "finale_repetition.SessionRepetition", session: dict,
+        partie_lock: threading.Lock, lignes_demo: list, ligne_pref: list,
+    ) -> None:
+        def _calculer():
+            verdict = finale_repetition.evaluer_coup_hors_recette(
+                fen_avant, move_joue, move_recette, evaluer_apres_fn, dtm_fn,
+            )
+            with self._lock:
+                valide = self._token == token
+            if not valide:
+                return  # périmé : un autre essai/changement a eu lieu entre temps
+            with partie_lock:
+                if session.get("repetition") is not rep:
+                    return  # la session de répétition elle-même a changé
+                rep.enregistrer_verdict(verdict)
+                etat = _etat_unifie(session, lignes_demo, ligne_pref)
+            send_event("finale_etat", {**etat, "reflexion": False})
+            send_event("finale_repetition_verdict", {"verdict": verdict})
+
+        threading.Thread(target=_calculer, daemon=True, name="finale_repetition_verdict_worker").start()
+
+
 def _augmenter(etat_partie: dict, session: dict, lignes_demo: list, ligne_pref: list) -> dict:
     """Ajoute à un état déjà produit par PartieFinale.etat() les champs
-    communs aux deux étapes d'entraînement (issue #496) : étape active,
-    lignes de démonstration disponibles pour cette finale et nom de la
-    ligne actuellement retenue (menu « Ligne », points 5/13/16). Utilisé
-    par la boucle principale de la partie libre ci-dessous, qui a déjà
-    l'état sous la main sans avoir besoin de le recalculer via
-    _etat_unifie."""
+    communs aux quatre étapes d'entraînement (issue #496, étendu #500) :
+    étape active, lignes de démonstration disponibles pour cette finale et
+    nom de la ligne actuellement retenue (menu « Ligne », points 5/13/16,
+    réutilisé par les deux répétitions depuis #500 point 4). Utilisé par la
+    boucle principale de la partie libre/répétition sans filet après
+    l'écart, qui a déjà l'état sous la main sans avoir besoin de le
+    recalculer via _etat_unifie."""
     return {
         **etat_partie,
         "etape": session["etape"],
@@ -325,36 +390,132 @@ def _augmenter(etat_partie: dict, session: dict, lignes_demo: list, ligne_pref: 
     }
 
 
+def _rep_overlay_libre(rep: "finale_repetition.SessionRepetition", partie: PartieFinale) -> dict:
+    """Issue #500, point 15 : champs répétition à fusionner PAR-DESSUS
+    PartieFinale.etat() une fois qu'une répétition sans filet a divergé
+    (voir SessionRepetition.diverged) — la partie continue "comme une
+    partie libre" mais reste identifiée comme une répétition (étape
+    inchangée, jamais "partie_libre", pour que le rechargement de page et
+    le résumé final restent cohérents, point 20). `rep_resume` n'est
+    rempli que lorsque PartieFinale.fin est atteint (point 17, "ou de la
+    partie après un écart") — jamais avant."""
+    resume = None
+    if partie.fin is not None:
+        resume = {
+            "ligne_titre": rep.ligne_titre,
+            "nb_coups": rep.coups_alain_joues + max(0, partie.etat()["coups_alain_joues"] - 1),
+            "erreurs": rep.erreurs,
+            "aides": rep.aides,
+            "aussi_valables": None,
+        }
+    return {
+        "rep_mode": rep.mode,
+        "rep_erreurs": rep.erreurs,
+        "rep_aides": rep.aides,
+        "rep_aussi_valables": None,
+        "rep_diverged": True,
+        "rep_hint_dispo": False,
+        "rep_hint_deja_utilise": False,
+        "rep_commentaire": None,
+        "rep_commentaire_coup": None,
+        "ligne_titre": rep.ligne_titre,
+        "ligne_fichier": rep.ligne_fichier,
+        "rep_resume": resume,
+    }
+
+
 def _etat_unifie(session: dict, lignes_demo: list, ligne_pref: list) -> dict:
-    """Construit l'état COMPLET de l'étape ACTIVE (partie libre ou
-    démonstration) fusionné avec les champs communs aux deux (issue #496)
-    — un seul évènement "finale_etat" pour les deux étapes, mémorisé par
-    server.py comme avant (#484) : un rafraîchissement de page redonne
-    donc toujours la bonne étape/position/commentaire/ligne choisie, sans
-    plomberie supplémentaire (point 16). Met aussi à jour `ligne_pref[0]`
-    depuis la démonstration active, pour qu'un futur changement d'étape
-    sans ligne explicite (choisir à nouveau "Démonstration",
-    "Recommencer l'étape") reprenne la MÊME ligne."""
-    if session["etape"] == "partie_libre":
+    """Construit l'état COMPLET de l'étape ACTIVE (partie libre,
+    démonstration ou l'une des deux répétitions, issue #500) fusionné avec
+    les champs communs à toutes (issue #496) — un seul évènement
+    "finale_etat" pour les quatre étapes, mémorisé par server.py comme
+    avant (#484) : un rafraîchissement de page redonne donc toujours la
+    bonne étape/position/commentaire/ligne/compteurs/résumé choisis, sans
+    plomberie supplémentaire (point 16, étendu point 20). Met aussi à jour
+    `ligne_pref[0]` depuis la démonstration/répétition active, pour qu'un
+    futur changement d'étape sans ligne explicite (choisir à nouveau la
+    même étape, "Recommencer l'étape") reprenne la MÊME ligne (point 4)."""
+    etape = session["etape"]
+    if etape == ETAPE_PARTIE_LIBRE:
         base = session["partie"].etat()
-    else:
+    elif etape == ETAPE_DEMONSTRATION:
         base = session["demo"].etat()
         if base.get("demo_ligne_fichier"):
             ligne_pref[0] = base["demo_ligne_fichier"]
+    else:
+        rep = session["repetition"]
+        if etape == ETAPE_REPETITION_SANS_FILET and rep.diverged:
+            base = {**session["partie"].etat(), **_rep_overlay_libre(rep, session["partie"])}
+        else:
+            base = rep.etat()
+        if rep.ligne_fichier:
+            ligne_pref[0] = rep.ligne_fichier
     return _augmenter(base, session, lignes_demo, ligne_pref)
+
+
+def _etape_libre_active(session: dict) -> bool:
+    """True si l'étape active accepte les réglages de partie libre (Indice,
+    « Montrer le coup que j'aurais dû jouer », Défenses variées, règle des
+    50 coups) — la partie libre elle-même, ou une répétition sans filet
+    APRÈS un écart (issue #500, point 15 : "mêmes aides" dès cet instant,
+    SAUF « Camps inversés », qui reste grisé même alors — voir docs/
+    contexte/finales.md et PartieFinale.coups_herites, toujours > 0 dans ce
+    cas)."""
+    if session["etape"] == ETAPE_PARTIE_LIBRE:
+        return True
+    rep = session.get("repetition")
+    return (
+        session["etape"] == ETAPE_REPETITION_SANS_FILET
+        and rep is not None and rep.diverged and session.get("partie") is not None
+    )
+
+
+def _demarrer_repetition(entree: dict, mode: str, ligne_demo: str | None) -> "finale_repetition.SessionRepetition | None":
+    """Construit une SessionRepetition pour la position de DÉPART de
+    `entree` (jamais la position atteinte par une étape précédente, point
+    6) — None si aucune recette VALIDE n'existe pour cette position (point
+    3, grisage côté écran — défensif ici aussi si un client en décalage le
+    demande quand même) ou si la ligne demandée a été invalidée entre temps
+    (fichier modifié/supprimé sur disque, même défense que
+    finale_demo_session.demarrer_demo)."""
+    board_depart = chess.Board(entree["fen"])
+    lignes = finale_demos.lister_lignes_demo(board_depart)
+    ligne_choisie = finale_demos.choisir_ligne_demo(lignes, ligne_demo)
+    if ligne_choisie is None:
+        return None
+    pgn_path = Path(config.FINALE_DEMOS_DIR) / ligne_choisie["fichier"]
+    pgn_moves = finale_demos.charger_ligne_demo(pgn_path, board_depart)
+    if pgn_moves is None:
+        return None
+    intro, comments = finale_demos.charger_commentaires_demo(pgn_path, len(pgn_moves))
+    return finale_repetition.SessionRepetition(
+        board_depart, entree["camp_alain"], entree.get("categorie", "finale"), mode,
+        pgn_moves, comments, intro, ligne_choisie["titre"], ligne_choisie["fichier"],
+    )
 
 
 def _lancer_etape(
     session: dict, etape: str, entree: dict, jouer_fn_adversaire, juger_coup_fn, ligne_demo: str | None = None,
-) -> None:
+) -> bool:
     """(Re)lance l'étape demandée TOUJOURS depuis la position de DÉPART de
-    la finale (issue #496, points 6/7/14) — jamais depuis la position
-    atteinte par l'étape précédente. Appelé sous `en_reflexion` par
-    l'appelant (_handle_finale_action, qui envoie l'évènement résultant) :
-    peut relancer l'ouverture de l'adversaire en partie libre (appel
-    moteur, comme changer_camps_inverses) ; une démonstration ne calcule
-    jamais de coup ici (seul "avancer" le fait)."""
-    if etape == "partie_libre":
+    la finale (issue #496, points 6/7/14 ; étendu #500 point 4 aux deux
+    répétitions) — jamais depuis la position atteinte par l'étape
+    précédente. Appelé sous `en_reflexion` par l'appelant
+    (_handle_finale_action, qui envoie l'évènement résultant) : peut
+    relancer l'ouverture de l'adversaire en partie libre (appel moteur,
+    comme changer_camps_inverses) ; une démonstration ne calcule jamais de
+    coup ici (seul "avancer" le fait) ; une répétition ne joue PAS non plus
+    ici l'éventuelle ouverture de l'adversaire (point 6, "avec une courte
+    pause pour que le coup se voie") — c'est à l'appelant de le faire
+    ENSUITE, après avoir envoyé l'état de lancement (voir
+    _repetition_ouverture_adversaire).
+
+    Retourne False (session laissée STRICTEMENT inchangée) si la répétition
+    demandée n'a aucune recette valide pour cette position — l'appelant
+    doit alors signaler l'erreur sans toucher à `session["etape"]` (point
+    3, défense contre un client en décalage malgré le grisage côté
+    écran)."""
+    if etape == ETAPE_PARTIE_LIBRE:
         from nicsoft.core.config_manager import load_config
         # Issue #496, point 15 : « Camps inversés » relu FRAIS ici, jamais
         # mémorisé depuis le lancement initial de la session — ce réglage
@@ -365,12 +526,185 @@ def _lancer_etape(
         camps_inverses = bool(load_config().get("finales_camps_inverses", False))
         session["partie"] = nouvelle_partie(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
         session["demo"] = None
-    else:
+        session["repetition"] = None
+    elif etape == ETAPE_DEMONSTRATION:
         session["demo"] = finale_demo_session.demarrer_demo(
             entree["fen"], entree["camp_alain"], entree.get("categorie", "finale"), ligne_demo,
         )
         session["partie"] = None
+        session["repetition"] = None
+    else:
+        mode = finale_repetition.MODE_GUIDEE if etape == ETAPE_REPETITION_GUIDEE else finale_repetition.MODE_SANS_FILET
+        rep = _demarrer_repetition(entree, mode, ligne_demo)
+        if rep is None:
+            return False
+        session["repetition"] = rep
+        session["partie"] = None
+        session["demo"] = None
     session["etape"] = etape
+    return True
+
+
+def _repetition_ouverture_adversaire(ctx: dict, rep: "finale_repetition.SessionRepetition") -> None:
+    """Issue #500, point 6 : si la position de DÉPART de la répétition
+    donne le trait à l'adversaire, il joue tout seul ce premier coup de la
+    recette — MAIS avec la même courte pause visible que n'importe quel
+    autre coup de l'adversaire pendant cette étape (jamais joué
+    silencieusement dans SessionRepetition.__init__, contrairement à
+    PartieFinale/SessionDemo). Appelé par _handle_finale_action juste après
+    avoir envoyé l'état de lancement de l'étape — ne fait rien si c'est
+    déjà le trait d'Alain ou si la ligne est déjà terminée (position de
+    départ déjà un mat, cas limite défensif)."""
+    session = ctx["session"]
+    partie_lock = ctx["partie_lock"]
+    lignes_demo = ctx["lignes_demo"]
+    ligne_pref = ctx["ligne_pref"]
+    en_reflexion = ctx["en_reflexion"]
+    if rep.trait_est_alain() or rep.fin is not None:
+        return
+    en_reflexion.set()
+    send_event("finale_etat", {**_etat_unifie(session, lignes_demo, ligne_pref), "reflexion": True})
+    time.sleep(config.FINALE_REPETITION_PAUSE_S)
+    with partie_lock:
+        if session.get("repetition") is not rep:
+            # L'étape a de nouveau changé pendant la pause (scénario
+            # "changer d'étape ou de ligne pendant la pause de
+            # l'adversaire") — ce coup d'ouverture ne concerne plus la
+            # session active, jamais appliqué ni affiché par-dessus.
+            en_reflexion.clear()
+            return
+        rep.jouer_coup_adversaire_recette()
+        etat = _etat_unifie(session, lignes_demo, ligne_pref)
+    en_reflexion.clear()
+    send_event("finale_etat", {**etat, "reflexion": False})
+
+
+def _traiter_coup_repetition(ctx: dict, rep: "finale_repetition.SessionRepetition", move: chess.Move) -> None:
+    """Coup d'Alain pendant une répétition (guidée ou sans filet, TANT
+    QU'ELLE SUIT ENCORE LA RECETTE — voir boucle principale de _run_finale,
+    qui route déjà un coup après divergence vers le traitement de partie
+    libre ordinaire). `move` déjà vérifié légal sur `rep.board` par
+    l'appelant."""
+    session       = ctx["session"]
+    partie_lock   = ctx["partie_lock"]
+    vb            = ctx["vb"]
+    indice        = ctx["indice"]
+    entree        = ctx["entree"]
+    jouer_fn_adv  = ctx["jouer_fn_adversaire"]
+    juger_coup_fn = ctx["juger_coup_fn"]
+    lignes_demo   = ctx["lignes_demo"]
+    ligne_pref    = ctx["ligne_pref"]
+    en_reflexion  = ctx["en_reflexion"]
+    verdict_coord = ctx["verdict_coord"]
+    evaluer_apres_fn = ctx["evaluer_apres_fn"]
+    dtm_fn        = ctx["dtm_fn"]
+
+    en_reflexion.set()
+    with partie_lock:
+        fen_avant = rep.board.fen()
+        coup_recette = rep.coup_attendu()
+        resultat = rep.jouer_coup_alain(move)
+        # Issue #500, point 11 : tout verdict en vol pour un essai PRÉCÉDENT
+        # à cette même position devient périmé dès ce nouvel essai, qu'il
+        # soit lui-même accepté, refusé ou divergent.
+        verdict_coord.nouveau_jeton()
+        # "diverge" : `session["partie"]` n'existe pas encore à cet instant
+        # précis (construit juste après, branche "diverge" ci-dessous) —
+        # `_etat_unifie` y planterait sur `rep.diverged` déjà True. Son
+        # propre état y est recalculé une fois `session["partie"]` posé.
+        etat = _etat_unifie(session, lignes_demo, ligne_pref) if resultat != "diverge" else None
+
+    if resultat == "refuse":
+        # Point 9/11 : annulation (même fen renvoyée, le coup n'a jamais
+        # été poussé) ET nouvel essai possible IMMÉDIATEMENT — le verdict
+        # (point 10) est calculé APRÈS, en arrière-plan, jamais avant ces
+        # deux choses.
+        en_reflexion.clear()
+        vb.discard_pending_moves()
+        send_event("finale_etat", {**etat, "reflexion": False})
+        send_event("finale_repetition_refus", {})
+        token = verdict_coord.nouveau_jeton()
+        verdict_coord.calculer_en_arriere_plan(
+            token, fen_avant, move, coup_recette, evaluer_apres_fn, dtm_fn,
+            rep, session, partie_lock, lignes_demo, ligne_pref,
+        )
+        return
+
+    if resultat == "diverge":
+        # Issue #500, point 15 : accepté, compté comme une erreur tout de
+        # suite (déjà fait par SessionRepetition.jouer_coup_alain ci-dessus)
+        # — la partie continue ENSUITE comme une partie libre depuis cette
+        # position, via PartieFinale.depuis_demo (même mécanique que
+        # « Jouer à partir d'ici », #496) : les coups de la recette suivis
+        # jusqu'ici deviennent `coups_herites` (jamais annulables, jamais
+        # repris par « Camps inversés » — voir finale_partie.py).
+        # Issue #500, point 15 : le message qui annonce l'écart doit montrer
+        # le coup de la recette qu'il fallait jouer — SAN calculé ICI, sur
+        # `fen_avant` (position AVANT ce coup, encore intacte), jamais
+        # recalculable après coup (coup_attendu() de `rep` vaut déjà None
+        # une fois `diverged` posé par jouer_coup_alain ci-dessus).
+        if coup_recette is not None:
+            send_event("finale_repetition_ecart", {"attendu_san": san_ep(chess.Board(fen_avant), coup_recette)})
+        with partie_lock:
+            board_avant_divergence = rep.board.copy()
+            coups_herites = list(rep.coups_san)
+            session["partie"] = PartieFinale.depuis_demo(
+                entree["fen"], entree["camp_alain"], entree.get("categorie", "finale"),
+                board_avant_divergence, coups_herites, jouer_fn_adv, juger_coup_fn,
+            )
+            etat_alain = session["partie"].jouer_coup_alain_seul(move)
+        if "erreur" in etat_alain:
+            # Défensif seulement — ne devrait jamais arriver (move déjà
+            # vérifié légal par l'appelant sur rep.board == board_avant_divergence).
+            en_reflexion.clear()
+            vb.discard_pending_moves()
+            return
+        with partie_lock:
+            etat = _etat_unifie(session, lignes_demo, ligne_pref)
+        if session["partie"].fin is not None:
+            en_reflexion.clear()
+            vb.discard_pending_moves()
+            send_event("finale_etat", {**etat, "reflexion": False})
+            indice.notifier(session["partie"], partie_lock)
+            with partie_lock:
+                jugement = session["partie"].juger_dernier_coup_alain()
+                if jugement is not None:
+                    send_event("finale_etat", {**_etat_unifie(session, lignes_demo, ligne_pref), "reflexion": False})
+            return
+        send_event("finale_etat", {**etat, "reflexion": True})
+        indice.notifier(session["partie"], partie_lock)
+        with partie_lock:
+            session["partie"].juger_dernier_coup_alain()
+            session["partie"].jouer_coup_adversaire()
+        en_reflexion.clear()
+        vb.discard_pending_moves()
+        with partie_lock:
+            etat_final = _etat_unifie(session, lignes_demo, ligne_pref)
+        send_event("finale_etat", {**etat_final, "reflexion": False})
+        indice.notifier(session["partie"], partie_lock)
+        return
+
+    # resultat == "accepte" : coup de la recette, poussé — la ligne décide
+    # seule de la suite (point 6/7). Affiché AVANT la pause/réponse de
+    # l'adversaire, comme le coup d'Alain en partie libre (#482).
+    send_event("finale_etat", {**etat, "reflexion": rep.fin is None})
+    if rep.fin is not None:
+        en_reflexion.clear()
+        vb.discard_pending_moves()
+        return
+    vb.discard_pending_moves()
+    time.sleep(config.FINALE_REPETITION_PAUSE_S)
+    with partie_lock:
+        if session.get("repetition") is not rep:
+            # Changement d'étape/de ligne reçu PENDANT la pause (back_menu
+            # excepté, jamais bloqué — voir _handle_finale_action) : ce coup
+            # d'ouverture concerne une session déjà abandonnée.
+            en_reflexion.clear()
+            return
+        rep.jouer_coup_adversaire_recette()
+        etat2 = _etat_unifie(session, lignes_demo, ligne_pref)
+    en_reflexion.clear()
+    send_event("finale_etat", {**etat2, "reflexion": False})
 
 
 def _handle_finale_action(
@@ -412,6 +746,7 @@ def _handle_finale_action(
     juger_coup_fn = ctx["juger_coup_fn"]
     lignes_demo   = ctx["lignes_demo"]
     ligne_pref    = ctx["ligne_pref"]
+    verdict_coord = ctx["verdict_coord"]
 
     atype = action.get("type", "")
     if atype == "back_menu":
@@ -421,21 +756,41 @@ def _handle_finale_action(
         back_requested.set()
         autre_finale_requested.set()
     elif atype == "finale_reprendre_coup":
-        if not en_reflexion.is_set() and session["etape"] == "partie_libre":
+        # Issue #500, point 16 : disponible aussi en répétition sans filet
+        # APRÈS un écart (jamais avant — point 14/15, et jamais en
+        # répétition guidée, point 13 : bouton non affiché côté écran).
+        if not en_reflexion.is_set() and _etape_libre_active(session):
             with partie_lock:
-                repris = session["partie"].reprendre_mon_coup()
+                partie = session["partie"]
+                repris = partie.reprendre_mon_coup()
+                rep = session.get("repetition")
+                if repris and session["etape"] == ETAPE_REPETITION_SANS_FILET and rep is not None:
+                    # « Reprendre mon coup » compte comme une AIDE en
+                    # répétition sans filet (point 16) — jamais en partie
+                    # libre normale.
+                    rep.aides += 1
+                    if len(partie.board.move_stack) == partie.coups_herites:
+                        # « Revenir avant l'écart remet Alain sur la
+                        # recette » (point 16) — l'erreur déjà comptée
+                        # reste comptée (jamais décrémentée).
+                        rep.diverged = False
+                        rep.cursor_divergence = None
+                        session["partie"] = None
                 etat = _etat_unifie(session, lignes_demo, ligne_pref) if repris else None
             if repris:
                 send_event("finale_etat", {**etat, "reflexion": False})
-                indice.notifier(session["partie"], partie_lock)
+                if session.get("partie") is not None:
+                    indice.notifier(session["partie"], partie_lock)
     elif atype == "finale_indice_toggle":
-        # Case « Indice : coup à jouer » (issue #487) : sans effet hors
-        # partie libre (démonstration, point 15 — grisée côté écran).
-        if session["etape"] == "partie_libre":
+        # Case « Indice : coup à jouer » (issue #487, étendu #500 point 15
+        # à la répétition sans filet APRÈS un écart) : sans effet hors
+        # partie libre active (démonstration/répétition en cours de
+        # recette, point 8/15 — grisée côté écran).
+        if _etape_libre_active(session):
             indice.set_enabled(bool(action.get("value")))
             indice.notifier(session["partie"], partie_lock)
     elif atype == "finale_accepter_nulle":
-        if not en_reflexion.is_set() and session["etape"] == "partie_libre":
+        if not en_reflexion.is_set() and _etape_libre_active(session):
             with partie_lock:
                 partie = session["partie"]
                 accepte = bool(
@@ -448,6 +803,22 @@ def _handle_finale_action(
             if accepte:
                 send_event("finale_etat", {**etat, "reflexion": False})
                 indice.notifier(session["partie"], partie_lock)
+    elif atype == "finale_repetition_voir_coup":
+        # « Voir le coup » (issue #500, point 12) : répétition GUIDÉE
+        # seulement, tant qu'on suit encore la recette (jamais en sans
+        # filet, point 14 — bouton non affiché côté écran). Compte comme
+        # une aide une seule fois par coup (SessionRepetition.voir_le_coup).
+        if (
+            not en_reflexion.is_set() and session["etape"] == ETAPE_REPETITION_GUIDEE
+            and session.get("repetition") is not None
+        ):
+            with partie_lock:
+                rep = session["repetition"]
+                coup = rep.voir_le_coup()
+                etat = _etat_unifie(session, lignes_demo, ligne_pref)
+            if coup is not None:
+                send_event("finale_etat", {**etat, "reflexion": False})
+                send_event("finale_repetition_coup_recette", {"move": coup.uci()})
     elif atype == "finale_camps_inverses":
         # Sans effet hors partie libre (issue #496, point 15 — grisée côté
         # écran pendant une démonstration).
@@ -463,37 +834,57 @@ def _handle_finale_action(
                 from nicsoft.core.config_manager import save_config
                 save_config({"finales_camps_inverses": etat["camps_inverses"]})
     elif atype in ("finale_etape_choisir", "finale_etape_recommencer", "finale_demo_ligne_choisir"):
-        # Issue #496, points 6/7/13 : choisir une étape, "Recommencer
-        # l'étape" (la même étape, depuis le début) ou une ligne du menu
-        # "Ligne" (relance TOUJOURS la démonstration) — la confirmation
-        # côté écran ("partie non terminée, continuer ?") a déjà eu lieu
-        # avant l'envoi de cette action ; le serveur l'exécute telle
-        # quelle, sans jamais la redemander.
+        # Issue #496, points 6/7/13 (étendu #500, points 3/4/5 aux deux
+        # répétitions) : choisir une étape, "Recommencer l'étape" (la même
+        # étape, depuis le début — compteurs d'erreurs/aides repartis à
+        # zéro, nouvelle SessionRepetition) ou une ligne du menu "Ligne"
+        # (relance TOUJOURS l'étape ACTIVE — démonstration OU l'une des
+        # deux répétitions, point 4, jamais figée sur "démonstration"
+        # depuis #500) — la confirmation côté écran ("partie non terminée,
+        # continuer ?") a déjà eu lieu avant l'envoi de cette action ; le
+        # serveur l'exécute telle quelle, sans jamais la redemander.
         if not en_reflexion.is_set():
+            etapes_valides = (ETAPE_DEMONSTRATION, ETAPE_PARTIE_LIBRE) + ETAPES_REPETITION
             if atype == "finale_etape_recommencer":
                 etape_cible = session["etape"]
             elif atype == "finale_demo_ligne_choisir":
-                etape_cible = "demonstration"
+                etape_cible = session["etape"] if session["etape"] in ETAPES_AVEC_LIGNE else ETAPE_DEMONSTRATION
             else:
                 demandee = action.get("etape")
-                etape_cible = demandee if demandee in ("demonstration", "partie_libre") else session["etape"]
+                etape_cible = demandee if demandee in etapes_valides else session["etape"]
             if atype == "finale_demo_ligne_choisir":
                 ligne_demandee = action.get("fichier")
-            elif etape_cible == "demonstration":
+            elif etape_cible in ETAPES_AVEC_LIGNE:
+                # Point 4 : la ligne choisie est gardée d'une étape à
+                # l'autre (démonstration <-> répétitions) tant qu'aucune
+                # ligne explicite n'est fournie.
                 ligne_demandee = ligne_pref[0]
             else:
                 ligne_demandee = None
             en_reflexion.set()
             with partie_lock:
-                _lancer_etape(session, etape_cible, entree, jouer_fn_adv, juger_coup_fn, ligne_demandee)
-                etat = _etat_unifie(session, lignes_demo, ligne_pref)
+                ok = _lancer_etape(session, etape_cible, entree, jouer_fn_adv, juger_coup_fn, ligne_demandee)
+                etat = _etat_unifie(session, lignes_demo, ligne_pref) if ok else None
             en_reflexion.clear()
+            if not ok:
+                # Issue #500, point 3 : aucune recette valide pour cette
+                # répétition (client en décalage par rapport au grisage —
+                # session laissée STRICTEMENT inchangée par _lancer_etape).
+                send_event("finale_erreur", {"message_key": "finales.erreur.repetition_sans_ligne"})
+                vb.kill_switch.set()
+                return
             send_event("finale_etat", {**etat, "reflexion": False})
-            if etape_cible == "partie_libre":
+            if etape_cible == ETAPE_PARTIE_LIBRE:
                 indice.notifier(session["partie"], partie_lock)
             else:
                 indice.invalider()
+            verdict_coord.nouveau_jeton()
             vb.discard_pending_moves()
+            if etape_cible in ETAPES_REPETITION:
+                # Point 6 : l'éventuelle ouverture de l'adversaire (recette)
+                # se joue APRÈS cet état de lancement, avec sa pause visible
+                # — jamais dans _lancer_etape (voir sa docstring).
+                _repetition_ouverture_adversaire(ctx, session["repetition"])
     elif atype == "finale_demo_avancer":
         if not en_reflexion.is_set() and session["etape"] == "demonstration":
             with partie_lock:
@@ -639,16 +1030,42 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
     lignes_demo = finale_demo_session.lignes_demo_disponibles(entree["fen"])
     ligne_pref = [None]
     partie_lock = threading.Lock()
-    session = {"etape": None, "partie": None, "demo": None}
+    # Issue #500 : "repetition" (SessionRepetition) rejoint "partie"/"demo"
+    # — un seul des trois vaut autre chose que None à la fois, SAUF
+    # pendant une répétition sans filet APRÈS un écart, où "repetition"
+    # (compteurs/ligne) ET "partie" (PartieFinale de continuation libre)
+    # coexistent (voir SessionRepetition.diverged, _etat_unifie).
+    session = {"etape": None, "partie": None, "demo": None, "repetition": None}
     if any(l["valide"] for l in lignes_demo):
         session["demo"] = finale_demo_session.demarrer_demo(
             entree["fen"], entree["camp_alain"], entree.get("categorie", "finale"), None,
         )
-        session["etape"] = "demonstration"
+        session["etape"] = ETAPE_DEMONSTRATION
         ligne_pref[0] = session["demo"].ligne_fichier
     else:
         session["partie"] = nouvelle_partie(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
-        session["etape"] = "partie_libre"
+        session["etape"] = ETAPE_PARTIE_LIBRE
+
+    # Issue #500, point 10 : verdict "aussi_valable"/"moins_bon" Stockfish
+    # (hors tables, repli) — point de vue du camp qui vient de jouer,
+    # sentinelle mat/cp unifiée (même principe que engine_analysis.py),
+    # PAS un second moteur. dtm_fn = même fonction que juger_coup_fn
+    # ci-dessus (finale_tablebase.distances_dtm_coups), pour la vraie
+    # distance au mat en priorité sur la distance corrigée.
+    def evaluer_apres_fn(board_apres: chess.Board, camp_color: bool):
+        if engine is None or not hasattr(engine, "evaluate"):
+            return None
+        info = engine.evaluate(board_apres, depth=8)
+        mate, cp = info.get("mate"), info.get("cp")
+        sign = -1 if board_apres.turn != camp_color else 1
+        if mate is not None:
+            valeur = (100_000 - mate) if mate > 0 else (-100_000 - mate)
+            return sign * valeur
+        if cp is not None:
+            return sign * cp
+        return None
+
+    verdict_coord = _RepetitionVerdictCoordinator()
 
     vb = VirtualBoard()
     set_virtual_board(vb)
@@ -674,6 +1091,8 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         "session": session, "partie_lock": partie_lock, "vb": vb, "indice": indice,
         "entree": entree, "jouer_fn": jouer_fn, "jouer_fn_adversaire": jouer_fn_adversaire,
         "juger_coup_fn": juger_coup_fn, "lignes_demo": lignes_demo, "ligne_pref": ligne_pref,
+        "verdict_coord": verdict_coord, "evaluer_apres_fn": evaluer_apres_fn,
+        "dtm_fn": finale_tablebase.distances_dtm_coups, "en_reflexion": en_reflexion,
     }
 
     def _actions_watcher():
@@ -690,19 +1109,32 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         with partie_lock:
             etape_actuelle = session["etape"]
             partie = session["partie"]
-        if etape_actuelle != "partie_libre" or partie is None:
+            repetition = session["repetition"]
+        # Issue #500 : une répétition encore sur sa recette (`repetition`
+        # non divergée) a son propre plateau (`repetition.board`) — un coup
+        # d'Alain y est traité par _traiter_coup_repetition (voir plus
+        # bas), jamais ici. "partie_libre", OU une répétition sans filet
+        # APRÈS un écart (`repetition.diverged`), utilisent le plateau
+        # ordinaire d'une PartieFinale — code INCHANGÉ depuis #489/#492
+        # pour cette branche, seul `_etat_unifie` (ci-dessous) sait ajouter
+        # les champs de répétition par-dessus quand c'est le cas.
+        repetition_sur_recette = (
+            etape_actuelle in ETAPES_REPETITION and repetition is not None and not repetition.diverged
+        )
+        actif = repetition if repetition_sur_recette else (partie if etape_actuelle in (ETAPE_PARTIE_LIBRE, ETAPE_REPETITION_SANS_FILET) else None)
+        if actif is None:
             # Démonstration en cours (issue #496) : navigation entièrement
             # gérée par _actions_watcher ci-dessus — rien à attendre ici,
             # juste un réveil périodique pour constater un changement
             # d'étape ou un retour au menu.
             time.sleep(0.1)
             continue
-        if partie.fin is not None:
-            # Fin de partie affichée côté écran — plus rien à attendre que
-            # le retour au menu (traité par _actions_watcher ci-dessus).
+        if actif.fin is not None:
+            # Fin de partie/de ligne affichée côté écran — plus rien à
+            # attendre que le retour au menu (traité par _actions_watcher).
             time.sleep(0.1)
             continue
-        vb.game_board = partie.board.copy()
+        vb.game_board = actif.board.copy()
         vb.kill_switch.clear()
         try:
             uci = vb.await_move()
@@ -711,17 +1143,22 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         if back_requested.is_set():
             break
         with partie_lock:
-            if session["etape"] != "partie_libre" or session["partie"] is not partie:
-                # L'étape (ou la partie libre elle-même — "Jouer à partir
-                # d'ici"/"Recommencer l'étape") a changé pendant l'attente
-                # de ce coup (issue #496) : il concernait une position
-                # désormais abandonnée, jamais rejoué contre la nouvelle.
+            if session["etape"] != etape_actuelle or session["partie"] is not partie or session["repetition"] is not repetition:
+                # L'étape (ou l'objet qu'elle pilote — "Jouer à partir
+                # d'ici"/"Recommencer l'étape"/divergence sans filet) a
+                # changé pendant l'attente de ce coup (issue #496, étendu
+                # #500) : il concernait une position désormais abandonnée,
+                # jamais rejoué contre la nouvelle.
                 continue
         try:
             move = chess.Move.from_uci(uci)
         except ValueError:
             continue
-        if move not in partie.board.legal_moves:
+        if move not in actif.board.legal_moves:
+            continue
+
+        if repetition_sur_recette:
+            _traiter_coup_repetition(ctx, repetition, move)
             continue
 
         # Coup accepté : affiché tout de suite, AVANT la réflexion de
@@ -732,6 +1169,7 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         en_reflexion.set()
         with partie_lock:
             etat_alain = partie.jouer_coup_alain_seul(move)
+            etat_alain_complet = _etat_unifie(session, lignes_demo, ligne_pref) if "erreur" not in etat_alain else None
         if "erreur" in etat_alain:
             # Défensif seulement : le coup vient d'être vérifié légal
             # ci-dessus ; ne peut arriver qu'à la suite d'un "Reprendre mon
@@ -747,7 +1185,7 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
             # (ex. pat donné dans une position gagnée).
             en_reflexion.clear()
             vb.discard_pending_moves()
-            send_event("finale_etat", {**_augmenter(etat_alain, session, lignes_demo, ligne_pref), "reflexion": False})
+            send_event("finale_etat", {**etat_alain_complet, "reflexion": False})
             indice.notifier(partie, partie_lock)
             with partie_lock:
                 # Issue #496 (correctif E, point 17) : jugement calculé ET
@@ -766,10 +1204,10 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
                 if jugement is not None:
                     send_event(
                         "finale_etat",
-                        {**_augmenter(partie.etat(), session, lignes_demo, ligne_pref), "reflexion": False},
+                        {**_etat_unifie(session, lignes_demo, ligne_pref), "reflexion": False},
                     )
             continue
-        send_event("finale_etat", {**_augmenter(etat_alain, session, lignes_demo, ligne_pref), "reflexion": True})
+        send_event("finale_etat", {**etat_alain_complet, "reflexion": True})
         # Alain vient de jouer : tout indice affiché pour la position
         # d'avant son coup est désormais périmé — invalidé tout de suite
         # (jamais affiché), avant même la réflexion de l'ordinateur.
@@ -781,14 +1219,15 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
             # (jouer_coup_adversaire, juste après, même verrou/même
             # réflexion visible côté écran), jamais un second délai visible.
             partie.juger_dernier_coup_alain()
-            etat_final = partie.jouer_coup_adversaire()
+            partie.jouer_coup_adversaire()
+            etat_final_complet = _etat_unifie(session, lignes_demo, ligne_pref)
         en_reflexion.clear()
         # Tout coup arrivé pendant la réflexion (ex. second clic) est
         # ignoré en silence ici — jamais relu plus tard contre une position
         # différente (cause du défaut #482 : coup reçu deux fois, rejeté
         # comme illégal après coup).
         vb.discard_pending_moves()
-        send_event("finale_etat", {**_augmenter(etat_final, session, lignes_demo, ligne_pref), "reflexion": False})
+        send_event("finale_etat", {**etat_final_complet, "reflexion": False})
         indice.notifier(partie, partie_lock)
 
     back_requested.set()

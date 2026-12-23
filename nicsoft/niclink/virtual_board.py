@@ -81,6 +81,15 @@ class VirtualBoard:
             except queue.Empty:
                 continue  # idiome de vidage de queue — aucun coup en attente
 
+            if self.kill_switch.is_set():
+                # kill_switch déclenché PENDANT l'attente de ce coup (issue
+                # #500, point 16 : "Reprendre mon coup" peut survenir juste
+                # avant qu'il n'arrive) — remis dans la file plutôt que
+                # validé contre ce `game_board` déjà périmé, pour que le
+                # prochain `await_move()` (sur le board à jour) le reçoive.
+                self._move_queue.put(uci)
+                break
+
             # Valider que le coup est légal sur le game_board courant
             try:
                 move = chess.Move.from_uci(uci)

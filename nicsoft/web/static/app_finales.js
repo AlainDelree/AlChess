@@ -265,10 +265,14 @@ function finaleInitPlaying(data) {
   if (ligneMenu) ligneMenu.style.display = "none";
   const commentaireEl = document.getElementById("finale-demo-commentaire");
   if (commentaireEl) { commentaireEl.style.display = "none"; commentaireEl.textContent = ""; }
-  const radioDemo = document.getElementById("finale-etape-demonstration");
-  const radioLibre = document.getElementById("finale-etape-partie-libre");
-  if (radioDemo) radioDemo.checked = false;
-  if (radioLibre) radioLibre.checked = false;
+  ["finale-etape-demonstration", "finale-etape-repetition-guidee", "finale-etape-repetition-sans-filet", "finale-etape-partie-libre"]
+    .forEach(id => { const r = document.getElementById(id); if (r) r.checked = false; });
+  const resumePanel = document.getElementById("finale-repetition-resume-panel");
+  if (resumePanel) resumePanel.style.display = "none";
+  const statsEl = document.getElementById("finale-repetition-stats");
+  if (statsEl) { statsEl.style.display = "none"; statsEl.textContent = ""; }
+  const voirCoupBtn = document.getElementById("finale-repetition-voir-coup-btn");
+  if (voirCoupBtn) voirCoupBtn.style.display = "none";
   const titre = document.getElementById("finale-playing-titre");
   if (titre) titre.textContent = data.nom || "";
   const finPanel = document.getElementById("finale-fin-panel");
@@ -383,20 +387,26 @@ function finaleToggleCampsInverses(checked) {
 // ── Étape d'entraînement / Démonstration (issue #496, étape 4a) ─────────────
 //
 // La confirmation « partie non terminée, changer d'étape l'abandonne »
-// (point 6) est ENTIÈREMENT côté client : le serveur exécute toujours la
-// demande telle quelle, sans second aller-retour (voir
-// core/game_manager_modes/finales.py::_handle_finale_action). Ne concerne
-// que la PARTIE LIBRE et un coup réellement joué PAR ALAIN (jamais la seule
-// ouverture de l'adversaire, voir point 6, "si Alain a déjà joué au moins
-// un coup en partie non terminée") — `camps_inverses_modifiable` vaut déjà
-// exactement `_coups_alain_joues == 0 and _coups_herites == 0`
-// (finale_partie.py::PartieFinale.etat()), donc son inverse est le bon
-// signal, sans en dupliquer un second. Naviguer dans une démonstration ne
-// redemande jamais rien (elle ne construit jamais cet état).
-function _finalePartieLibreEnCoursNonTerminee() {
+// (point 6, étendue par #500 point 5 aux deux répétitions) est ENTIÈREMENT
+// côté client : le serveur exécute toujours la demande telle quelle, sans
+// second aller-retour (voir core/game_manager_modes/
+// finales.py::_handle_finale_action). Ne concerne jamais la démonstration
+// (ses coups ne sont jamais "joués par Alain") ni un coup qui ne serait que
+// l'ouverture automatique de l'adversaire en répétition — seulement un coup
+// RÉELLEMENT joué par Alain, en partie libre OU dans l'une des deux
+// répétitions, tant que la partie/ligne n'est pas terminée.
+//
+// Issue #500, correctif A2 : `camps_inverses_modifiable` (finale_partie.py)
+// vaut `_coups_alain_joues == 0 ET _coups_herites == 0` — après « Jouer à
+// partir d'ici », `_coups_herites` est déjà > 0 dès que la démonstration
+// avait avancé, ce qui rendait `camps_inverses_modifiable` faux et
+// déclenchait donc à tort cette confirmation alors qu'Alain n'avait encore
+// joué AUCUN coup lui-même. Signal correct : `coups_alain_joues` (champ
+// dédié, ajouté par #500, présent aussi dans l'état des deux répétitions),
+// qui ne compte jamais les coups hérités ni l'ouverture de l'adversaire.
+function _finaleEtapeEnCoursNonTerminee() {
   return !!_finaleLastEtat
-    && _finaleLastEtat.etape === "partie_libre"
-    && _finaleLastEtat.camps_inverses_modifiable === false
+    && (_finaleLastEtat.coups_alain_joues || 0) > 0
     && !_finaleLastEtat.fin;
 }
 
@@ -409,7 +419,7 @@ function _finaleRestaurerRadioEtape() {
 }
 
 function finaleChoisirEtape(etape) {
-  if (_finalePartieLibreEnCoursNonTerminee() && !confirm(t("finales.confirm.changer_etape"))) {
+  if (_finaleEtapeEnCoursNonTerminee() && !confirm(t("finales.confirm.changer_etape"))) {
     _finaleRestaurerRadioEtape();
     return;
   }
@@ -419,17 +429,44 @@ function finaleChoisirEtape(etape) {
 // « Recommencer l'étape » (point 7) : relance TOUJOURS l'étape ACTIVE
 // (jamais l'autre), même règle de confirmation que ci-dessus.
 function finaleRecommencerEtape() {
-  if (_finalePartieLibreEnCoursNonTerminee() && !confirm(t("finales.confirm.changer_etape"))) {
+  if (_finaleEtapeEnCoursNonTerminee() && !confirm(t("finales.confirm.changer_etape"))) {
     return;
   }
   sendAction({ type: "finale_etape_recommencer" });
 }
 
-// Menu « Ligne » (point 13) : ne relance la démonstration qu'avec une
-// ligne déjà dans la liste reçue du serveur — jamais de confirmation ici
-// (on reste en démonstration, aucune partie libre n'est abandonnée).
+// Menu « Ligne » (point 4/13) : ne relance l'étape active (démonstration
+// OU l'une des deux répétitions, voir core/game_manager_modes/
+// finales.py::_handle_finale_action) qu'avec une ligne déjà dans la liste
+// reçue du serveur — jamais de confirmation ici (on reste dans la même
+// étape, aucune partie libre n'est abandonnée).
 function finaleChoisirLigne(fichier) {
   sendAction({ type: "finale_demo_ligne_choisir", fichier: fichier });
+}
+
+// « Voir le coup » (issue #500, point 12, répétition guidée seulement) :
+// compte comme une aide côté serveur (une seule fois par coup) — jamais le
+// jouer soi-même, seulement le montrer sur l'échiquier.
+function finaleRepetitionVoirCoup() {
+  sendAction({ type: "finale_repetition_voir_coup" });
+}
+
+// Boutons du résumé de fin de ligne (points 18) : "Rejouer" relance la
+// MÊME étape/ligne (même action que "Recommencer l'étape" — jamais de
+// confirmation ici, la ligne précédente est déjà terminée) ; "Autre ligne"
+// choisit la ligne valide suivante dans le menu "Ligne" (ordre de la liste
+// reçue du serveur, boucle au début) et relance avec elle.
+function finaleRepetitionRejouer() {
+  sendAction({ type: "finale_etape_recommencer" });
+}
+
+function finaleRepetitionAutreLigne() {
+  const lignesValides = ((_finaleLastEtat && _finaleLastEtat.lignes_demo) || []).filter(l => l.valide);
+  if (lignesValides.length < 2) return;
+  const actuelle = _finaleLastEtat.ligne_fichier;
+  const idx = lignesValides.findIndex(l => l.fichier === actuelle);
+  const suivante = lignesValides[(idx + 1) % lignesValides.length];
+  finaleChoisirLigne(suivante.fichier);
 }
 
 function finaleDemoAvancer() {
@@ -451,27 +488,67 @@ function finaleDemoJouerIci() {
   sendAction({ type: "finale_demo_jouer_ici" });
 }
 
-// Radios + description (points 4/5), bouton « Recommencer l'étape » posé
+// Issue #500, point 4 : étapes qui partagent le menu "Ligne" (même liste
+// que ETAPES_AVEC_LIGNE côté serveur, core/game_manager_modes/finales.py).
+const FINALE_ETAPES_AVEC_LIGNE = ["demonstration", "repetition_guidee", "repetition_sans_filet"];
+const FINALE_ETAPES_REPETITION = ["repetition_guidee", "repetition_sans_filet"];
+
+// Radios + description (points 3/4/5), bouton « Recommencer l'étape » posé
 // une fois pour toutes dans le HTML (pas de rendu dynamique nécessaire) et
-// menu « Ligne » (point 13, affiché seulement en démonstration avec ≥2
-// lignes valides pour cette position de départ).
+// menu « Ligne » (point 4/13, affiché pour la démonstration ET les deux
+// répétitions dès que ≥2 lignes valides existent pour cette position de
+// départ). Issue #500, point 3 : une répétition sans aucune recette valide
+// est grisée (radio + case à cocher inaccessibles), avec la raison
+// affichée dessous — jamais seulement un refus serveur après coup.
 function finaleRenderEtape(data) {
   _finaleEtape = data.etape;
-  const radioDemo  = document.getElementById("finale-etape-demonstration");
-  const radioLibre = document.getElementById("finale-etape-partie-libre");
-  if (radioDemo)  { radioDemo.checked  = data.etape === "demonstration"; radioDemo.disabled  = _finaleEnReflexion; }
-  if (radioLibre) { radioLibre.checked = data.etape === "partie_libre";  radioLibre.disabled = _finaleEnReflexion; }
+  const lignesValides = (data.lignes_demo || []).filter(l => l.valide);
+  const repetitionDispo = lignesValides.length >= 1;
+
+  const radios = {
+    demonstration: document.getElementById("finale-etape-demonstration"),
+    repetition_guidee: document.getElementById("finale-etape-repetition-guidee"),
+    repetition_sans_filet: document.getElementById("finale-etape-repetition-sans-filet"),
+    partie_libre: document.getElementById("finale-etape-partie-libre"),
+  };
+  Object.entries(radios).forEach(([etape, radio]) => {
+    if (!radio) return;
+    radio.checked = data.etape === etape;
+    const indisponible = FINALE_ETAPES_REPETITION.includes(etape) && !repetitionDispo;
+    radio.disabled = _finaleEnReflexion || indisponible;
+  });
+  ["finale-etape-repetition-guidee-raison", "finale-etape-repetition-sans-filet-raison"].forEach(id => {
+    const raison = document.getElementById(id);
+    if (raison) raison.style.display = repetitionDispo ? "none" : "block";
+  });
   const recommencerBtn = document.getElementById("finale-recommencer-etape-btn");
   if (recommencerBtn) recommencerBtn.disabled = _finaleEnReflexion;
 
   const navWrap = document.getElementById("finale-demo-nav");
   if (navWrap) navWrap.style.display = data.etape === "demonstration" ? "block" : "none";
-  const reprendreBtn = document.getElementById("finale-reprendre-btn");
-  if (reprendreBtn) reprendreBtn.style.display = data.etape === "partie_libre" ? "" : "none";
 
-  const lignesValides = (data.lignes_demo || []).filter(l => l.valide);
+  // « Reprendre mon coup » (issue #500, point 16) : disponible en partie
+  // libre ET en répétition sans filet, mais seulement APRÈS un écart dans
+  // ce dernier cas (tant qu'on suit encore la recette, il n'y a rien à
+  // "reprendre" — voir _etape_libre_active côté serveur, même règle).
+  const reprendreBtn = document.getElementById("finale-reprendre-btn");
+  if (reprendreBtn) {
+    const dispoReprendre = data.etape === "partie_libre"
+      || (data.etape === "repetition_sans_filet" && !!data.rep_diverged);
+    reprendreBtn.style.display = dispoReprendre && !data.rep_resume ? "" : "none";
+  }
+  // « Voir le coup » (point 12) : répétition guidée seulement, jamais une
+  // fois la ligne terminée (data.fin, voir rep_hint_dispo côté serveur qui
+  // vaut déjà False dans ce cas — grisée plutôt que masquée pour rester
+  // visible tant que la ligne n'est pas finie).
+  const voirCoupBtn = document.getElementById("finale-repetition-voir-coup-btn");
+  if (voirCoupBtn) {
+    voirCoupBtn.style.display = data.etape === "repetition_guidee" && !data.rep_resume ? "" : "none";
+    voirCoupBtn.disabled = _finaleEnReflexion || !data.rep_hint_dispo;
+  }
+
   const ligneMenu = document.getElementById("finale-ligne-menu");
-  const afficherMenu = data.etape === "demonstration" && lignesValides.length >= 2;
+  const afficherMenu = FINALE_ETAPES_AVEC_LIGNE.includes(data.etape) && lignesValides.length >= 2;
   if (ligneMenu) ligneMenu.style.display = afficherMenu ? "block" : "none";
   if (afficherMenu) {
     const select = document.getElementById("finale-ligne-select");
@@ -490,6 +567,67 @@ function finaleRenderEtape(data) {
       select.value = data.ligne_demo_choisie || "";
       select.disabled = _finaleEnReflexion;
     }
+  }
+
+  finaleRenderRepetitionStats(data);
+  finaleRenderRepetitionResume(data, lignesValides);
+}
+
+// Compteurs de répétition (point 17) : affichés dès que l'étape est l'une
+// des deux répétitions, mis à jour à chaque coup — jamais pendant la
+// démonstration/partie libre (rep_erreurs/rep_aides sont alors absents de
+// l'état, voir SessionRepetition.etat() / PartieFinale.etat()).
+function finaleRenderRepetitionStats(data) {
+  const el = document.getElementById("finale-repetition-stats");
+  if (!el) return;
+  if (!FINALE_ETAPES_REPETITION.includes(data.etape)) {
+    el.style.display = "none";
+    el.textContent = "";
+    return;
+  }
+  el.style.display = "block";
+  const vars = { erreurs: data.rep_erreurs || 0, aides: data.rep_aides || 0 };
+  if (data.etape === "repetition_guidee") {
+    vars.aussi_valables = data.rep_aussi_valables || 0;
+    el.textContent = t("finales.repetition.stats_guidee", vars);
+  } else {
+    el.textContent = t("finales.repetition.stats_sans_filet", vars);
+  }
+}
+
+// Résumé de fin de ligne (points 17/18) : `data.rep_resume` n'est jamais
+// transmis hors répétition (voir SessionRepetition.etat()/
+// _rep_overlay_libre côté serveur) — rempli seulement à la fin de ligne
+// (répétition guidée) ou à la fin de partie après un écart (sans filet).
+// "Autre ligne" n'apparaît que s'il existe au moins une AUTRE ligne valide
+// que celle jouée (point 18).
+function finaleRenderRepetitionResume(data, lignesValides) {
+  const panel = document.getElementById("finale-repetition-resume-panel");
+  if (!panel) return;
+  const resume = data.rep_resume;
+  if (!FINALE_ETAPES_REPETITION.includes(data.etape) || !resume) {
+    panel.style.display = "none";
+    return;
+  }
+  panel.style.display = "block";
+  const titre = document.getElementById("finale-repetition-resume-titre");
+  if (titre) titre.textContent = resume.ligne_titre || t("finales.demo.ligne_titre");
+
+  const texte = document.getElementById("finale-repetition-resume-texte");
+  if (texte) {
+    // Les compteurs à zéro restent écrits en toutes lettres ("0 erreur, 0
+    // aide") — déjà une façon claire de les annoncer (point 17), sans
+    // avoir besoin d'une phrase séparée pour ce cas.
+    const vars = { nb_coups: resume.nb_coups || 0, erreurs: resume.erreurs || 0, aides: resume.aides || 0 };
+    const estGuidee = resume.aussi_valables !== null && resume.aussi_valables !== undefined;
+    if (estGuidee) vars.aussi_valables = resume.aussi_valables;
+    texte.textContent = t(estGuidee ? "finales.repetition.resume_guidee" : "finales.repetition.resume_sans_filet", vars);
+  }
+
+  const autreLigneBtn = document.getElementById("finale-repetition-autre-ligne-btn");
+  if (autreLigneBtn) {
+    const autresLignes = lignesValides.filter(l => l.fichier !== data.ligne_fichier);
+    autreLigneBtn.style.display = autresLignes.length >= 1 ? "" : "none";
   }
 }
 
@@ -514,16 +652,24 @@ function finaleRenderDemoNav(data) {
 // "stockfish" (aucun commentaire n'est inventé, voir
 // SessionDemo.commentaire_info()). textContent (jamais innerHTML) : le
 // commentaire vient d'un fichier PGN, jamais interprété comme du HTML.
+// Issue #500, point 13 : réutilise le même affichage pour le commentaire
+// de la répétition guidée (data.rep_commentaire, SessionRepetition.
+// commentaire_info()) — jamais en répétition sans filet (point 14, "pas de
+// commentaire, il pourrait trahir la suite" — rep_commentaire y est
+// toujours null côté serveur).
 function finaleRenderDemoCommentaire(data) {
   const el = document.getElementById("finale-demo-commentaire");
   if (!el) return;
-  if (data.etape !== "demonstration" || !data.demo_commentaire) {
+  const texte = data.etape === "demonstration" ? data.demo_commentaire
+    : data.etape === "repetition_guidee" ? data.rep_commentaire
+    : null;
+  if (!texte) {
     el.style.display = "none";
     el.textContent = "";
     return;
   }
   el.style.display = "block";
-  el.textContent = data.demo_commentaire;
+  el.textContent = texte;
 }
 
 // « Choisir une autre finale » (issue #484) : disponible à tout moment, y
@@ -609,13 +755,23 @@ socket.on("finale_etat", (data) => {
   _finaleBoardFlipped = orientationIsFlipped(data.camp_alain === "noirs" ? "black" : "white");
 
   const enPartieLibre = data.etape === "partie_libre";
+  // Issue #500, point 15 : une répétition sans filet qui a divergé se
+  // comporte "comme une partie libre" pour les aides (jamais pour « Camps
+  // inversés », qui reste grisé même alors — voir ci-dessous) — même règle
+  // que _etape_libre_active côté serveur.
+  const aidesLibres = enPartieLibre || (data.etape === "repetition_sans_filet" && !!data.rep_diverged);
+  // L'échiquier accepte un coup d'Alain dans toutes les étapes SAUF la
+  // démonstration (issue #496, point 11 ; étendu #500 aux deux
+  // répétitions, qui sont justement là pour que ce soit Alain qui joue).
+  const accepteCoupsAlain = data.etape !== "demonstration";
 
-  // « Camps inversés » (issue #484, étendu #496 point 15) : hors partie
-  // libre, ce réglage n'a aucun effet pendant la démonstration — grisé,
-  // valeur conservée (data.camps_inverses n'est transmis QUE par
-  // PartieFinale.etat(), jamais par SessionDemo.etat() : on ne touche donc
-  // jamais .checked hors partie libre, pour ne jamais effacer la valeur
-  // réelle mémorisée).
+  // « Camps inversés » (issue #484, étendu #496 point 15, #500 point 15) :
+  // hors partie libre, ce réglage n'a aucun effet (y compris en répétition
+  // sans filet après un écart) — grisé, valeur conservée (data.
+  // camps_inverses n'est transmis QUE par PartieFinale.etat(), jamais par
+  // SessionDemo.etat()/SessionRepetition.etat() : on ne touche donc jamais
+  // .checked hors partie libre, pour ne jamais effacer la valeur réelle
+  // mémorisée).
   const chkInv = document.getElementById("finale-playing-camps-inverses");
   if (chkInv) {
     if (enPartieLibre) chkInv.checked = !!data.camps_inverses;
@@ -625,14 +781,15 @@ socket.on("finale_etat", (data) => {
     chkInv.disabled = !enPartieLibre || _finaleEnReflexion || data.camps_inverses_modifiable === false;
   }
   // Indice / « coup que j'aurais dû jouer » / défenses variées : même
-  // principe, grisées hors partie libre, valeurs conservées (issue #496,
-  // point 15) — Hachures n'est JAMAIS grisée (fonctionne toujours).
+  // principe, grisées hors partie libre (étendu #500 point 15 : actives
+  // aussi en répétition sans filet après un écart), valeurs conservées —
+  // Hachures n'est JAMAIS grisée (fonctionne toujours).
   const chkIndice   = document.getElementById("finale-playing-indice");
   const chkCoupDu    = document.getElementById("finale-playing-coup-du");
   const chkAdvVarie = document.getElementById("finale-playing-adversaire-varie");
-  if (chkIndice)   chkIndice.disabled   = !enPartieLibre;
-  if (chkCoupDu)    chkCoupDu.disabled    = !enPartieLibre;
-  if (chkAdvVarie) chkAdvVarie.disabled = !enPartieLibre;
+  if (chkIndice)   chkIndice.disabled   = !aidesLibres;
+  if (chkCoupDu)    chkCoupDu.disabled    = !aidesLibres;
+  if (chkAdvVarie) chkAdvVarie.disabled = !aidesLibres;
 
   finaleRenderEtape(data);
   finaleRenderDemoNav(data);
@@ -671,8 +828,9 @@ socket.on("finale_etat", (data) => {
   if (reprendreBtn) reprendreBtn.disabled = _finaleEnReflexion;
 
   // L'échiquier ne répond jamais aux clics pendant une démonstration
-  // (issue #496, point 11) — seule la partie libre accepte un coup.
-  if (data.fin || _finaleEnReflexion || !enPartieLibre) {
+  // (issue #496, point 11) — toutes les autres étapes acceptent un coup
+  // d'Alain (étendu #500 aux deux répétitions).
+  if (data.fin || _finaleEnReflexion || !accepteCoupsAlain) {
     _finaleDeactivateBoard();
   } else {
     _finaleActivateBoard();
@@ -689,5 +847,36 @@ socket.on("finale_erreur", (data) => {
 // jamais cet évènement).
 socket.on("finale_indice", (data) => {
   finaleMarkIndice(data && data.move);
+});
+
+// Répétition guidée (issue #500, points 9/12) : coup refusé — la pièce est
+// déjà revenue côté serveur (rien n'a été joué, voir SessionRepetition.
+// jouer_coup_alain), Alain peut réessayer immédiatement. Jamais le coup de
+// la recette ici (point 10, le message ne doit jamais le révéler).
+socket.on("finale_repetition_refus", () => {
+  afficherToast(t("finales.repetition.refus"), "warning");
+});
+
+// Répétition guidée (points 10/11) : verdict d'un coup refusé, calculé en
+// arrière-plan — le serveur ne transmet jamais un verdict périmé (jeton de
+// génération, _RepetitionVerdictCoordinator), donc tout ce qui arrive ici
+// concerne bien le DERNIER essai en cours.
+socket.on("finale_repetition_verdict", (data) => {
+  const verdict = data && data.verdict;
+  if (verdict === "aussi_valable") afficherToast(t("finales.repetition.verdict_aussi_valable"), "info");
+  else if (verdict === "moins_bon") afficherToast(t("finales.repetition.verdict_moins_bon"), "warning");
+});
+
+// « Voir le coup » (point 12) : affiché en bleu, même couleur que l'indice
+// (finaleMarkIndice), jamais joué automatiquement.
+socket.on("finale_repetition_coup_recette", (data) => {
+  finaleMarkIndice(data && data.move);
+});
+
+// Répétition sans filet (point 15) : écart accepté — annonce le coup de la
+// recette qu'il fallait jouer (jamais révélé en répétition guidée, qui
+// refuse plutôt que d'accepter, voir finale_repetition_refus ci-dessus).
+socket.on("finale_repetition_ecart", (data) => {
+  afficherToast(t("finales.repetition.ecart", { coup: (data && data.attendu_san) || "?" }), "warning");
 });
 

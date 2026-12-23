@@ -1559,6 +1559,26 @@
 .finale-etape-item { margin-bottom: 0.75rem; }
 .finale-ligne-menu label { display: block; font-size: 0.8rem; color: #3a5a7a; margin-bottom: 0.2rem; }
 .finale-ligne-select { width: 100%; font-size: 0.8rem; }
+/* Raison de grisage d'une répétition sans recette valide (issue #500,
+   point 3) — même teinte que .finale-aide-desc, en italique pour la
+   distinguer de la description normale juste au-dessus. */
+.finale-etape-raison { color: #3a5a7a; font-size: 0.78rem; font-style: italic; margin: 0.15rem 0 0; }
+/* Compteurs de répétition (issue #500, point 17) — à l'intérieur de
+   .finale-messages (hauteur fixe, défilement interne, voir plus haut) :
+   ne déplace donc jamais "Reprendre mon coup"/"Voir le coup" ni les coups
+   en dessous. */
+.finale-repetition-stats { color: #1a2a3a; font-size: 0.82rem; margin: 0.3rem 0; }
+/* Résumé de fin de ligne (issue #500, points 17/18/19) : même fond que
+   .finale-fin-panel (pas de classe dédiée existante, voir index.html —
+   repris ici pour la cohérence visuelle) ; HORS de .finale-messages (voir
+   index.html) pour rester toujours visible sans défiler à 1912×958, mais
+   ne varie qu'au changement d'étape/à la fin de ligne, jamais pendant le
+   déroulement d'une partie — donc sans jamais déplacer les boutons qui le
+   suivent au mauvais moment (point 4/19). */
+#finale-repetition-resume-panel { margin-bottom: 0.75rem; padding: 0.625rem 0.75rem; background: #fff; border: 1px solid #a0b8d0; border-radius: 0.375rem; color: #1a2a3a; }
+#finale-repetition-resume-titre { margin: 0 0 0.3rem; font-size: 0.95rem; color: #1a2a3a; }
+#finale-repetition-resume-texte { font-size: 0.85rem; line-height: 1.4; margin-bottom: 0.5rem; color: #1a2a3a; }
+.finale-repetition-resume-btns { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 /* Liste des coups de l'écran Finales (issue #487 ; hauteur FIXE depuis
    #498, point 4 — même raison que .finale-messages ci-dessus : un simple
    max-height laisse la liste grandir de 0 jusqu'à cette borne à mesure que

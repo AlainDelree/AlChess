@@ -127,3 +127,12 @@ FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS = 6
 FINALE_SEUIL_GAGNANT_INUTILE_DTM_DEMI_COUPS = 4
 FINALE_TABLEBASE_DTM_TIMEOUT_S = 1.0
 FINALE_TABLEBASE_DTM_PANNE_S = 60
+
+# « Répétition guidée »/« Répétition sans filet » (issue #500, étape 4b) :
+# courte pause (secondes) avant d'afficher un coup de la recette joué tout
+# seul par l'adversaire (y compris le tout premier, si la position de
+# départ lui donne le trait) — pour que ce coup se voie, même s'il n'exige
+# aucun calcul (simple lecture dans le PGN, contrairement à la réflexion du
+# moteur en partie libre). Propre à AlChess (absent de ChessCoach, qui
+# n'anime jamais ce délai côté serveur) : voir docs/contexte/finales.md.
+FINALE_REPETITION_PAUSE_S = 0.6

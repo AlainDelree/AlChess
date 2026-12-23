@@ -2504,6 +2504,24 @@
 
     <div class="finale-etape-item">
       <label class="menu-card-chk-label">
+        <input type="radio" name="finale-etape" id="finale-etape-repetition-guidee" onchange="finaleChoisirEtape('repetition_guidee')">
+        <span data-i18n="finales.etape.repetition_guidee_label">Répétition guidée</span>
+      </label>
+      <p class="finale-aide-desc" data-i18n="finales.etape.repetition_guidee_desc">Vous rejouez vous-même la solution connue ; un coup différent est annulé et vous pouvez réessayer.</p>
+      <p class="finale-etape-raison" id="finale-etape-repetition-guidee-raison" style="display:none;" data-i18n="finales.etape.repetition_indisponible">Aucune solution connue pour cette position.</p>
+    </div>
+
+    <div class="finale-etape-item">
+      <label class="menu-card-chk-label">
+        <input type="radio" name="finale-etape" id="finale-etape-repetition-sans-filet" onchange="finaleChoisirEtape('repetition_sans_filet')">
+        <span data-i18n="finales.etape.repetition_sans_filet_label">Répétition sans filet</span>
+      </label>
+      <p class="finale-aide-desc" data-i18n="finales.etape.repetition_sans_filet_desc">Vous rejouez la solution de mémoire ; un écart compte comme une erreur et la partie continue librement.</p>
+      <p class="finale-etape-raison" id="finale-etape-repetition-sans-filet-raison" style="display:none;" data-i18n="finales.etape.repetition_indisponible">Aucune solution connue pour cette position.</p>
+    </div>
+
+    <div class="finale-etape-item">
+      <label class="menu-card-chk-label">
         <input type="radio" name="finale-etape" id="finale-etape-partie-libre" onchange="finaleChoisirEtape('partie_libre')">
         <span data-i18n="finales.etape.partie_libre_label">Partie libre</span>
       </label>
@@ -2575,9 +2593,28 @@
           <div id="finale-fin-raison"></div>
         </div>
         <div id="finale-demo-commentaire" class="finale-demo-commentaire" style="display:none;"></div>
+        <div id="finale-repetition-stats" class="finale-repetition-stats" style="display:none;"></div>
+      </div>
+
+      <!-- Résumé de fin de ligne (issue #500, points 17/18/19) : nom de la
+           ligne, compteurs, boutons "Rejouer"/"Autre ligne" — hors de la
+           zone à défilement interne (finale-messages ci-dessus, déjà
+           chargée) pour rester TOUJOURS entièrement visible sans défiler,
+           même à 1912×958 ; ne varie qu'au changement d'étape/à la fin de
+           ligne (jamais pendant qu'une partie se déroule), donc sans risque
+           de déplacer "Reprendre mon coup"/"Voir le coup" ci-dessous (eux-
+           mêmes masqués pendant qu'il est affiché, voir finaleRenderEtape). -->
+      <div id="finale-repetition-resume-panel" style="display:none;">
+        <h3 id="finale-repetition-resume-titre"></h3>
+        <div id="finale-repetition-resume-texte"></div>
+        <div class="finale-repetition-resume-btns">
+          <button id="finale-repetition-rejouer-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleRepetitionRejouer()" data-i18n="finales.btn.rejouer">↺ Rejouer</button>
+          <button id="finale-repetition-autre-ligne-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto; display:none;" onclick="finaleRepetitionAutreLigne()" data-i18n="finales.btn.autre_ligne">⇄ Autre ligne</button>
+        </div>
       </div>
 
       <button id="finale-reprendre-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="finaleReprendre()" data-i18n="finales.btn.reprendre">↺ Reprendre mon coup</button>
+      <button id="finale-repetition-voir-coup-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto; display:none;" onclick="finaleRepetitionVoirCoup()" data-i18n="finales.btn.voir_coup">👁 Voir le coup</button>
 
       <!-- En démonstration : navigation + "Jouer à partir d'ici", dans la
            même zone que les coups, tout près d'eux (issue #496, point 8). -->

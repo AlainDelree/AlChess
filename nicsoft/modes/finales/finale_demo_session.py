@@ -102,7 +102,19 @@ class SessionDemo:
         l'adversaire/l'indice de la partie libre, jamais un second moteur).
         Ne fait rien (False) si la démonstration est déjà terminée, ou si
         `jouer_fn`/la recette ne fournit aucun coup (défensif — ne devrait
-        pas arriver en pratique)."""
+        pas arriver en pratique).
+
+        Issue #500, correctif A1 : `coups_san` n'est complété qu'au moment
+        où un coup est VRAIMENT nouveau (branche `else` ci-dessous) — un
+        simple rejeu d'un coup déjà connu (retour en arrière puis à nouveau
+        `avancer()`) ne doit JAMAIS lui rajouter une seconde entrée, sinon
+        `coups_san` grossit à chaque appel alors que `moves` ne grossit
+        qu'une fois par position nouvelle : les deux listes divergent, et
+        tout ce qui lit `coups_san` ensuite (l'affichage, le commentaire
+        associé, « Jouer à partir d'ici ») devient faux après un ou
+        plusieurs allers-retours (défaut constaté : « Kd6 Kd8 e6 Kd8 » au
+        lieu de « Kd6 Kd8 e6 Ke8 » après deux reculs puis un ré-avancement
+        jusqu'au 4e coup)."""
         if self.fin is not None:
             return False
         if self.cursor < len(self.moves):
@@ -119,7 +131,7 @@ class SessionDemo:
             if move is None or move not in self.board.legal_moves:
                 return False
             self.moves.append(move)
-        self.coups_san.append(san_ep(self.board, move))
+            self.coups_san.append(san_ep(self.board, move))
         self.board.push(move)
         self.cursor += 1
         self.fin = self._fin_actuelle()
