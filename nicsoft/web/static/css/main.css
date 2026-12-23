@@ -1663,6 +1663,9 @@
 .exr-btn-mb0 { margin-bottom: 0; }
 .exr-btn-sync { margin-bottom: 0; background: #a0b8d0; border:1px solid #4caf50; color: #4caf50; }
 .exr-btn-continuer { margin-bottom: 0; display: none; background: #2e7d32; color: #fff; }
+/* Issue #493 : libellé plus long que ses voisins — police réduite pour
+   rester un bouton compact, même largeur (100%, comme tous les .btn). */
+.exr-btn-retry-same { font-size: 0.78rem; }
 
 /* ── Écran "Retranscription" (issue #230) ── */
 .retrans-resume-banner { display: none; background: #1a3a1a; border:1px solid #4caf50; border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 1rem; width: 23.75rem; text-align: center; }

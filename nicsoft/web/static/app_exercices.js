@@ -1213,6 +1213,11 @@ socket.on("exercice_init", (data) => {
   exBuildBoard();
   const o = data.ouverture;
   _exIsDrill = !!o.drill_lignes;
+  // Bouton « Recommencer cette ligne (non comptée) » — Drill uniquement
+  // (issue #493), jamais pour une ligne jouée seule ni le catalogue
+  // d'ouvertures (_exIsDrill, posé juste au-dessus).
+  const btnRetrySame = document.getElementById("ex-btn-retry-same");
+  if (btnRetrySame) btnRetrySame.style.display = _exIsDrill ? "block" : "none";
   const nomEl = document.getElementById("ex-run-nom");
   if (nomEl) nomEl.textContent = _exTitre(o);
   const varEl = document.getElementById("ex-run-variete");
@@ -1480,6 +1485,12 @@ function exHideLineDoneCheck() {
 // data.bilan absent (catalogue Polyglot) : rien n'est affiché.
 function _exBilanLigneHtml(bilan) {
   let html = `<br><br><b>${esc(t("exercices.bilan_ligne.titre"))}</b><br>`;
+  // Passage recommencé via « Recommencer cette ligne (non comptée) »
+  // (issue #493) : le bilan s'affiche comme d'habitude, avec cette mention
+  // en plus — rien n'a été écrit dans les statistiques pour ce passage.
+  if (bilan.uncounted) {
+    html += `<span style="color:#ff9800;">${esc(t("exercices.bilan_ligne.non_compte"))}</span><br>`;
+  }
   if (!bilan.errors || !bilan.errors.length) {
     html += esc(t("exercices.bilan_ligne.sans_faute"));
   } else {

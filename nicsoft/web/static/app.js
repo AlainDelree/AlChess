@@ -137,6 +137,9 @@ document.addEventListener("click", (e) => {
     case "exercice_retry":
       sendAction({ type: "exercice_retry" });
       break;
+    case "exercice_retry_same":
+      sendAction({ type: "exercice_retry_same" });
+      break;
     case "exercice_continue":
       sendAction({ type: "exercice_continue" });
       break;

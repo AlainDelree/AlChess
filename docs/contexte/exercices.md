@@ -118,3 +118,16 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   dans `#ex-run-info` (vide pendant un Drill) seulement si `_exIsDrill` (posé par
   `exercice_init`), effacé par `exercice_wait_position` — jamais par `exercice_free_mode`
   (« Continuer avec Stockfish » ne doit pas l'effacer).
+- **Recommencer la même ligne, non comptée, en Drill** (bouton `#ex-btn-retry-same`,
+  action `exercice_retry_same`, issue #493) : `ExerciceSession._restart(keep_line,
+  uncounted)` — `keep_line` saute le tirage (`DrillSession._reset_stats_passage_state
+  (redraw=False)` garde `_current_line_ligne`) ; `uncounted` fait sauter l'écriture dans
+  `_finalize_line_stats` (bilan quand même calculé/affiché, avec `bilan["uncounted"]`).
+  `_line_pass_started()` (coups déjà joués dans CE passage) décide si le clic doit
+  vraiment marquer le passage non compté — sur l'écran d'attente avant tout coup,
+  no-op : la ligne garde son statut normal. `run()` scindé en préambule +
+  `_play_line_loop()` pour qu'un recommencement pendant `_run_free` (« Continuer avec
+  Stockfish ») rappelle seulement la boucle, jamais le préambule (qui retirerait une
+  2e ligne et perdrait l'indicateur). Corrige au passage un défaut préexistant :
+  `exercice_retry` pendant `_wait_placement_adv` (attente du coup adverse) arrêtait la
+  session au lieu de recommencer.

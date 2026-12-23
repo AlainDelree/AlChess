@@ -637,6 +637,14 @@ class ExerciceSession:
         # d'Alain — avant cette issue, chaque position réussie était écrite
         # immédiatement, même si la ligne finissait ensuite abandonnée).
         self._this_line_passages = []
+        # Passage en cours à ne PAS écrire dans les statistiques persistées
+        # à sa fin (bouton « Recommencer cette ligne (non comptée) »,
+        # issue #493) — posé par _restart(uncounted=True), lu par
+        # _finalize_line_stats. Jamais touché ailleurs : il ne retombe à
+        # False que via un _restart(uncounted=False) explicite (bouton
+        # normal « Recommencer l'exercice », qui tire toujours une
+        # nouvelle ligne de Drill et recompte).
+        self._uncounted_pass      = False
 
         # Livre associé à l'ouverture (champ 'book') ou fallback gm2001.bin
         book_name = ouverture.get('book', '')
@@ -788,11 +796,18 @@ class ExerciceSession:
         l'évènement exercice_end_of_line."""
         if not self._stats_enabled or self._stats is None:
             return None
-        for p in self._this_line_passages:
-            self._stats.record_passage(
-                p["pos_key"], p["path_uci"], p["expected_uci"], p["wrong_uci"], p["line_keys"],
-                good_ucis=p.get("good_uci"),
-            )
+        # Passage « non compté » (issue #493, bouton « Recommencer cette
+        # ligne (non comptée) ») : ni essai de position, ni ligne jouée —
+        # le bilan ci-dessous reste calculé et affiché normalement, avec
+        # juste cette mention, pour qu'Alain sache qu'il s'entraîne sans
+        # impact sur ses statistiques.
+        uncounted = self._uncounted_pass
+        if not uncounted:
+            for p in self._this_line_passages:
+                self._stats.record_passage(
+                    p["pos_key"], p["path_uci"], p["expected_uci"], p["wrong_uci"], p["line_keys"],
+                    good_ucis=p.get("good_uci"),
+                )
         duration = None
         if self._line_timer_start is not None:
             duration = time.monotonic() - self._line_timer_start
@@ -802,17 +817,19 @@ class ExerciceSession:
         # une ligne non « réussie sans faute ».
         flawless = all(b["attempts"] == 1 for b in self._this_line_bilan)
         played_ucis = [m.uci() for m in self.board.move_stack]
-        for l in self._lignes_for_stats:
-            full = l.get("line", l.get("init", []))
-            if full == played_ucis:
-                key = l.get("source")
-                if key:
-                    self._stats.record_line(key, l.get("nom", ""), flawless, duration)
+        if not uncounted:
+            for l in self._lignes_for_stats:
+                full = l.get("line", l.get("init", []))
+                if full == played_ucis:
+                    key = l.get("source")
+                    if key:
+                        self._stats.record_line(key, l.get("nom", ""), flawless, duration)
         bilan = {
             "flawless":     flawless,
             "errors":       [b for b in self._this_line_bilan if b["attempts"] > 1],
             "goods":        [b for b in self._this_line_bilan if b["good_sans"]],
             "duration_sec": duration,
+            "uncounted":    uncounted,
         }
         self._line_timer_start   = None
         self._this_line_bilan    = []
@@ -821,17 +838,30 @@ class ExerciceSession:
         self._cur_good           = []
         return bilan
 
-    def _reset_stats_passage_state(self) -> None:
+    def _reset_stats_passage_state(self, redraw: bool = True) -> None:
         """Remet à zéro l'état d'un passage/ligne en cours, sans toucher aux
         statistiques déjà enregistrées — appelé à chaque (re)départ de ligne
         (run(), _restart()) pour ne jamais mélanger deux passages. Jette
         aussi les passages bufférisés non écrits (ligne abandonnée/
-        recommencée avant sa fin — issue #448, aucune trace)."""
+        recommencée avant sa fin — issue #448, aucune trace).
+        `redraw` : sans effet ici (une ligne perso/catalogue ne tire jamais
+        de ligne) — seul DrillSession s'en sert pour sauter son tirage
+        (bouton « Recommencer cette ligne (non comptée) », issue #493)."""
         self._cur_wrong          = []
         self._cur_good           = []
         self._line_timer_start   = None
         self._this_line_passages = []
         self._this_line_bilan    = []
+
+    def _line_pass_started(self) -> bool:
+        """Vrai si au moins un coup (humain ou adversaire) a déjà été joué
+        dans le passage EN COURS de cette ligne — distingue, pour le bouton
+        « Recommencer cette ligne (non comptée) » (issue #493), un simple
+        clic sur l'écran d'attente avant tout coup (qui ne doit rien
+        changer : la ligne n'a pas commencé, elle reste comptée) d'un vrai
+        recommencement en cours de ligne, pendant l'attente du coup
+        adverse, en fin de ligne ou après « Continuer avec Stockfish »."""
+        return len(self.board.move_stack) > len(self._init_moves)
 
     # ── Livre Polyglot ou ligne perso ─────────────────────────────────────────
 
@@ -1014,6 +1044,12 @@ class ExerciceSession:
                         elif atype == "exercice_retry":
                             self._retry_requested = True
                             self.nl_inst.kill_switch.set()
+                        elif atype == "exercice_retry_same":
+                            # Bouton « Recommencer cette ligne (non comptée) »
+                            # (issue #493) — même position de départ, jamais
+                            # un nouveau tirage de Drill.
+                            self._retry_same_requested = True
+                            self.nl_inst.kill_switch.set()
                         elif atype == "exercice_sync":
                             self.sync_from_physical()
                             # Pas d'interruption — juste mettre à jour game_board
@@ -1023,8 +1059,9 @@ class ExerciceSession:
                     logger.warning(f"_watch_actions : action web mal traitée : {e}")
                 time.sleep(0.2)
 
-        self._retry_requested = False
-        self._sync_requested  = False
+        self._retry_requested      = False
+        self._retry_same_requested = False
+        self._sync_requested       = False
         watcher = threading.Thread(target=_watch_actions, daemon=True)
         watcher.start()
 
@@ -1039,7 +1076,7 @@ class ExerciceSession:
             except Exception as e:
                 logger.warning(f"await_move : {e}")
 
-            if self._retry_requested:
+            if self._retry_requested or self._retry_same_requested:
                 break
             if self._sync_requested:
                 # Sync effectué — relancer await_move avec le nouveau board
@@ -1055,6 +1092,8 @@ class ExerciceSession:
 
         if self._retry_requested:
             return "RETRY"
+        if self._retry_same_requested:
+            return "RETRY_SAME"
         if not self._running or move_uci is None:
             return None
 
@@ -1083,8 +1122,16 @@ class ExerciceSession:
 
         return None
 
-    def _wait_placement_adv(self, uci: str) -> bool:
-        """Attend que le joueur place la pièce adverse — lecture passive du FEN."""
+    def _wait_placement_adv(self, uci: str) -> "bool | str":
+        """Attend que le joueur place la pièce adverse — lecture passive du
+        FEN. Retourne True (position atteinte), False (back_menu/
+        exercice_back — session arrêtée), ou "RETRY"/"RETRY_SAME" si un
+        recommencement a été demandé pendant cette attente — SANS arrêter
+        la session (`self._running` inchangé) : avant l'issue #493, un
+        "exercice_retry" ici mettait `self._running` à False, ce qui
+        terminait run() au lieu de recommencer (renvoi à la liste des
+        exercices au lieu du recommencement attendu) — l'appelant décide
+        maintenant du recommencement, comme pour _wait_human_move."""
         import queue as _q
         _aq = get_action_queue()
         expected = self.board.board_fen()
@@ -1097,9 +1144,9 @@ class ExerciceSession:
                         self._running = False
                         return False
                     elif atype == "exercice_retry":
-                        self._retry_requested = True
-                        self._running = False
-                        return False
+                        return "RETRY"
+                    elif atype == "exercice_retry_same":
+                        return "RETRY_SAME"
             except AttributeError:
                 pass  # Boucle de polling — action mal formée (pas un dict), ignorée
             try:
@@ -1118,7 +1165,8 @@ class ExerciceSession:
 
     def _wait_initial_sync(self) -> None:
         """Attend l'action exercice_sync du joueur avant de démarrer la boucle.
-        Gère aussi exercice_back/back_menu/exercice_retry."""
+        Gère aussi exercice_back/back_menu/exercice_retry/exercice_retry_same
+        (ce dernier depuis l'issue #493)."""
         _aq = get_action_queue()
         while self._running:
             try:
@@ -1133,19 +1181,23 @@ class ExerciceSession:
                     return
                 # Sync refusée (mauvaise position) — rester en attente
             elif atype == "exercice_retry":
-                # Recommencer demandé depuis l'écran d'attente — remettre la position
-                self.board = chess.Board()
-                for mv in self._init_moves:
-                    self.board.push(mv)
-                self.nl_inst.game_board = self.board.copy()
-                self.nl_inst.turn_off_all_leds()
-                self._send_position()
-                send_event("exercice_wait_position", {
-                    "fen":        self.board.board_fen(),
-                    "nom":        self.ouverture["nom"],
-                    "move_count": pgn_moves_played(len(self._init_moves)),
-                })
-                # Rester en attente de sync
+                # Recommencer demandé depuis l'écran d'attente — aucun coup
+                # n'a encore été joué dans ce passage (_line_pass_started()
+                # est toujours faux ici), donc toujours compté ; _restart()
+                # retire aussi un nouveau tirage de Drill (point 4, issue
+                # #493 — avant cette issue, aucune ligne n'était retirée
+                # ici, cette remise en place ne différait en pratique pas
+                # du recommencement "même ligne" ci-dessous puisque seul
+                # le préfixe commun à toutes les lignes était redessiné).
+                self._restart(keep_line=False, uncounted=False)
+                return
+            elif atype == "exercice_retry_same":
+                # Bouton « Recommencer cette ligne (non comptée) » cliqué
+                # avant tout coup (écran d'attente) — no-op de fait, la
+                # ligne n'a pas commencé, elle reste comptée (point 5,
+                # issue #493 ; _line_pass_started() vaut toujours faux ici).
+                self._restart(keep_line=True, uncounted=self._line_pass_started())
+                return
             elif atype in ("exercice_back", "back_menu"):
                 self._running = False
                 return
@@ -1190,7 +1242,17 @@ class ExerciceSession:
         # (obligatoire si le premier tour est celui de l'adversaire)
         self._wait_initial_sync()
 
-        # Boucle coups
+        self._play_line_loop()
+
+    def _play_line_loop(self) -> None:
+        """Boucle des coups d'une ligne — extraite de run() (issue #493)
+        pour pouvoir la ré-enchaîner directement après un recommencement
+        demandé pendant « Continuer avec Stockfish » (_run_free), SANS
+        repasser par le préambule de run() (rechargement des stats, et
+        surtout un second _reset_stats_passage_state() qui, pour un Drill,
+        retirerait une second ligne à la suite de celle déjà retirée par
+        _restart() — ce qui perdrait l'indicateur « même ligne, non
+        comptée » du bouton « Recommencer cette ligne (non comptée) »)."""
         while self._running:
             in_book = self._is_in_book(self.board)
 
@@ -1212,7 +1274,10 @@ class ExerciceSession:
                 # Attendre action (rejouer, continuer ou retour)
                 result = self._wait_action_end()
                 if result == "RETRY":
-                    self._restart()
+                    self._restart(keep_line=False, uncounted=False)
+                    continue
+                if result == "RETRY_SAME":
+                    self._restart(keep_line=True, uncounted=self._line_pass_started())
                     continue
                 if result == "CONTINUE" and self._engine is not None:
                     self._run_free()
@@ -1230,7 +1295,10 @@ class ExerciceSession:
                 if move is None:
                     return
                 if move == "RETRY":
-                    self._restart()
+                    self._restart(keep_line=False, uncounted=False)
+                    continue
+                if move == "RETRY_SAME":
+                    self._restart(keep_line=True, uncounted=self._line_pass_started())
                     continue
 
                 # Vérifier si dans le livre
@@ -1307,7 +1375,10 @@ class ExerciceSession:
                     send_event("exercice_end_of_line", end_payload)
                     result = self._wait_action_end()
                     if result == "RETRY":
-                        self._restart()
+                        self._restart(keep_line=False, uncounted=False)
+                        continue
+                    if result == "RETRY_SAME":
+                        self._restart(keep_line=True, uncounted=self._line_pass_started())
                         continue
                     if result == "CONTINUE" and self._engine is not None:
                         self._run_free()
@@ -1334,7 +1405,14 @@ class ExerciceSession:
                     "from":  f"{_f.index(uci[0])}-{int(uci[1])-1}",
                     "to":    f"{_f.index(uci[2])}-{int(uci[3])-1}",
                 })
-                if not self._wait_placement_adv(uci):
+                result = self._wait_placement_adv(uci)
+                if result == "RETRY":
+                    self._restart(keep_line=False, uncounted=False)
+                    continue
+                if result == "RETRY_SAME":
+                    self._restart(keep_line=True, uncounted=self._line_pass_started())
+                    continue
+                if not result:
                     return
                 self.nl_inst.turn_off_all_leds()
                 self._send_position(uci)
@@ -1342,9 +1420,15 @@ class ExerciceSession:
 
         self.nl_inst.turn_off_all_leds()
 
-    def _restart(self) -> None:
-        """Recommencer depuis la position de départ de l'ouverture."""
-        self._reset_stats_passage_state()
+    def _restart(self, keep_line: bool = False, uncounted: bool = False) -> None:
+        """Recommencer depuis la position de départ de l'ouverture.
+        `keep_line` : ne tire PAS une nouvelle ligne de Drill — garde
+        `_current_line_ligne` (bouton « Recommencer cette ligne (non
+        comptée) », issue #493) ; sans effet sur ExerciceSession (pas de
+        tirage). `uncounted` : le passage qui suit n'écrira rien dans les
+        statistiques persistées à sa fin (voir _finalize_line_stats)."""
+        self._uncounted_pass = uncounted
+        self._reset_stats_passage_state(redraw=not keep_line)
         self.board = chess.Board()
         for mv in self._init_moves:
             self.board.push(mv)
@@ -1380,7 +1464,19 @@ class ExerciceSession:
                     reason = "Pat"
                     reason_key = "server.popup.pat"
                 send_event("exercice_free_gameover", {"reason": reason, "reason_key": reason_key})
-                self._wait_action_end()
+                # Issue #493, point 6 : le recommencement (bouton normal ou
+                # « non comptée ») doit aussi fonctionner partie finie —
+                # avant cette issue, le résultat de _wait_action_end() était
+                # ignoré ici (toujours un retour inconditionnel juste après),
+                # ce qui rendait "Recommencer l'exercice" sans effet sur cet
+                # écran précis.
+                result = self._wait_action_end()
+                if result == "RETRY":
+                    self._restart(keep_line=False, uncounted=False)
+                    self._play_line_loop()
+                elif result == "RETRY_SAME":
+                    self._restart(keep_line=True, uncounted=self._line_pass_started())
+                    self._play_line_loop()
                 return
 
             if self.board.turn == self.human_color:
@@ -1390,8 +1486,17 @@ class ExerciceSession:
                 if move is None or not self._running:
                     return
                 if move == "RETRY":
-                    self._restart()
-                    self.run()
+                    # _restart() tire une nouvelle ligne de Drill et remet
+                    # à zéro les tampons ; _play_line_loop() (et non run(),
+                    # qui referait un second _reset_stats_passage_state —
+                    # un second tirage pour un Drill, voir son docstring)
+                    # reprend directement la boucle des coups de théorie.
+                    self._restart(keep_line=False, uncounted=False)
+                    self._play_line_loop()
+                    return
+                if move == "RETRY_SAME":
+                    self._restart(keep_line=True, uncounted=self._line_pass_started())
+                    self._play_line_loop()
                     return
                 san = san_ep(self.board, move)
                 self.board.push(move)
@@ -1428,7 +1533,16 @@ class ExerciceSession:
                         "from":  f"{_f.index(uci[0])}-{int(uci[1])-1}",
                         "to":    f"{_f.index(uci[2])}-{int(uci[3])-1}",
                     })
-                    if not self._wait_placement_adv(uci):
+                    result = self._wait_placement_adv(uci)
+                    if result == "RETRY":
+                        self._restart(keep_line=False, uncounted=False)
+                        self._play_line_loop()
+                        return
+                    if result == "RETRY_SAME":
+                        self._restart(keep_line=True, uncounted=self._line_pass_started())
+                        self._play_line_loop()
+                        return
+                    if not result:
                         return
                     self.nl_inst.turn_off_all_leds()
                     self._send_position(uci)
@@ -1437,7 +1551,8 @@ class ExerciceSession:
                     return
 
     def _wait_action_end(self) -> str:
-        """Attend une action de fin (retry, continue ou back). Retourne 'RETRY', 'CONTINUE' ou None."""
+        """Attend une action de fin (retry, retry_same, continue ou back).
+        Retourne 'RETRY', 'RETRY_SAME' (issue #493), 'CONTINUE' ou None."""
         while self._running:
             _ga = get_action
             action = _ga(timeout=1.0)
@@ -1446,6 +1561,8 @@ class ExerciceSession:
             atype = action.get("type", "")
             if atype == "exercice_retry":
                 return "RETRY"
+            if atype == "exercice_retry_same":
+                return "RETRY_SAME"
             if atype == "exercice_continue":
                 return "CONTINUE"
             if atype in ("exercice_back", "back_menu"):
@@ -1588,12 +1705,17 @@ class DrillSession(ExerciceSession):
         # chance de base à chaque ligne entière du groupe.
         self._current_line_ligne: dict | None = None
 
-    def _reset_stats_passage_state(self) -> None:
+    def _reset_stats_passage_state(self, redraw: bool = True) -> None:
         """Comme la classe de base, en tirant EN PLUS la ligne qui sera
         suivie pour ce passage (issue #456) — un tirage par ligne
-        entière, jamais coup par coup (voir _pick_drill_line)."""
+        entière, jamais coup par coup (voir _pick_drill_line).
+        `redraw=False` (bouton « Recommencer cette ligne (non comptée) »,
+        issue #493) : garde `_current_line_ligne` tel quel, aucun nouveau
+        tirage — c'est tout l'intérêt de ce bouton par rapport à
+        « Recommencer l'exercice », qui tire toujours une nouvelle ligne."""
         super()._reset_stats_passage_state()
-        self._current_line_ligne = self._pick_drill_line()
+        if redraw:
+            self._current_line_ligne = self._pick_drill_line()
 
     def _pick_drill_line(self) -> dict | None:
         """Tire UNE ligne entière parmi `self._lignes_for_stats`, à poids
