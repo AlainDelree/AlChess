@@ -863,6 +863,17 @@ class ExerciceSession:
         adverse, en fin de ligne ou après « Continuer avec Stockfish »."""
         return len(self.board.move_stack) > len(self._init_moves)
 
+    def _restart_same_line(self) -> None:
+        """Point commun unique pour tout clic sur « Recommencer cette ligne
+        (non comptée) » (`exercice_retry_same`) : avant tout coup du passage
+        en cours (`_line_pass_started()` faux), garde le statut déjà acquis
+        (`_uncounted_pass`) au lieu de le remettre à "compté" — un second
+        clic (ou plus), sur l'écran d'attente ou à son tour avant le premier
+        coup, ne doit pas faire regagner son statut compté à une ligne déjà
+        non comptée (issue #495, suite de #493)."""
+        self._restart(keep_line=True,
+                       uncounted=self._line_pass_started() or self._uncounted_pass)
+
     # ── Livre Polyglot ou ligne perso ─────────────────────────────────────────
 
     def _get_book_moves(self, board: chess.Board) -> list:
@@ -1194,9 +1205,11 @@ class ExerciceSession:
             elif atype == "exercice_retry_same":
                 # Bouton « Recommencer cette ligne (non comptée) » cliqué
                 # avant tout coup (écran d'attente) — no-op de fait, la
-                # ligne n'a pas commencé, elle reste comptée (point 5,
-                # issue #493 ; _line_pass_started() vaut toujours faux ici).
-                self._restart(keep_line=True, uncounted=self._line_pass_started())
+                # ligne n'a pas commencé : elle garde son statut déjà
+                # acquis, compté ou non (point 5, issue #493 ;
+                # _line_pass_started() vaut toujours faux ici — voir
+                # _restart_same_line(), issue #495, pour les clics répétés).
+                self._restart_same_line()
                 return
             elif atype in ("exercice_back", "back_menu"):
                 self._running = False
@@ -1277,7 +1290,7 @@ class ExerciceSession:
                     self._restart(keep_line=False, uncounted=False)
                     continue
                 if result == "RETRY_SAME":
-                    self._restart(keep_line=True, uncounted=self._line_pass_started())
+                    self._restart_same_line()
                     continue
                 if result == "CONTINUE" and self._engine is not None:
                     self._run_free()
@@ -1298,7 +1311,7 @@ class ExerciceSession:
                     self._restart(keep_line=False, uncounted=False)
                     continue
                 if move == "RETRY_SAME":
-                    self._restart(keep_line=True, uncounted=self._line_pass_started())
+                    self._restart_same_line()
                     continue
 
                 # Vérifier si dans le livre
@@ -1378,7 +1391,7 @@ class ExerciceSession:
                         self._restart(keep_line=False, uncounted=False)
                         continue
                     if result == "RETRY_SAME":
-                        self._restart(keep_line=True, uncounted=self._line_pass_started())
+                        self._restart_same_line()
                         continue
                     if result == "CONTINUE" and self._engine is not None:
                         self._run_free()
@@ -1410,7 +1423,7 @@ class ExerciceSession:
                     self._restart(keep_line=False, uncounted=False)
                     continue
                 if result == "RETRY_SAME":
-                    self._restart(keep_line=True, uncounted=self._line_pass_started())
+                    self._restart_same_line()
                     continue
                 if not result:
                     return
@@ -1475,7 +1488,7 @@ class ExerciceSession:
                     self._restart(keep_line=False, uncounted=False)
                     self._play_line_loop()
                 elif result == "RETRY_SAME":
-                    self._restart(keep_line=True, uncounted=self._line_pass_started())
+                    self._restart_same_line()
                     self._play_line_loop()
                 return
 
@@ -1495,7 +1508,7 @@ class ExerciceSession:
                     self._play_line_loop()
                     return
                 if move == "RETRY_SAME":
-                    self._restart(keep_line=True, uncounted=self._line_pass_started())
+                    self._restart_same_line()
                     self._play_line_loop()
                     return
                 san = san_ep(self.board, move)
@@ -1539,7 +1552,7 @@ class ExerciceSession:
                         self._play_line_loop()
                         return
                     if result == "RETRY_SAME":
-                        self._restart(keep_line=True, uncounted=self._line_pass_started())
+                        self._restart_same_line()
                         self._play_line_loop()
                         return
                     if not result:

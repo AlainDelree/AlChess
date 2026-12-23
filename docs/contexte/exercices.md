@@ -123,9 +123,12 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   uncounted)` — `keep_line` saute le tirage (`DrillSession._reset_stats_passage_state
   (redraw=False)` garde `_current_line_ligne`) ; `uncounted` fait sauter l'écriture dans
   `_finalize_line_stats` (bilan quand même calculé/affiché, avec `bilan["uncounted"]`).
-  `_line_pass_started()` (coups déjà joués dans CE passage) décide si le clic doit
-  vraiment marquer le passage non compté — sur l'écran d'attente avant tout coup,
-  no-op : la ligne garde son statut normal. `run()` scindé en préambule +
+  `_restart_same_line()` (point commun unique, issue #495 — tous les appels au bouton
+  passent par là, plus jamais recopiés) calcule `uncounted=_line_pass_started() or
+  _uncounted_pass` : avant tout coup de CE passage (écran d'attente ou à son tour), le
+  clic est un no-op qui GARDE le statut déjà acquis (compté ou non), quel que soit le
+  nombre de clics d'affilée — un 2e clic ne fait plus regagner son statut compté à une
+  ligne déjà non comptée, défaut de la version #493. `run()` scindé en préambule +
   `_play_line_loop()` pour qu'un recommencement pendant `_run_free` (« Continuer avec
   Stockfish ») rappelle seulement la boucle, jamais le préambule (qui retirerait une
   2e ligne et perdrait l'indicateur). Corrige au passage un défaut préexistant :
