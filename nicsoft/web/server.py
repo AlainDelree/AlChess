@@ -447,6 +447,7 @@ def index():
         app_lichess_js_version=_static_file_version("app_lichess.js"),
         app_lichess_puzzles_js_version=_static_file_version("app_lichess_puzzles.js"),
         app_finales_js_version=_static_file_version("app_finales.js"),
+        app_finale_np_js_version=_static_file_version("app_finale_np.js"),
         i18n_js_version=_static_file_version("i18n.js"),
     )
 
@@ -631,6 +632,15 @@ def on_connect():
             finale_etat = _game_state.get("finale_etat")
         if finale_etat:
             emit("finale_etat", finale_etat)
+    # Rafraîchissement sur l'écran « Nouvelle position » (issue #505, point
+    # 12) : position/réglages déjà en mémoire process (jamais dans
+    # _game_state, voir finale_np.py) — jamais le verdict, qui n'est jamais
+    # remémoré à la reconnexion (même principe que "finale_indice" plus
+    # haut), recalculé par le navigateur si besoin via la même action que
+    # pour rouvrir l'écran.
+    elif _app_state == "finale_np":
+        from nicsoft.core.game_manager_modes import finale_np
+        emit("app_state", {"state": "finale_np", **finale_np.etat_ecran()})
 
 
 # Délai avant fermeture après déconnexion de la DERNIÈRE page (secondes).

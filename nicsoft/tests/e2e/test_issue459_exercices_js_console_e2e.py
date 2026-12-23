@@ -1023,6 +1023,43 @@ def _open_finales_onglets(page):
         "() => document.querySelectorAll('#finale-board .finale-coup-du').length"
     ) == 2
 
+    # Issue #505, point A : un "finale_etat" TARDIF pour la MÊME position
+    # (fen inchangée — ex. le verdict d'un coup refusé en répétition
+    # guidée, calculé en arrière-plan, voir _RepetitionVerdictCoordinator)
+    # ne doit JAMAIS redessiner l'échiquier ni effacer un indice affiché —
+    # seul un "finale_etat" dont le fen change doit le faire (voir
+    # _finalePositionChangee, app_finales.js). Rejoue directement le
+    # DERNIER évènement reçu (_finaleLastEtat, fen inchangé) via les
+    # gestionnaires déjà enregistrés par socket.io-client (`socket.
+    # listeners(...)`) — jamais `socket.emit` (le serveur ignorerait un
+    # évènement qu'il n'a jamais émis) : reproduit le défaut EXACTEMENT
+    # comme avant la correction (ce test échoue sans elle, les deux
+    # marqueurs posés ci-dessous étant alors effacés par le second appel).
+    page.evaluate(
+        "() => { document.getElementById('finale-board').children[0]"
+        ".classList.add('np-test-marker'); finaleMarkIndice('a2a3'); }"
+    )
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-board .finale-indice').length"
+    ) == 2
+    etat_identique = page.evaluate("() => _finaleLastEtat")
+    page.evaluate(
+        "(etat) => socket.listeners('finale_etat').forEach(h => h(etat))", etat_identique,
+    )
+    assert page.evaluate(
+        "() => document.getElementById('finale-board').children[0].classList.contains('np-test-marker')"
+    ), "un finale_etat tardif à fen inchangé a redessiné l'échiquier (point A, issue #505)"
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-board .finale-indice').length"
+    ) == 2, "un finale_etat tardif à fen inchangé a effacé l'indice affiché (point A, issue #505)"
+    # Nettoyage de la classe de test — jamais laissée pour la suite du
+    # scénario (qui redessine de toute façon l'échiquier au prochain coup).
+    page.evaluate(
+        "() => document.getElementById('finale-board').children[0].classList.remove('np-test-marker')"
+    )
+    finaleMarkIndice_reset = page.evaluate("() => { finaleMarkIndice(null); return true; }")
+    assert finaleMarkIndice_reset
+
     # Issue #487, point B : « Indice » — décochée par défaut, effet
     # immédiat à la coche (le faux moteur, déterministe, répond après le
     # même délai que la réponse de l'adversaire) ; coup affiché en bleu
@@ -1141,6 +1178,178 @@ def _open_finales_onglets(page):
     assert premier_coup_blancs.startswith("1. ") and not premier_coup_blancs.startswith("1... "), premier_coup_blancs
 
 
+def _open_finale_np(page):
+    """Menu → Finales → « Nouvelle position » (issue #505, étape 5a) — même
+    point d'entrée que _open_finales (carte « Finales »), puis clic sur le
+    bouton dédié (`#screen-finales`)."""
+    _open_finales(page)
+    page.locator('[data-action="send_mode"][data-mode="finale_np"]').click()
+    page.wait_for_selector("#screen-finale-np", state="visible", timeout=5000)
+
+
+def _open_finale_np_onglets(page):
+    """Parcourt l'écran « Nouvelle position » (app_finale_np.js) de bout en
+    bout : écran vide, placer les pièces (éditeur partagé réutilisé tel
+    quel), réglages « Je joue »/« Trait » (point 6), verdict informatif
+    (point 7/8, faux moteur — jamais de vraie table/requête réseau : la
+    position initiale a 32 pièces, largement au-dessus de MAX_PIECES_TOTAL
+    = 7, voir finale_tablebase.py), enregistrement + doublon (point 13),
+    import PGN avec une partie illisible parmi les valides (point 4), une
+    partie réduite à un en-tête FEN sans coup (point 5), navigation, puis
+    lancement de la partie (point 10/11) et persistance en session
+    (point 12)."""
+    # 1. Écran vide au premier passage de cette session de test.
+    assert page.evaluate(
+        "() => document.getElementById('finale-np-position-panel').style.display"
+    ) == "none"
+
+    # 2. « Placer les pièces » — éditeur partagé (app_position_editor.js,
+    #    jamais modifié dans son comportement pour Labo/retranscription,
+    #    voir le scénario "position_editor" ci-dessus), position initiale
+    #    par défaut appliquée telle quelle.
+    page.locator('[data-action="finale_np_placer_pieces"]').click()
+    page.wait_for_selector("#pe-overlay.open", timeout=5000)
+    page.locator('[data-action="pe_apply"]').click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-np-position-panel').style.display !== 'none'",
+        timeout=5000,
+    )
+    assert page.evaluate("() => document.getElementById('finale-np-board').children.length") == 64
+
+    # Verdict informatif (point 7/8) : "en calcul" d'abord, remplacé par
+    # l'estimation du faux moteur sans bloquer l'écran.
+    page.wait_for_function(
+        "() => { const el = document.getElementById('finale-np-verdict'); "
+        "return el.textContent && el.textContent !== t('finales.np.verdict.calcul'); }",
+        timeout=5000,
+    )
+    assert page.evaluate("() => document.getElementById('finale-np-verdict').textContent") != ""
+
+    # 3. « Je joue »/« Trait » (point 6) : le trait suit par défaut la
+    #    couleur d'Alain tant qu'il n'a pas été touché sur cet écran.
+    page.locator('[data-action="finale_np_camp"][data-camp="blancs"]').click()
+    page.wait_for_function("() => _npData && _npData.camp_alain === 'blancs'", timeout=5000)
+    assert page.evaluate("() => _npData.trait") == "blancs"
+    page.locator('[data-action="finale_np_trait"][data-trait="noirs"]').click()
+    page.wait_for_function("() => _npData && _npData.trait === 'noirs'", timeout=5000)
+    # Changer « Je joue » vers une couleur DÉJÀ égale au trait actuel, puis
+    # revenir à l'autre : si le suivi automatique était resté actif à tort
+    # après avoir touché le trait, ce second changement l'aurait resynchronisé.
+    page.locator('[data-action="finale_np_camp"][data-camp="noirs"]').click()
+    page.wait_for_function("() => _npData && _npData.camp_alain === 'noirs'", timeout=5000)
+    page.locator('[data-action="finale_np_camp"][data-camp="blancs"]').click()
+    page.wait_for_function("() => _npData && _npData.camp_alain === 'blancs'", timeout=5000)
+    assert page.evaluate("() => _npData.trait") == "noirs", "le trait touché n'aurait plus dû suivre « Je joue »"
+
+    # 4. Enregistrement (point 13) — « Finales » d'abord, puis un doublon
+    #    EXACT (même position/trait, même liste) signalé avant écriture.
+    page.locator('[data-action="finale_np_ouvrir_enregistrer"]').click()
+    page.wait_for_selector("#finale-np-save-panel", state="visible", timeout=5000)
+    page.fill("#finale-np-save-nom", "Test e2e #505")
+    page.locator('[data-action="finale_np_save_confirmer"]').click()
+    page.wait_for_function(
+        "() => document.getElementById('toast').classList.contains('show') "
+        "&& document.getElementById('toast').textContent.includes('Test e2e #505')",
+        timeout=5000,
+    )
+    page.locator('[data-action="finale_np_ouvrir_enregistrer"]').click()
+    page.fill("#finale-np-save-nom", "Test e2e #505 bis")
+
+    def _accepter_dialogue(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter_dialogue)
+    try:
+        page.locator('[data-action="finale_np_save_confirmer"]').click()
+        page.wait_for_function(
+            "() => document.getElementById('toast').classList.contains('show') "
+            "&& document.getElementById('toast').textContent.includes('Test e2e #505 bis')",
+            timeout=5000,
+        )
+    finally:
+        page.remove_listener("dialog", _accepter_dialogue)
+
+    # 5. Import PGN (points 4/5) : une partie valide, une réduite à un
+    #    en-tête FEN sans aucun coup, une illisible — signalée sans
+    #    bloquer les deux autres.
+    page.locator('[data-action="finale_np_ouvrir_import"]').click()
+    page.wait_for_selector("#finale-np-import-panel", state="visible", timeout=5000)
+    pgn_texte = (
+        '[Event "Partie valide"]\n[White "A"]\n[Black "B"]\n\n1. e4 e5 2. Nf3 Nc6 *\n\n'
+        '[Event "Position seule"]\n[SetUp "1"]\n'
+        '[FEN "8/8/8/4k3/8/8/4K3/4R3 w - - 0 1"]\n\n*\n\n'
+        '[Event "Partie illisible"]\n\n1. e4 e5 2. Nf6 *\n'
+    )
+    page.fill("#finale-np-import-textarea", pgn_texte)
+    page.locator('[data-action="finale_np_analyser_texte"]').click()
+    page.wait_for_function("() => (_npData.parties || []).length === 3", timeout=5000)
+    assert page.evaluate("() => _npData.parties[0].valide") is True
+    assert page.evaluate("() => _npData.parties[1].valide") is True
+    assert page.evaluate("() => _npData.parties[1].nb_coups") == 0
+    assert page.evaluate("() => _npData.parties[2].valide") is False
+
+    # Choix de la première partie — position de départ par défaut : la FIN
+    # de la partie (choix fait par CCL, l'issue laissait le doute, voir
+    # core/game_manager_modes/finale_np.py::finale_np_choisir_partie).
+    page.locator("#finale-np-parties-liste .finale-np-partie-row").nth(0).click()
+    page.wait_for_function("() => _npData && _npData.source === 'importee'", timeout=5000)
+    assert page.evaluate("() => _npData.ply") == 4
+    assert page.evaluate("() => _npData.trait_modifiable") is False
+
+    # Navigation (point 5) : début, avancer, clic sur un coup, fin.
+    page.locator("#finale-np-nav-debut").click()
+    page.wait_for_function("() => _npData.ply === 0", timeout=5000)
+    page.locator("#finale-np-nav-avancer").click()
+    page.wait_for_function("() => _npData.ply === 1", timeout=5000)
+    page.locator("#finale-np-moves-list span").nth(2).click()
+    page.wait_for_function("() => _npData.ply === 3", timeout=5000)
+    page.locator("#finale-np-nav-fin").click()
+    page.wait_for_function("() => _npData.ply === 4", timeout=5000)
+
+    # 6. « Jouer cette position » (point 10/11) : lancée SANS l'enregistrer,
+    #    nom "Position importée" (data.nom_key, jamais data.nom) — fait
+    #    AVANT le test de position illégale ci-dessous, qui repose à la
+    #    main et efface donc volontairement la liste de parties importées
+    #    côté serveur (finale_np_poser_fen, voir sa docstring).
+    page.locator('[data-action="finale_np_jouer_click"]').click()
+    page.wait_for_selector("#screen-finale-playing", state="visible", timeout=10000)
+    titre_attendu = page.evaluate("() => t('finales.np.nom_importee')")
+    assert page.evaluate(
+        "() => document.getElementById('finale-playing-titre').textContent"
+    ) == titre_attendu
+
+    # 7. Persistance en session (point 12) : « Choisir une autre finale »
+    #    (retour aux listes), puis réouverture de « Nouvelle position » —
+    #    la même position importée doit encore être là.
+    page.locator('#screen-finale-playing button[onclick="finaleChoisirAutre()"]').click()
+    page.wait_for_selector("#screen-finales", state="visible", timeout=5000)
+    page.locator('[data-action="send_mode"][data-mode="finale_np"]').click()
+    page.wait_for_selector("#screen-finale-np", state="visible", timeout=5000)
+    assert page.evaluate("() => _npData && _npData.source") == "importee"
+
+    # 8. Position illégale (point 9), en dernier : envoyée directement au
+    #    serveur (celui-ci revérifie tout ce qui vient du navigateur,
+    #    jamais de confiance dans l'éditeur seul) — rois adjacents,
+    #    toujours illégal pour python-chess quel que soit le trait.
+    page.evaluate(
+        "() => sendAction({type: 'finale_np_poser_fen', "
+        "fen: '8/8/8/4k3/4K3/8/8/8 w - - 0 1'})"
+    )
+    page.wait_for_function(
+        "() => document.getElementById('finale-np-probleme').style.display !== 'none'",
+        timeout=5000,
+    )
+    assert page.locator("#finale-np-jouer-btn").is_disabled()
+    assert page.locator("#finale-np-enregistrer-btn").is_disabled()
+    # Une tentative directe (contournant les boutons désactivés) est
+    # refusée sans ni jeu ni écriture — message clair, jamais d'exception.
+    page.evaluate("() => sendAction({type: 'finale_np_jouer'})")
+    page.wait_for_function(
+        "() => document.getElementById('toast').classList.contains('show')",
+        timeout=5000,
+    )
+    assert page.evaluate("() => document.getElementById('screen-finale-np').style.display") != "none"
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
@@ -1156,6 +1365,7 @@ SCENARIOS = [
     ("lichess_puzzles", _open_lichess, _open_lichess_onglets),
     ("lichess_game", _open_lichess, _open_lichess_game_onglets),
     ("finales", _open_finales, _open_finales_onglets),
+    ("finale_np", _open_finale_np, _open_finale_np_onglets),
 ]
 
 

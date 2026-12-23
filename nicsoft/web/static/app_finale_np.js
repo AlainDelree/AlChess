@@ -1,0 +1,398 @@
+/**
+ * AlChess — écran « Nouvelle position » (issue #505, étape 5a du portage
+ * ChessCoach)
+ *
+ * Poser une position à la main (éditeur partagé, app_position_editor.js,
+ * ouvert via peOpen — jamais de copie de son comportement) ou importer un
+ * PGN (nicsoft/modes/finales/finale_pgn_import.py, texte lu côté
+ * navigateur — jamais un chemin de fichier envoyé au serveur), régler la
+ * couleur/le trait, lire un verdict informatif, puis jouer tout de suite
+ * (sans l'enregistrer) ou l'enregistrer dans la bibliothèque des Finales.
+ *
+ * Échiquier de cet écran : purement AFFICHAGE (aucun coup joué ici, voir
+ * core/game_manager_modes/finale_np.py) — jamais de _VIRT_BOARDS, jamais
+ * de logique de clic.
+ *
+ * Chargé après app_finales.js dans index.html. `socket` est déclaré dans
+ * app.js, connecté à DOMContentLoaded.
+ */
+
+let _npData           = null;   // dernier état reçu (socket.on("app_state"), state === "finale_np")
+let _npVerdict         = undefined; // undefined = en attente, null = aucun (position invalide), sinon {type,resultat,cp}
+let _npImportOverride = null;   // null = suit les données serveur ; true/false = forcé par un clic local (voir finaleNpRender)
+let _npBoardBuilt     = null;   // dernière orientation construite (voir _npBuildBoard)
+let _npPendingSave    = null;   // {nom, description, liste} en attente de confirmation de doublon
+let _npSaveListe      = "finales";
+
+// ── Rendu principal (socket.on("app_state"), app.js) ────────────────────────
+
+function finaleNpRender(data) {
+  _npData = data || {};
+  _npVerdict = undefined;
+
+  const vueImport = _npImportOverride === true
+    || (_npImportOverride !== false && (_npData.parties || []).length > 0);
+  const vuePosition = !!_npData.fen;
+
+  const importEl = document.getElementById("finale-np-import-panel");
+  if (importEl) importEl.style.display = vueImport ? "block" : "none";
+  const posEl = document.getElementById("finale-np-position-panel");
+  if (posEl) posEl.style.display = vuePosition ? "flex" : "none";
+
+  if (vueImport) _npRenderPartiesListe(_npData);
+  if (vuePosition) {
+    _npRenderPosition(_npData);
+  } else {
+    _npCloseSavePanel();
+  }
+}
+
+// ── Accueil : choix de la source ─────────────────────────────────────────────
+
+// « Placer les pièces » (point 3) : repart de la position déjà posée s'il y
+// en a une (donc aussi utilisée par le bouton « Modifier la position »,
+// voir finaleNpRouvrirEditeur ci-dessous) — sinon position initiale
+// classique (peOpen sans fen, comportement inchangé pour Labo/
+// retranscription).
+function finaleNpPlacerPieces() {
+  const fenActuelle = (_npData && _npData.fen) || null;
+  peOpen((fen) => sendAction({ type: "finale_np_poser_fen", fen: fen }), fenActuelle);
+}
+
+function finaleNpRouvrirEditeur() {
+  finaleNpPlacerPieces();
+}
+
+function finaleNpOuvrirImport() {
+  _npImportOverride = true;
+  finaleNpRender(_npData);
+}
+
+function finaleNpAnnulerImport() {
+  _npImportOverride = false;
+  const textarea = document.getElementById("finale-np-import-textarea");
+  if (textarea) textarea.value = "";
+  const fileInput = document.getElementById("finale-np-import-file");
+  if (fileInput) fileInput.value = "";
+  finaleNpRender(_npData);
+}
+
+// Fichier choisi (issue #505, point 4) : lu CÔTÉ NAVIGATEUR (FileReader) —
+// seul le texte obtenu est envoyé au serveur, jamais un chemin.
+function finaleNpImportFileSelected(evt) {
+  const file = evt.target.files && evt.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const textarea = document.getElementById("finale-np-import-textarea");
+    if (textarea) textarea.value = reader.result || "";
+  };
+  reader.readAsText(file);
+}
+
+function finaleNpAnalyserTexte() {
+  const textarea = document.getElementById("finale-np-import-textarea");
+  const texte = (textarea && textarea.value) || "";
+  if (!texte.trim()) {
+    afficherToast(t("finales.np.erreur.pgn_aucune_partie"), "warning");
+    return;
+  }
+  sendAction({ type: "finale_np_import_texte", texte: texte });
+}
+
+// ── Liste des parties importées (points 4/5) ─────────────────────────────────
+
+function _npRenderPartiesListe(data) {
+  const list = document.getElementById("finale-np-parties-liste");
+  if (!list) return;
+  list.innerHTML = "";
+  (data.parties || []).forEach((p) => {
+    const row = document.createElement("div");
+    row.className = "finale-np-partie-row" + (p.valide ? "" : " finale-np-partie-invalide");
+    row.style.cssText = "display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; "
+      + "padding:0.5rem 0.75rem; background:#16213e; border-radius:6px; "
+      + "border:1px solid " + (p.index === data.partie_index ? "#e94560" : "#0f3460") + ";"
+      + (p.valide ? " cursor:pointer;" : "");
+    if (p.valide) {
+      row.onclick = () => sendAction({ type: "finale_np_choisir_partie", index: p.index });
+    }
+
+    const titre = document.createElement("span");
+    titre.style.cssText = "font-weight:bold; color:#e0e0e0;";
+    titre.textContent = p.titre || "";
+    row.appendChild(titre);
+
+    if (p.valide) {
+      const joueurs = document.createElement("span");
+      joueurs.style.cssText = "color:#8aa0b0; font-size:0.8rem;";
+      joueurs.textContent = `${p.blancs || "?"} – ${p.noirs || "?"} (${p.nb_coups})`;
+      row.appendChild(joueurs);
+    } else {
+      // Texte déjà en français, produit par finale_pgn_import.py (fichier
+      // n'appartenant pas à ce découpage — jamais i18n, voir docstring du
+      // module) — textContent uniquement, jamais innerHTML (point venu
+      // d'un PGN quelconque).
+      const err = document.createElement("span");
+      err.style.cssText = "color:#e94560; font-size:0.8rem;";
+      err.textContent = p.erreur || "";
+      row.appendChild(err);
+    }
+    list.appendChild(row);
+  });
+  if (data.tronque) {
+    const warn = document.createElement("div");
+    warn.style.cssText = "color:#e94560; font-size:0.8rem; margin-top:0.4rem;";
+    warn.textContent = t("finales.np.erreur.pgn_tronque");
+    list.appendChild(warn);
+  }
+}
+
+// ── Échiquier (affichage seul, jamais de clic) ───────────────────────────────
+
+function _npBuildBoard(flip) {
+  const board = document.getElementById("finale-np-board");
+  if (!board) return;
+  if (board.children.length && _npBoardBuilt === flip) return;
+  _npBoardBuilt = flip;
+  board.innerHTML = "";
+  const rankCoord = document.getElementById("finale-np-coord-rank");
+  if (rankCoord) {
+    rankCoord.innerHTML = "";
+    const ranks = flip ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
+    ranks.forEach(r => { const s = document.createElement("span"); s.textContent = r + 1; rankCoord.appendChild(s); });
+  }
+  const fileCoord = document.getElementById("finale-np-coord-file");
+  if (fileCoord) {
+    fileCoord.innerHTML = "";
+    const files = flip ? "hgfedcba".split("") : "abcdefgh".split("");
+    files.forEach(f => { const s = document.createElement("span"); s.textContent = f; fileCoord.appendChild(s); });
+  }
+  const rankOrder = flip ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
+  const fileOrder = flip ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  for (const rank of rankOrder) {
+    for (const file of fileOrder) {
+      const sq = document.createElement("div");
+      sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
+      sq.id = `finale-np-sq-${file}-${rank}`;
+      board.appendChild(sq);
+    }
+  }
+}
+
+function _npRenderBoard(fen, flip) {
+  _npBuildBoard(flip);
+  const grid = fenToBoard(fen);
+  for (let rank = 7; rank >= 0; rank--) {
+    for (let file = 0; file < 8; file++) {
+      const id = `${file}-${rank}`;
+      const sq = document.getElementById(`finale-np-sq-${id}`);
+      if (!sq) continue;
+      const piece = grid[id];
+      sq.innerHTML = piece ? (PIECES[piece] || esc(piece)) : "";
+    }
+  }
+}
+
+// ── Position posée/importée : réglages, verdict, navigation ─────────────────
+
+function _npRenderPosition(data) {
+  const flip = orientationIsFlipped(data.camp_alain === "noirs" ? "black" : "white");
+  _npRenderBoard(data.fen, flip);
+
+  // « Je joue »
+  document.getElementById("finale-np-camp-blancs")?.classList.toggle("selected", data.camp_alain === "blancs");
+  document.getElementById("finale-np-camp-noirs")?.classList.toggle("selected", data.camp_alain === "noirs");
+
+  // « Trait » — modifiable seulement pour une position placée à la main
+  // (point 6) ; vient de la partie pour un import, jamais modifiable ici.
+  const traitBlancsBtn = document.getElementById("finale-np-trait-blancs");
+  const traitNoirsBtn = document.getElementById("finale-np-trait-noirs");
+  if (traitBlancsBtn) {
+    traitBlancsBtn.classList.toggle("selected", data.trait === "blancs");
+    traitBlancsBtn.disabled = !data.trait_modifiable;
+  }
+  if (traitNoirsBtn) {
+    traitNoirsBtn.classList.toggle("selected", data.trait === "noirs");
+    traitNoirsBtn.disabled = !data.trait_modifiable;
+  }
+
+  // Navigation dans la partie importée (point 5)
+  const navEl = document.getElementById("finale-np-nav");
+  const isImportee = data.source === "importee";
+  if (navEl) navEl.style.display = isImportee ? "block" : "none";
+  if (isImportee) _npRenderNav(data);
+
+  // Problème de position (point 9) : illégale/déjà terminée — bloque jeu
+  // ET enregistrement, message clair, jamais de verdict affiché dans ce cas.
+  const problemeEl = document.getElementById("finale-np-probleme");
+  const verdictEl = document.getElementById("finale-np-verdict");
+  if (data.probleme) {
+    if (problemeEl) {
+      problemeEl.style.display = "block";
+      problemeEl.textContent = t("finales.np.erreur.position_" + data.probleme);
+    }
+    if (verdictEl) verdictEl.textContent = "";
+  } else {
+    if (problemeEl) { problemeEl.style.display = "none"; problemeEl.textContent = ""; }
+    _npRenderVerdict();
+  }
+
+  const jouerBtn = document.getElementById("finale-np-jouer-btn");
+  const enregistrerBtn = document.getElementById("finale-np-enregistrer-btn");
+  if (jouerBtn) jouerBtn.disabled = !!data.probleme;
+  if (enregistrerBtn) enregistrerBtn.disabled = !!data.probleme;
+}
+
+function _npRenderNav(data) {
+  const list = document.getElementById("finale-np-moves-list");
+  if (list) {
+    list.innerHTML = "";
+    (data.sans || []).forEach((san, i) => {
+      const span = document.createElement("span");
+      span.style.cssText = "display:inline-block; margin-right:0.6rem; color:#1a2a3a;";
+      if (i + 1 === data.ply) span.classList.add("finale-np-move-courant");
+      span.textContent = san;
+      span.onclick = () => sendAction({ type: "finale_np_naviguer", ply: i + 1 });
+      list.appendChild(span);
+    });
+  }
+  const peutReculer = (data.ply || 0) > 0;
+  const peutAvancer = (data.ply || 0) < (data.nb_ply || 0);
+  const debutBtn = document.getElementById("finale-np-nav-debut");
+  const reculerBtn = document.getElementById("finale-np-nav-reculer");
+  const avancerBtn = document.getElementById("finale-np-nav-avancer");
+  const finBtn = document.getElementById("finale-np-nav-fin");
+  if (debutBtn) debutBtn.disabled = !peutReculer;
+  if (reculerBtn) reculerBtn.disabled = !peutReculer;
+  if (avancerBtn) avancerBtn.disabled = !peutAvancer;
+  if (finBtn) finBtn.disabled = !peutAvancer;
+}
+
+function finaleNpNaviguer(cmd) {
+  sendAction({ type: "finale_np_naviguer", cmd: cmd });
+}
+
+function finaleNpSetCampAlain(camp) {
+  sendAction({ type: "finale_np_set_camp_alain", camp: camp });
+}
+
+function finaleNpSetTrait(trait) {
+  sendAction({ type: "finale_np_set_trait", trait: trait });
+}
+
+// ── Verdict informatif (point 7/8) ───────────────────────────────────────────
+// Calculé en arrière-plan côté serveur — l'écran reste utilisable pendant
+// le calcul (point 8) ; un verdict arrivé après un changement de position/
+// couleur/trait n'est jamais affiché (le serveur ne l'envoie alors même
+// pas, voir finale_np.py::_NpVerdictCoordinator) — ici, `finaleNpRender`
+// remet systématiquement `_npVerdict` à `undefined` ("en calcul") à chaque
+// nouvelle donnée reçue, donc un verdict reçu AVANT la donnée qu'il
+// concernait (ordre improbable mais possible sur le réseau) ne peut pas
+// non plus s'afficher à tort : socket.on ci-dessous écrit toujours dans
+// _npVerdict APRÈS que finaleNpRender ait déjà tourné pour ce changement.
+socket.on("finale_np_verdict", (data) => {
+  _npVerdict = (data && data.verdict) || null;
+  if (_npData && _npData.fen && !_npData.probleme) _npRenderVerdict();
+});
+
+function _npLibelleResultat(resultat) {
+  if (resultat === "gagnant") return t("finales.np.verdict.gagnant");
+  if (resultat === "perdant") return t("finales.np.verdict.perdant");
+  if (resultat === "nulle") return t("finales.np.verdict.nulle");
+  if (resultat === "equilibre") return t("finales.np.verdict.equilibre");
+  return t("finales.np.verdict.inconnu");
+}
+
+function _npRenderVerdict() {
+  const el = document.getElementById("finale-np-verdict");
+  if (!el) return;
+  if (_npVerdict === undefined) {
+    el.textContent = t("finales.np.verdict.calcul");
+    return;
+  }
+  if (!_npVerdict || !_npVerdict.resultat) {
+    el.textContent = t("finales.np.verdict.inconnu");
+    return;
+  }
+  const libelle = _npLibelleResultat(_npVerdict.resultat);
+  el.textContent = _npVerdict.type === "sur"
+    ? t("finales.np.verdict.sur", { resultat: libelle })
+    : t("finales.np.verdict.estime", { resultat: libelle });
+}
+
+// Confirmation avant de jouer/enregistrer une position perdante ou nulle
+// SÛRE (point 9) — jamais pour une simple estimation équilibrée.
+function _npConfirmationNecessaire() {
+  if (!_npVerdict || !_npVerdict.resultat) return false;
+  if (_npVerdict.resultat === "perdant") return true;
+  return _npVerdict.type === "sur" && _npVerdict.resultat === "nulle";
+}
+
+function _npConfirmer() {
+  if (!_npConfirmationNecessaire()) return true;
+  return confirm(t("finales.np.confirm.verdict_defavorable", { resultat: _npLibelleResultat(_npVerdict.resultat) }));
+}
+
+// ── Jouer / Enregistrer ──────────────────────────────────────────────────────
+
+function finaleNpJouerClick() {
+  if (!_npConfirmer()) return;
+  sendAction({ type: "finale_np_jouer" });
+}
+
+function finaleNpOuvrirEnregistrer() {
+  const panel = document.getElementById("finale-np-save-panel");
+  if (panel) panel.style.display = panel.style.display === "none" ? "block" : "none";
+}
+
+function _npCloseSavePanel() {
+  const panel = document.getElementById("finale-np-save-panel");
+  if (panel) panel.style.display = "none";
+}
+
+function finaleNpSetSaveListe(liste) {
+  _npSaveListe = liste === "mats" ? "mats" : "finales";
+  document.getElementById("finale-np-save-liste-finales")?.classList.toggle("selected", _npSaveListe === "finales");
+  document.getElementById("finale-np-save-liste-mats")?.classList.toggle("selected", _npSaveListe === "mats");
+}
+
+function finaleNpSaveAnnuler() {
+  _npCloseSavePanel();
+}
+
+function finaleNpSaveConfirmer() {
+  const nomEl = document.getElementById("finale-np-save-nom");
+  const descEl = document.getElementById("finale-np-save-description");
+  const nom = (nomEl && nomEl.value || "").trim();
+  if (!nom) {
+    afficherToast(t("finales.np.erreur.nom_requis"), "warning");
+    return;
+  }
+  if (!_npConfirmer()) return;
+  const payload = { nom: nom, description: (descEl && descEl.value) || "", liste: _npSaveListe };
+  _npPendingSave = payload;
+  sendAction({ type: "finale_np_enregistrer", ...payload });
+}
+
+// Doublon détecté (point 13) : Alain est prévenu et choisit — une
+// confirmation renvoie la MÊME demande avec force=true (jamais un
+// écrasement : add_finale() ajoute toujours une nouvelle entrée).
+socket.on("finale_np_doublon", (data) => {
+  if (!_npPendingSave) return;
+  const nomExistant = (data && data.nom) || "";
+  if (confirm(t("finales.np.confirm.doublon", { nom: nomExistant }))) {
+    sendAction({ type: "finale_np_enregistrer", ..._npPendingSave, force: true });
+  } else {
+    _npPendingSave = null;
+  }
+});
+
+socket.on("finale_np_enregistre", (data) => {
+  _npPendingSave = null;
+  _npCloseSavePanel();
+  afficherToast(t("finales.np.toast.enregistre", { nom: (data && data.nom) || "" }), "success");
+});
+
+socket.on("finale_np_erreur", (data) => {
+  afficherToast(t((data && data.message_key) || "toast.erreur_inattendue"), "warning");
+});

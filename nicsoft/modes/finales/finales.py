@@ -329,7 +329,13 @@ def add_finale(
     saisi sont invalides — le nom sert de base à l'id (slug), avec un
     suffixe numérique en cas de collision plutôt que d'écraser une entrée
     existante. Lève ValueError si `categorie` n'est pas reconnue (erreur
-    claire plutôt qu'un rejet silencieux comme pour la FEN/le camp)."""
+    claire plutôt qu'un rejet silencieux comme pour la FEN/le camp).
+
+    Copie de sauvegarde datée du fichier AVANT l'écriture (issue #505, point
+    13 — `_sauvegarder_avant_ecriture`, même convention que modifier_fen/
+    fusionner_mats_fournis ci-dessous) ; l'écriture elle-même reste atomique
+    (_save), donc une interruption en cours d'écriture n'abîme jamais le
+    fichier existant."""
     if categorie not in CATEGORIES:
         raise ValueError(
             f"categorie invalide : {categorie!r} (attendu : {', '.join(CATEGORIES)})"
@@ -348,6 +354,7 @@ def add_finale(
     if not _valid_entry(entry):
         return None
 
+    path = Path(config.FINALES_PATH)
     entries = _load()
     existing_ids = {e.get("id") for e in entries}
     base_id = entry["id"]
@@ -356,6 +363,7 @@ def add_finale(
         entry["id"] = f"{base_id}_{n}"
         n += 1
 
+    _sauvegarder_avant_ecriture(path)
     entries.append(entry)
     _save(entries)
     return entry

@@ -1003,7 +1003,7 @@
       color: #1a2a3a;
     }
 
-    #board, #rv-board, #board-pos-init, #board-lichess-wait-first-move, #board-lichess-puzzle, #retrans-board, #ex-board, #labo-board, #expl-board, #finale-board {
+    #board, #rv-board, #board-pos-init, #board-lichess-wait-first-move, #board-lichess-puzzle, #retrans-board, #ex-board, #labo-board, #expl-board, #finale-board, #finale-np-board {
       display: grid;
       grid-template-columns: repeat(8, 1fr);
       overflow: hidden;
@@ -1805,6 +1805,39 @@
    .btn). */
 .finale-quit-btns { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.625rem; }
 .finale-quit-btns .btn { padding: 0.4rem 0.5rem; font-size: 0.78rem; margin-bottom: 0; white-space: normal; }
+
+/* Écran « Nouvelle position » (issue #505) — même disposition colonne
+   centrée que #screen-finales (choix d'une finale), réutilisée telle
+   quelle plutôt qu'une nouvelle règle dupliquée. */
+#screen-finale-np {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  padding: 2.5rem 1.25rem;
+  gap: 1.5rem;
+  overflow-y: auto;
+  width: 100%;
+}
+.finale-np-accueil { display: flex; gap: 1.25rem; flex-wrap: wrap; justify-content: center; }
+.finale-np-import-panel { width: 100%; max-width: 40rem; }
+.finale-np-import-file { margin-bottom: 0.75rem; display: block; }
+.finale-np-import-textarea { width: 100%; min-height: 8rem; box-sizing: border-box; font-family: monospace; font-size: 0.82rem; margin-bottom: 0.75rem; }
+.finale-np-import-actions { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+.finale-np-parties-liste { display: flex; flex-direction: column; gap: 0.4rem; max-height: 20rem; overflow-y: auto; }
+/* Position posée/importée : échiquier + panneau de réglages, même motif
+   que les écrans "à 2 blocs" (interface.md) — flex centré, largeurs
+   propres, --bd-size par défaut (budget identique à #screen-pos-init,
+   aucun offset dédié nécessaire). */
+.finale-np-position-panel { display: flex; justify-content: center; align-items: flex-start; gap: 1.25rem; width: 100%; }
+.finale-np-nav { margin-bottom: 0.75rem; }
+.finale-np-nav-btns { display: flex; gap: 0.375rem; margin-bottom: 0.375rem; flex-wrap: wrap; }
+.finale-np-moves-list { height: 4rem; }
+.finale-np-moves-list span { cursor: pointer; }
+.finale-np-moves-list span.finale-np-move-courant { background: rgba(25, 118, 210, 0.3); border-radius: 3px; }
+.finale-np-verdict { color: #1a2a3a; font-size: 0.85rem; margin: 0.5rem 0; min-height: 1.2em; }
+.finale-np-actions { display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
+.finale-np-save-panel { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid #0f3460; }
+.finale-np-parties-liste .finale-np-partie-row.finale-np-partie-invalide { opacity: 0.6; cursor: default; }
 .pos-init-texte { color: #1a2a3a; font-size: 0.9rem; line-height: 1.7; margin-bottom: 1rem; }
 .pos-init-attente { display: flex; align-items: center; gap: 0.625rem; color: #2a3a4a; font-size: 0.85rem; }
 .pos-init-spinner { width: 0.875rem; height: 0.875rem; border:2px solid #e94560; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; flex-shrink: 0; }

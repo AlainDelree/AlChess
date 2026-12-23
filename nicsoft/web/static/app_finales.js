@@ -274,7 +274,11 @@ function finaleInitPlaying(data) {
   const voirCoupBtn = document.getElementById("finale-repetition-voir-coup-btn");
   if (voirCoupBtn) voirCoupBtn.style.display = "none";
   const titre = document.getElementById("finale-playing-titre");
-  if (titre) titre.textContent = data.nom || "";
+  // "Position posée"/"Position importée" (issue #505, lancement depuis
+  // #screen-finale-np) : le serveur transmet une clé i18n (data.nom_key)
+  // plutôt qu'un texte en dur, jamais traduit pour une finale de la
+  // bibliothèque (data.nom, texte libre d'Alain, inchangé).
+  if (titre) titre.textContent = data.nom_key ? t(data.nom_key) : (data.nom || "");
   const finPanel = document.getElementById("finale-fin-panel");
   if (finPanel) finPanel.style.display = "none";
   const banner = document.getElementById("finale-cinquante-banner");
@@ -762,6 +766,19 @@ function finaleRenderMoves(coups, campDepart, fullmoveDepart, coupDu) {
 
 socket.on("finale_etat", (data) => {
   if (!data) return;
+  // Correctif issue #505 (point A) : un verdict de répétition guidée
+  // calculé en arrière-plan (_RepetitionVerdictCoordinator) renvoie un
+  // "finale_etat" complet jusqu'à une seconde après le coup refusé, pour
+  // tenir les compteurs à jour (#502) — MAIS la position elle-même n'a pas
+  // changé dans ce cas (le coup refusé n'a jamais été joué). Sans cette
+  // garde, finaleRenderBoard() réinitialise le "className" de TOUTES les
+  // cases (efface la sélection/les cases légales d'un clic en cours,
+  // classes "virt-*") et finaleMarkIndice(null) efface "Voir le coup" —
+  // alors qu'Alain n'a rien vu bouger. Si la position a RÉELLEMENT changé
+  // depuis entre-temps, ce "finale_etat" tardif reflète de toute façon
+  // déjà l'état courant (même fen que le dernier évènement reçu), donc le
+  // sauter ici ne perd jamais une mise à jour réelle.
+  const _finalePositionChangee = !_finaleLastEtat || _finaleLastEtat.fen !== data.fen;
   _finaleLastEtat = data;
   _finaleEnReflexion = !!data.reflexion;
   _finaleCampAlain = data.camp_alain === "noirs" ? "b" : "w";
@@ -808,13 +825,15 @@ socket.on("finale_etat", (data) => {
   finaleRenderDemoNav(data);
   finaleRenderDemoCommentaire(data);
 
-  finaleRenderBoard(data.fen);
+  if (_finalePositionChangee) finaleRenderBoard(data.fen);
   finaleMarkHachures(data.hachures || []);
   // Position changée : tout indice affiché concernait la position
   // précédente, donc périmée — effacé immédiatement (#487), sans attendre
   // un éventuel nouveau "finale_indice" (qui ne revient que si la case
-  // est cochée ET que c'est de nouveau au trait d'Alain).
-  finaleMarkIndice(null);
+  // est cochée ET que c'est de nouveau au trait d'Alain). Position
+  // inchangée (verdict tardif, #505 point A) : ne touche ni l'indice ni
+  // "Voir le coup", potentiellement affiché par-dessus la même position.
+  if (_finalePositionChangee) finaleMarkIndice(null);
   // « Montrer le coup que j'aurais dû jouer » (issue #489) : affichage
   // courant (case rouge) tiré de data.dernier_coup_du — PartieFinale ne le
   // transmet jamais pour une position périmée (voir finale_partie.py et
