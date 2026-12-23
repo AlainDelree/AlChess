@@ -26,6 +26,27 @@ défilement de la PAGE déjà couverte ci-dessus — aux 3 résolutions, titres
 "Coups"/"Aides" à taille propre, boutons de sortie compacts côte à côte).
 2490×1290 (2e écran d'Alain) ajouté à _RESOLUTIONS, requis par #501.
 
+Issue #503 (suite de #501) : les 3rem fixes de .finale-moves-list (#501,
+point 3/4) devaient prendre toute la hauteur restante de la carte "jeu",
+pas seulement deux lignes — .finale-moves-list passe de `height:3rem` à
+`flex:1 1 auto; min-height:3rem` (3rem devient un plancher), .finale-card-
+jeu devient elle-même une colonne flex (`flex:1 1 auto; min-height:0`) dans
+.finale-col-right (hauteur FIXE désormais, `height:calc(100vh - 5.75rem)`,
+remplace `max-height`+`overflow-y:auto` sur TOUTE la colonne — qui aurait
+fait défiler "jeu" ET "aides" ensemble en cas de dépassement, masquant
+"aides" tant qu'on n'a pas fait défiler) — "aides" (.finale-card-aides,
+flex-shrink:0) garde sa taille naturelle, ancrée en bas, toujours
+entièrement visible. res-small (panier unique, `.finale-col-right` en
+`display:contents`) : comportement inchangé, `.finale-moves-list`/
+`.finale-card-jeu` reviennent explicitement à leur taille fixe d'avant
+cette issue (pas de hauteur imposée en colonne unique). Les tests de la
+section "Issue #503" en bas de fichier mesurent la hauteur RÉELLEMENT
+RENDUE de la liste (jamais la formule CSS) : elle grandit avec la fenêtre,
+diffère selon l'étape (boutons de navigation de démonstration en plus),
+mais JAMAIS selon le nombre de coups ni le message affiché (déjà couvert
+pour la POSITION par les tests #498 ci-dessus — ici pour la HAUTEUR elle-
+même).
+
 Ce test MESURE le rendu réel dans un navigateur Playwright (jamais une
 simulation de la formule CSS --bd-size) : taille de l'échiquier comparée
 PIXEL À PIXEL à un autre écran à offset par défaut (#screen-pos-init),
@@ -636,3 +657,131 @@ def test_boutons_de_sortie_compacts_cote_a_cote(_viewport_restaure, locale):
         page.wait_for_timeout(200)
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# Issue #503 : la liste des coups prend toute la hauteur restante de la
+# carte "jeu" (3rem devient un plancher), "Aides" reste entièrement visible.
+# ═══════════════════════════════════════════════════════════════════════════
+
+def _rem_en_px(page):
+    return page.evaluate(
+        "() => parseFloat(getComputedStyle(document.documentElement).fontSize)"
+    )
+
+
+@pytest.mark.parametrize("width,height", [(1912, 958), (2490, 1290), (1366, 768)])
+def test_liste_des_coups_depasse_le_plancher_de_3rem(_viewport_restaure, width, height):
+    """La liste des coups (#finale-moves-list) doit dépasser largement son
+    ancien plancher fixe de 3rem dès qu'il reste de la place sous la carte
+    "Aides" — sinon #501 n'aurait jamais laissé d'espace inutilisé sous
+    cette carte (voir rapport de clôture #503)."""
+    page = _viewport_restaure
+    page.set_viewport_size({"width": width, "height": height})
+    _montrer_finale_playing(page, etape="partie_libre")
+
+    moves = _box(page, "#finale-moves-list")
+    rem = _rem_en_px(page)
+    assert moves["height"] > 3 * rem * 1.5, (
+        f"Liste des coups encore proche de son ancien plancher fixe (3rem) à "
+        f"{width}x{height} : {moves['height']}px pour {rem}px/rem"
+    )
+    aides = _box(page, ".finale-card-aides")
+    viewport = page.evaluate("() => ({h: window.innerHeight})")
+    assert aides["y"] + aides["height"] <= viewport["h"] + 1, (
+        f"Carte 'Aides' pas entièrement visible à {width}x{height}"
+    )
+    assert _sans_debordement(page)
+    _retour_menu(page)
+
+
+def test_hauteur_liste_croit_avec_la_fenetre(_viewport_restaure):
+    """La hauteur de la liste dépend de la fenêtre (constrainte de l'issue)
+    — strictement croissante entre les 3 résolutions imposées, même étape
+    ("partie_libre")."""
+    page = _viewport_restaure
+    hauteurs = {}
+    for width, height in [(1366, 768), (1912, 958), (2490, 1290)]:
+        page.set_viewport_size({"width": width, "height": height})
+        _montrer_finale_playing(page, etape="partie_libre")
+        hauteurs[(width, height)] = _box(page, "#finale-moves-list")["height"]
+        _retour_menu(page)
+
+    h_1366 = hauteurs[(1366, 768)]
+    h_1912 = hauteurs[(1912, 958)]
+    h_2490 = hauteurs[(2490, 1290)]
+    assert h_1366 < h_1912 < h_2490, (
+        f"Hauteur de la liste pas strictement croissante avec la fenêtre : "
+        f"1366x768={h_1366}px, 1912x958={h_1912}px, 2490x1290={h_2490}px"
+    )
+
+
+def test_hauteur_liste_depend_de_letape_jamais_du_contenu(_viewport_restaure):
+    """La hauteur de la liste dépend de l'étape (navigation de démonstration
+    en plus dans la carte "jeu", donc moins de place pour la liste) mais
+    JAMAIS du nombre de coups ni du message affiché, à fenêtre fixe
+    (1912x958, résolution imposée par l'issue)."""
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1912, "height": 958})
+
+    _montrer_finale_playing(page, etape="partie_libre")
+    h_partie_libre = _box(page, "#finale-moves-list")["height"]
+    _retour_menu(page)
+
+    _montrer_finale_playing(page, **{
+        k: v for k, v in _etat_demonstration().items() if k != "etape"
+    }, etape="demonstration")
+    h_demonstration = _box(page, "#finale-moves-list")["height"]
+    assert h_demonstration < h_partie_libre, (
+        "La liste en démonstration (navigation en plus dans la carte 'jeu') "
+        f"devrait être plus basse qu'en partie libre : demo={h_demonstration}px, "
+        f"partie_libre={h_partie_libre}px"
+    )
+
+    # Toujours en démonstration : ni un long commentaire, ni une longue
+    # liste de coups ne doit faire varier cette hauteur.
+    h_avant = h_demonstration
+    _declencher_evenement_socket_client(page, "finale_etat", _etat_demonstration(
+        coups=["Kg7", "Ra8+", "Kh7", "Rh8+", "Kg6", "Rg8+", "Kf5", "Rf8+"] * 5,
+        demo_commentaire="Commentaire très long " * 40,
+    ))
+    h_apres = _box(page, "#finale-moves-list")["height"]
+    assert h_avant == h_apres, (
+        f"La hauteur de la liste a bougé avec le contenu en démonstration : "
+        f"avant={h_avant}px, après={h_apres}px"
+    )
+    _retour_menu(page)
+
+
+def test_liste_masquee_pendant_le_resume_naugmente_pas_les_aides(_viewport_restaure):
+    """Masquée pendant le résumé de fin de ligne (#501, point 4, inchangé) —
+    "Aides" reste entièrement visible et à sa position naturelle malgré la
+    carte "jeu" qui occupe alors moins de hauteur utile (liste masquée)."""
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1912, "height": 958})
+    _montrer_finale_playing(page, etape="repetition_guidee", **{
+        k: v for k, v in _etat_resume_guidee().items() if k != "etape"
+    })
+    assert page.locator("#finale-moves-list").evaluate("el => el.style.display") == "none"
+    aides = _box(page, ".finale-card-aides")
+    viewport = page.evaluate("() => ({h: window.innerHeight})")
+    assert aides["y"] + aides["height"] <= viewport["h"] + 1
+    assert _sans_debordement(page)
+    _retour_menu(page)
+
+
+def test_fenetre_etroite_liste_taille_fixe_conservee(_viewport_restaure):
+    """res-small (fenêtre étroite) : comportement conservé — la liste garde
+    sa taille fixe d'avant cette issue (3rem), elle ne grandit jamais pour
+    occuper une hauteur de colonne qui n'existe plus en disposition
+    repliée (.finale-col-right en display:contents, page en défilement
+    naturel)."""
+    page = _viewport_restaure
+    page.set_viewport_size(_LARGEUR_ETROITE)
+    _montrer_finale_playing(page, etape="partie_libre")
+
+    moves = _box(page, "#finale-moves-list")
+    rem = _rem_en_px(page)
+    assert abs(moves["height"] - 3 * rem) <= 2, (
+        f"Liste des coups ne garde plus sa taille fixe (3rem) en fenêtre "
+        f"étroite : {moves['height']}px pour {rem}px/rem"
+    )
+    _retour_menu(page)

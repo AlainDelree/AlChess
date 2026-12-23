@@ -1503,7 +1503,11 @@
        plus bas) réinitialisées à 100% : colonne unique en flex-direction:
        column, align-items:stretch (ci-dessus) ne les étire pas sinon. */
     .res-small #screen-finale-playing .finale-col-right  { display: contents; }
-    .res-small #screen-finale-playing .finale-card-jeu   { order: 1; }
+    /* issue #503 : .finale-card-jeu grandit (flex:1 1 auto) pour occuper la
+       hauteur restante de .finale-col-right en disposition large — sans
+       objet ici, remis à sa taille de contenu ("sans hauteur imposée",
+       défilement naturel de la page, comportement conservé). */
+    .res-small #screen-finale-playing .finale-card-jeu   { order: 1; flex: 0 0 auto; min-height: 0; }
     .res-small #screen-finale-playing .finale-col-center { order: 2; }
     .res-small #screen-finale-playing .finale-col-left   { order: 3; max-height: none; overflow: visible; width: 100%; }
     .res-small #screen-finale-playing .finale-card-aides { order: 4; }
@@ -1623,16 +1627,24 @@
    interne (scrollTop porté au dernier coup par finaleRenderMoves,
    app_finales.js) : la carte "Aides" ne descend donc plus jamais au fil
    de la partie. */
-/* Hauteur réduite à 3rem (issue #501, point 3/4) — 7rem laissait trop
-   peu de place à la carte "Aides" une fois les panneaux élargis/les autres
-   zones réduites (voir rapport de clôture) ; défilement interne déjà en
-   place (scrollTop porté au dernier coup, voir plus haut) absorbe le
-   reste. Masquée avec son titre pendant le résumé de fin de ligne (issue
-   #500/#501, point 4, voir finaleRenderRepetitionResume dans
-   app_finales.js) : la liste, déjà figée à ce moment-là (aucun nouveau
-   coup à y suivre), cède alors TOUTE sa place au résumé plutôt que de
-   garder ses 3.5rem en pure perte à côté de lui. */
-.finale-moves-list { height: 3rem; overflow-y: auto; margin-bottom: 0.75rem; }
+/* 3rem devenu un MINIMUM (issue #503) — voir .finale-card-jeu/.finale-
+   col-right plus bas : la liste grandit désormais pour occuper toute la
+   hauteur restante de la carte "jeu" (flex-grow, jamais selon le nombre de
+   coups ni le message affiché, seulement la fenêtre/l'étape), le
+   défilement interne (scrollTop porté au dernier coup, voir plus haut)
+   n'absorbant plus que ce que ce plancher ne suffit pas à montrer. Masquée
+   avec son titre pendant le résumé de fin de ligne (issue #500/#501, point
+   4, voir finaleRenderRepetitionResume dans app_finales.js) : la liste,
+   déjà figée à ce moment-là (aucun nouveau coup à y suivre), cède alors
+   TOUTE sa place au résumé plutôt que de garder sa part en pure perte à
+   côté de lui. */
+.finale-moves-list { flex: 1 1 auto; min-height: 3rem; overflow-y: auto; margin-bottom: 0; }
+/* res-small (issue #503) : .finale-col-right redevient display:contents
+   (voir plus bas) — .finale-card-jeu n'a alors plus de hauteur de référence
+   dans laquelle grandir (page en défilement naturel, "sans hauteur
+   imposée"), remis à sa taille fixe d'avant cette issue pour que le
+   comportement de cette fenêtre reste inchangé. */
+.res-small .finale-moves-list { flex: 0 0 auto; min-height: 0; height: 3rem; margin-bottom: 0.75rem; }
 /* Titres "Coups"/"Aides" (issue #501, point 6) : simples <h3> sans classe,
    donc sans taille propre — héritaient de la taille par défaut du
    navigateur (bien plus grande que les libellés rem environnants, voir
@@ -1754,12 +1766,32 @@
   max-height: calc(100vh - 5.75rem); overflow-y: auto;
 }
 .finale-col-center { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 0; flex-shrink: 0; }
-/* Colonne de droite : deux cartes empilées (jeu, aides) qui défilent
-   ENSEMBLE si la hauteur manque (point 6) — jamais chacune de son côté,
-   pour ne jamais faire bouger les aides indépendamment du jeu. Largeur
+/* Colonne de droite : hauteur FIXE (jamais max-height+overflow comme
+   .finale-col-left ci-dessus, issue #503) — "Aides" (.finale-card-aides,
+   flex-shrink:0, toujours à sa taille naturelle) reste ainsi ANCRÉE au bas
+   de la colonne, entièrement visible ; "jeu" (.finale-card-jeu, flex:1 1
+   auto juste en dessous) prend TOUT le reste, pour que sa liste des coups
+   (.finale-moves-list, flex-grow, voir plus haut) puisse réellement
+   grandir dans l'espace laissé libre au lieu de se contenter de sa
+   hauteur de contenu. Un ancien max-height+overflow-y:auto sur TOUTE la
+   colonne aurait fait défiler "jeu" ET "aides" ENSEMBLE en cas de
+   dépassement, masquant "aides" tant qu'on n'a pas fait défiler vers le
+   bas — contraire à "toujours visible en entier" (issue #503). Largeur
    propre (23rem, issue #501 — était 18.75rem), même raison que
    .finale-col-left ci-dessus. */
-.finale-col-right { display: flex; flex-direction: column; gap: 1rem; width: 23rem; flex-shrink: 0; max-height: calc(100vh - 5.75rem); overflow-y: auto; }
+.finale-col-right { display: flex; flex-direction: column; gap: 1rem; width: 23rem; flex-shrink: 0; height: calc(100vh - 5.75rem); }
+/* "Jeu" (issue #503) : flex column interne pour que SEULE
+   .finale-moves-list (dernier enfant) absorbe l'espace disponible/manquant
+   — min-height:0 nécessaire pour qu'un enfant flex puisse se réduire sous
+   sa taille de contenu (sinon la carte déborderait de l'espace alloué par
+   .finale-col-right au lieu de laisser .finale-moves-list défiler en
+   interne). Tous les autres enfants directs (boutons/titre/messages/
+   panneaux, voir règle juste en dessous) gardent leur taille naturelle,
+   jamais compressés — seule la liste des coups cède de la place. "Aides"
+   garde sa taille naturelle (flex-shrink:0, jamais comprimée). */
+.finale-card-jeu { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.finale-card-jeu > *:not(.finale-moves-list) { flex-shrink: 0; }
+.finale-card-aides { flex-shrink: 0; }
 /* Padding réduit (issue #501, point 3/4) — dernier appoint pour que la
    carte "Aides" reste entièrement visible à 1366×768 en démonstration/
    résumé de fin de ligne (étapes les plus hautes), sans toucher le
