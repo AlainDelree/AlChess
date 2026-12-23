@@ -10,10 +10,26 @@ répartit les réglages de part et d'autre de l'échiquier, comme l'écran des
 exercices (#screen-exercice-running) : étape d'entraînement à GAUCHE, jeu +
 aides à DROITE (deux cartes empilées, .finale-col-right).
 
+Issue #501 (espacements) : #screen-finale-playing passe de `display:grid`
+(piste centrale `minmax(0,1fr)`, qui laissait ~250-360px de vide ENTRE
+chaque panneau et l'échiquier plutôt qu'à l'extérieur, voir rapport de
+clôture) à `display:flex; justify-content:center` — 3 enfants de largeur
+propre (18rem/23rem, étaient 15rem/18.75rem) séparés par un écart FIXE
+(1.75rem), le vide restant allant désormais à l'extérieur du groupe. Les
+tests déjà présents (ci-dessous) continuent de passer tels quels avec cette
+disposition (aucune attente modifiée : ils comparent des positions relatives,
+jamais une largeur de colonne en dur) — seuls les tests de la section
+"Issue #501" en bas de fichier sont nouveaux, pour les exigences propres à
+cette issue (écart fixe réduit, alignement de la bande des lettres, "Aides"
+entièrement visible sans AUCUN défilement — pas seulement l'absence de
+défilement de la PAGE déjà couverte ci-dessus — aux 3 résolutions, titres
+"Coups"/"Aides" à taille propre, boutons de sortie compacts côte à côte).
+2490×1290 (2e écran d'Alain) ajouté à _RESOLUTIONS, requis par #501.
+
 Ce test MESURE le rendu réel dans un navigateur Playwright (jamais une
 simulation de la formule CSS --bd-size) : taille de l'échiquier comparée
 PIXEL À PIXEL à un autre écran à offset par défaut (#screen-pos-init),
-absence de débordement aux 3 résolutions demandées par l'issue et dans une
+absence de débordement aux résolutions demandées par l'issue et dans une
 fenêtre étroite, immobilité des boutons/aides quand un message apparaît ou
 que la liste des coups s'allonge, et ordre du panneau unique replié.
 
@@ -32,7 +48,7 @@ import pytest
 pytestmark = pytest.mark.slow
 
 _VIEWPORT_DEFAUT = {"width": 1400, "height": 900}
-_RESOLUTIONS = [(1920, 1080), (1912, 958), (1366, 768)]
+_RESOLUTIONS = [(1920, 1080), (1912, 958), (2490, 1290), (1366, 768)]
 _LARGEUR_ETROITE = {"width": 900, "height": 900}
 
 _FEN_INIT = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
@@ -271,6 +287,14 @@ def test_resume_visible_sans_defilement_1912x958(_viewport_restaure):
     assert page.locator("#finale-repetition-rejouer-btn").is_visible()
     assert page.evaluate("() => document.getElementById('finale-reprendre-btn').style.display") == "none"
     assert page.evaluate("() => document.getElementById('finale-repetition-voir-coup-btn').style.display") == "none"
+    # Issue #501 : la ligne de compteurs (#finale-repetition-stats, hors de
+    # .finale-messages depuis #501) répète les mêmes chiffres que le résumé
+    # dans une phrase complète — affichée en même temps, elle se chevauchait
+    # visuellement avec le panneau de résumé juste en dessous (constaté sur
+    # capture d'écran, corrigé dans finaleRenderRepetitionStats).
+    assert page.evaluate("() => document.getElementById('finale-repetition-stats').style.display") == "none"
+    assert page.locator("#finale-moves-title").evaluate("el => el.style.display") == "none"
+    assert page.locator("#finale-moves-list").evaluate("el => el.style.display") == "none"
     _retour_menu(page)
 
 
@@ -434,6 +458,178 @@ def test_aucun_debordement_selon_la_langue(_viewport_restaure, locale):
                     assert max(enfants) <= carte["x"] + carte["width"] + 2, (
                         f"Débordement de texte hors de {selector} (locale={locale}, étape={etape})"
                     )
+        _retour_menu(page)
+    finally:
+        page.evaluate("() => i18n.load('fr')")
+        page.wait_for_timeout(200)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Issue #501 : panneaux rapprochés de l'échiquier, "Aides" visible en entier.
+# ═══════════════════════════════════════════════════════════════════════════
+
+def _etat_demonstration(**overrides):
+    base = dict(
+        etape="demonstration", lignes_demo=_LIGNES_DEMO_UNE_VALIDE,
+        ligne_demo_choisie="ligne.pgn", coups=["Kg7", "Ra8+", "Kh7"],
+        demo_cursor=2, demo_peut_reculer=True, demo_peut_avancer=False,
+        jouer_ici_dispo=True,
+        demo_commentaire="Commentaire de démonstration assez long pour occuper plusieurs lignes dans la zone de messages réduite.",
+    )
+    base.update(overrides)
+    return _etat_finale_base(**base)
+
+
+def _etat_resume_sans_filet(**overrides):
+    base = dict(
+        etape="repetition_sans_filet", rep_mode="sans_filet", rep_erreurs=1,
+        rep_aides=1, rep_aussi_valables=None, rep_diverged=True,
+        fin={"gagnant": "blancs", "raison": "echec_et_mat"},
+        rep_resume={"ligne_titre": "Ligne de test", "nb_coups": 4, "erreurs": 1, "aides": 1, "aussi_valables": None},
+    )
+    base.update(overrides)
+    return _etat_finale_base(**base)
+
+
+# ── Point 1/2 : écart fixe et symétrique entre chaque panneau et l'échiquier,
+# vide restant à l'extérieur du groupe (jamais entre un panneau et
+# l'échiquier, voir docstring en tête de fichier) ──────────────────────────
+
+@pytest.mark.parametrize("width,height", _RESOLUTIONS)
+def test_ecart_panneaux_echiquier_fixe_et_symetrique(_viewport_restaure, width, height):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": width, "height": height})
+    _montrer_finale_playing(page)
+
+    # Écart mesuré contre .finale-col-center (bande des chiffres + échiquier),
+    # jamais contre #finale-board seul : la bande des chiffres (coord-rank,
+    # ~1rem) vit à l'intérieur de cette même colonne centrale, à gauche de
+    # l'échiquier — un écart mesuré contre le seul échiquier serait donc
+    # TOUJOURS plus grand à gauche qu'à droite d'environ 1rem, sans que ce
+    # soit un défaut de centrage (confirmé en pratique : écart gauche-droite
+    # mesuré contre #finale-board valait exactement la largeur de coord-rank).
+    centre = _box(page, ".finale-col-center")
+    gauche = _box(page, ".finale-col-left")
+    jeu = _box(page, ".finale-card-jeu")
+    viewport = page.evaluate("() => ({w: window.innerWidth})")
+
+    ecart_gauche = centre["x"] - (gauche["x"] + gauche["width"])
+    ecart_droite = jeu["x"] - (centre["x"] + centre["width"])
+    # Avant #501 (grid, piste centrale "1fr") cet écart valait ~250-360px —
+    # désormais l'écart fixe du flex (1.75rem), largement sous cette ancienne
+    # valeur à toutes les résolutions testées.
+    assert 5 <= ecart_gauche <= 60, f"Écart panneau gauche/échiquier inattendu : {ecart_gauche}px"
+    assert abs(ecart_gauche - ecart_droite) <= 2, (
+        f"Écarts gauche ({ecart_gauche}px) et droite ({ecart_droite}px) devraient être égaux"
+    )
+    vide_gauche_fenetre = gauche["x"]
+    vide_droite_fenetre = viewport["w"] - (jeu["x"] + jeu["width"])
+    assert abs(vide_gauche_fenetre - vide_droite_fenetre) <= 2, (
+        "Le groupe panneau gauche + échiquier + panneau droit n'est pas centré dans la fenêtre "
+        f"(vide gauche={vide_gauche_fenetre}px, vide droite={vide_droite_fenetre}px)"
+    )
+    _retour_menu(page)
+
+
+# ── Point 5 : bande des lettres alignée sous l'échiquier, les deux
+# orientations ("Camps inversés") ───────────────────────────────────────────
+
+@pytest.mark.parametrize("camps_inverses", [False, True])
+def test_bande_des_lettres_alignee_sous_lechiquier(_viewport_restaure, camps_inverses):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1912, "height": 958})
+    _montrer_finale_playing(page, camps_inverses=camps_inverses)
+
+    board = _box(page, "#finale-board")
+    coordfile = _box(page, "#finale-coord-file")
+    assert abs(coordfile["x"] - board["x"]) <= 1, (
+        f"Bande des lettres décalée à gauche (camps_inverses={camps_inverses}) : "
+        f"coord-file.x={coordfile['x']} board.x={board['x']}"
+    )
+    assert abs((coordfile["x"] + coordfile["width"]) - (board["x"] + board["width"])) <= 1, (
+        f"Bande des lettres décalée à droite (camps_inverses={camps_inverses})"
+    )
+    _retour_menu(page)
+
+
+# ── Point 3/4 : "Aides" entièrement visible SANS AUCUN défilement (pas
+# seulement l'absence de défilement de la page — également sans défilement
+# interne de .finale-col-right) aux résolutions demandées, pour les 4
+# étapes ────────────────────────────────────────────────────────────────────
+
+_ETATS_501 = {
+    "partie_libre": lambda: _etat_finale_base(),
+    "demonstration": _etat_demonstration,
+    "repetition_guidee": _etat_repetition_guidee,
+    "resume_guidee": _etat_resume_guidee,
+    "resume_sans_filet": _etat_resume_sans_filet,
+}
+
+
+@pytest.mark.parametrize("width,height", [(1912, 958), (2490, 1290), (1366, 768)])
+@pytest.mark.parametrize("nom_etat", list(_ETATS_501.keys()))
+def test_aides_entierement_visible_sans_aucun_defilement(_viewport_restaure, width, height, nom_etat):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": width, "height": height})
+    etat = _ETATS_501[nom_etat]()
+    _montrer_finale_playing(page, etape=etat.pop("etape"), **etat)
+
+    aides = _box(page, ".finale-card-aides")
+    viewport = page.evaluate("() => ({h: window.innerHeight})")
+    assert aides["y"] + aides["height"] <= viewport["h"] + 1, (
+        f"Carte 'Aides' pas entièrement visible à {width}x{height}, étape={nom_etat} "
+        f"(bas={aides['y'] + aides['height']}, fenêtre={viewport['h']})"
+    )
+    assert _sans_debordement(page)
+    _retour_menu(page)
+
+
+# ── Point 6 : titres "Coups"/"Aides" à taille propre (en rem), jamais la
+# taille par défaut du navigateur ───────────────────────────────────────────
+
+def test_titres_coups_aides_taille_propre(_viewport_restaure):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1912, "height": 958})
+    _montrer_finale_playing(page)
+
+    tailles = page.evaluate(
+        "() => { const root = parseFloat(getComputedStyle(document.documentElement).fontSize); "
+        "const coups = document.getElementById('finale-moves-title'); "
+        "const aides = document.querySelector('.finale-card-aides h3'); "
+        "return { root, "
+        "coupsSize: parseFloat(getComputedStyle(coups).fontSize), "
+        "coupsMargin: parseFloat(getComputedStyle(coups).marginBottom), "
+        "aidesSize: parseFloat(getComputedStyle(aides).fontSize), "
+        "aidesMargin: parseFloat(getComputedStyle(aides).marginBottom) }; }"
+    )
+    attendu = tailles["root"] * 0.95
+    assert abs(tailles["coupsSize"] - attendu) <= 0.5, tailles
+    assert abs(tailles["aidesSize"] - attendu) <= 0.5, tailles
+    # "Aides" collé à la première case (point 6) — marge sous le titre requise.
+    assert tailles["coupsMargin"] > 0
+    assert tailles["aidesMargin"] > 0
+    _retour_menu(page)
+
+
+# ── Point 2 : boutons de sortie compacts, côte à côte ───────────────────────
+
+@pytest.mark.parametrize("locale", ["fr", "de"])
+def test_boutons_de_sortie_compacts_cote_a_cote(_viewport_restaure, locale):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1366, "height": 768})
+    try:
+        page.evaluate("(l) => i18n.load(l)", locale)
+        page.wait_for_timeout(200)
+        _montrer_finale_playing(page)
+
+        btns = page.locator(".finale-quit-btns button")
+        assert btns.count() == 2
+        b1 = btns.nth(0).bounding_box()
+        b2 = btns.nth(1).bounding_box()
+        assert abs(b1["y"] - b2["y"]) <= 1, (
+            f"Boutons de sortie pas côte à côte en {locale} à 1366x768 : {b1} / {b2}"
+        )
+        assert _sans_debordement(page)
         _retour_menu(page)
     finally:
         page.evaluate("() => i18n.load('fr')")

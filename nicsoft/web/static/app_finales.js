@@ -576,11 +576,15 @@ function finaleRenderEtape(data) {
 // Compteurs de répétition (point 17) : affichés dès que l'étape est l'une
 // des deux répétitions, mis à jour à chaque coup — jamais pendant la
 // démonstration/partie libre (rep_erreurs/rep_aides sont alors absents de
-// l'état, voir SessionRepetition.etat() / PartieFinale.etat()).
+// l'état, voir SessionRepetition.etat() / PartieFinale.etat()). Masqués
+// pendant le résumé de fin de ligne (issue #501) : le résumé (voir
+// finaleRenderRepetitionResume) répète déjà les mêmes compteurs dans une
+// phrase complète — les deux affichés ensemble se chevauchaient visuellement
+// une fois cette ligne sortie de la zone de messages à défilement interne.
 function finaleRenderRepetitionStats(data) {
   const el = document.getElementById("finale-repetition-stats");
   if (!el) return;
-  if (!FINALE_ETAPES_REPETITION.includes(data.etape)) {
+  if (!FINALE_ETAPES_REPETITION.includes(data.etape) || data.rep_resume) {
     el.style.display = "none";
     el.textContent = "";
     return;
@@ -605,7 +609,16 @@ function finaleRenderRepetitionResume(data, lignesValides) {
   const panel = document.getElementById("finale-repetition-resume-panel");
   if (!panel) return;
   const resume = data.rep_resume;
-  if (!FINALE_ETAPES_REPETITION.includes(data.etape) || !resume) {
+  const affiche = FINALE_ETAPES_REPETITION.includes(data.etape) && !!resume;
+  // Issue #501, point 4 : le résumé (+ ses boutons) doit rester visible
+  // sans défilement à 1912x958 — la liste des coups (déjà figée à la fin
+  // de la ligne, sans nouveau coup à y suivre) cède alors toute sa place
+  // plutôt que de garder ses 7rem fixes en pure perte à côté du résumé.
+  const movesTitle = document.getElementById("finale-moves-title");
+  const movesList  = document.getElementById("finale-moves-list");
+  if (movesTitle) movesTitle.style.display = affiche ? "none" : "";
+  if (movesList)  movesList.style.display  = affiche ? "none" : "";
+  if (!affiche) {
     panel.style.display = "none";
     return;
   }

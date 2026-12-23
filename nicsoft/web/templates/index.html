@@ -2572,8 +2572,8 @@
            boutons de jeu (.finale-quit-btns, côte à côte si la largeur le
            permet). -->
       <div class="finale-quit-btns">
-        <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleChoisirAutre()" data-i18n="finales.btn.autre_finale">🏁 Choisir une autre finale</button>
-        <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
+        <button class="btn btn-continuer" style="flex:1 1 0; width:auto;" onclick="finaleChoisirAutre()" data-i18n="finales.btn.autre_finale">🏁 Choisir une autre finale</button>
+        <button class="btn btn-continuer" style="flex:1 1 0; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
       </div>
 
       <!-- Nom de la finale (issue #487, point A) -->
@@ -2593,8 +2593,15 @@
           <div id="finale-fin-raison"></div>
         </div>
         <div id="finale-demo-commentaire" class="finale-demo-commentaire" style="display:none;"></div>
-        <div id="finale-repetition-stats" class="finale-repetition-stats" style="display:none;"></div>
       </div>
+      <!-- Compteurs de répétition (issue #500, point 17 ; HORS de
+           finale-messages depuis #501) : un verdict de répétition guidée
+           (commentaire + compteurs) pouvait dépasser la hauteur fixe de
+           finale-messages et tronquer cette ligne à mi-hauteur (ni visible,
+           ni proprement masquée par le défilement interne) — toujours
+           entièrement visible ici, comme le résumé de fin de ligne
+           juste en dessous. -->
+      <div id="finale-repetition-stats" class="finale-repetition-stats" style="display:none;"></div>
 
       <!-- Résumé de fin de ligne (issue #500, points 17/18/19) : nom de la
            ligne, compteurs, boutons "Rejouer"/"Autre ligne" — hors de la
@@ -2630,7 +2637,7 @@
       <!-- Coups : hauteur limitée, défilement interne (finale-moves-list,
            main.css) qui suit le dernier coup — rien après elle dans cette
            carte, donc jamais de déplacement au fil de la partie. -->
-      <h3 data-i18n="finales.h2.coups">Coups</h3>
+      <h3 id="finale-moves-title" class="finale-section-title" data-i18n="finales.h2.coups">Coups</h3>
       <div id="finale-moves-list" class="finale-moves-list"></div>
     </div>
 
@@ -2639,7 +2646,7 @@
            (issue #487, point A). Sans effet pendant une démonstration
            (grisées, valeurs conservées), sauf Hachures qui fonctionne
            toujours (issue #496, point 15). -->
-      <h3 data-i18n="finales.h2.aides">Aides</h3>
+      <h3 class="finale-section-title" data-i18n="finales.h2.aides">Aides</h3>
 
       <div class="finale-aide-item">
         <label class="menu-card-chk-label">
