@@ -61,7 +61,7 @@ def test_adresse_affichee_en_moins_de_10s_sortie_redirigee(tmp_path):
         assert url.startswith("http://127.0.0.1:")
         assert any("[NicLink] Interface disponible sur" in l for l in lines)
     finally:
-        _kill_process(proc)
+        _kill_process(proc, line_queue)
 
 
 class _SilentStream:
