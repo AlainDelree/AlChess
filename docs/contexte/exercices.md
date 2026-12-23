@@ -107,3 +107,14 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes points f
   coups = `o.line` sinon repli `o.init` — jamais concaténés, `line` contient déjà les coups de
   départ). Exclu sur la case à cocher (toggle normal) ; sur les boutons Jouer, déjà hors d'atteinte
   via leur propre `stopPropagation()`.
+- **Nom de la ligne de Drill révélé en fin de ligne, jamais avant** (issue #491) :
+  `DrillSession._drill_line_source()` (None sur `ExerciceSession`) joint la clé `"source"` de
+  `_current_line_ligne` sous `drill_line_source` aux DEUX `end_payload` de `exercice_end_of_line`
+  dans `run()` (fin après un coup d'Alain ou de l'adversaire — les deux passent en pratique par le
+  même bloc, `_is_in_book` revérifié en tête de boucle quel que soit le joueur qui vient de jouer).
+  Côté client, `_exLigneLabel(o)` (`app_exercices.js`) calcule « groupe — Ligne N » (numéro =
+  position dans `_exMesLignes` filtré par `nom`, groupe seul si une ligne) — UNIQUE calcul,
+  réutilisé par la carte « Mes lignes » ET par ce nom de fin de ligne, jamais recopié. Affiché
+  dans `#ex-run-info` (vide pendant un Drill) seulement si `_exIsDrill` (posé par
+  `exercice_init`), effacé par `exercice_wait_position` — jamais par `exercice_free_mode`
+  (« Continuer avec Stockfish » ne doit pas l'effacer).

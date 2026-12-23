@@ -688,6 +688,14 @@ class ExerciceSession:
                     keys.append(key)
         return keys
 
+    def _drill_line_source(self) -> str | None:
+        """Clé ("source") de la ligne tirée pour ce passage, à joindre
+        UNIQUEMENT aux évènements de fin de ligne (issue #491) — jamais
+        pendant la ligne, pour ne pas influencer Alain. None hors Drill :
+        une ligne seule ou une ouverture du catalogue affiche déjà son nom
+        pendant toute la session, rien à ajouter ici."""
+        return None
+
     def _record_stats_wrong(self, move: chess.Move) -> None:
         """Un coup hors théorie complet (jamais un simple survol/repose de
         pièce) — mémorisé pour le passage en cours sur cette position."""
@@ -1197,6 +1205,9 @@ class ExerciceSession:
                 bilan = self._finalize_line_stats()
                 if bilan is not None:
                     end_payload["bilan"] = bilan
+                drill_line_source = self._drill_line_source()
+                if drill_line_source is not None:
+                    end_payload["drill_line_source"] = drill_line_source
                 send_event("exercice_end_of_line", end_payload)
                 # Attendre action (rejouer, continuer ou retour)
                 result = self._wait_action_end()
@@ -1290,6 +1301,9 @@ class ExerciceSession:
                     bilan = self._finalize_line_stats()
                     if bilan is not None:
                         end_payload["bilan"] = bilan
+                    drill_line_source = self._drill_line_source()
+                    if drill_line_source is not None:
+                        end_payload["drill_line_source"] = drill_line_source
                     send_event("exercice_end_of_line", end_payload)
                     result = self._wait_action_end()
                     if result == "RETRY":
@@ -1687,3 +1701,14 @@ class DrillSession(ExerciceSession):
             return []
         key = ligne.get("source")
         return [key] if key else []
+
+    def _drill_line_source(self) -> str | None:
+        """Clé de la ligne tirée pour ce passage (issue #491) — le client
+        connaît déjà le nom complet (groupe + numéro + description) via le
+        cache « Mes lignes » déjà chargé pour construire les cartes de
+        sélection du Drill ; seule cette clé transite, jamais le nom en
+        clair recalculé ici."""
+        ligne = self._current_line_ligne
+        if ligne is None:
+            return None
+        return ligne.get("source") or None

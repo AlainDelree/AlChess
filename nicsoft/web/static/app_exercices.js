@@ -41,6 +41,19 @@ function _exLineDesc(o) {
   return d;
 }
 
+// Nom affiché d'une ligne personnelle : le groupe seul si ce groupe n'a
+// qu'une ligne, sinon "groupe — Ligne N" avec le même numéro que sur sa
+// carte "Mes lignes" (ordre d'apparition dans le groupe au sein de
+// _exMesLignes) — calcul unique, réutilisé par exRenderMesLignes (carte)
+// ET par le nom de ligne affiché en fin de Drill (issue #491), jamais
+// recopié.
+function _exLigneLabel(o) {
+  const group = o.nom || "?";
+  const siblings = _exMesLignes.filter(l => (l.nom || "?") === group);
+  const idx = siblings.indexOf(o);
+  return siblings.length > 1 ? `${group} — ${t("exercices.ligne_n", {n: idx + 1})}` : group;
+}
+
 // Titre traduit d'un exercice/drill (issue #441) : jamais "undefined" ni un
 // tiret orphelin — le code ECO n'est préfixé que s'il existe vraiment.
 function _exTitre(o) {
@@ -585,7 +598,7 @@ function exRenderMesLignes(lignes) {
     const cardsWrap = document.createElement("div");
     cardsWrap.id = `${groupId}-cards`;
     cardsWrap.style.display = collapsed ? "none" : "";
-    items.forEach((o, idx) => {
+    items.forEach((o) => {
       const card = document.createElement("div");
       card.style.cssText = "background:#16213e; border:1px solid #0f3460; border-radius:8px; padding:12px 14px; margin-bottom:8px; transition:border-color 0.2s;";
       card.onmouseover = () => card.style.borderColor = "#e94560";
@@ -606,7 +619,7 @@ function exRenderMesLignes(lignes) {
       const nb = (o.line || o.init || []).length;
       const nbInit = (o.init || []).length;
       const initInfo = nbInit ? ` (${t("exercices.depart_n", {n: nbInit})})` : "";
-      const lineLabel = items.length > 1 ? `${group} — ${t("exercices.ligne_n", {n: idx + 1})}` : group;
+      const lineLabel = _exLigneLabel(o);
       // Indication « jouée N fois — M sans faute — durée en moyenne » +
       // repère visuel 🔥 pour les lignes souvent ratées (issue #442).
       const lstat = o.source ? _exLigneStats[o.source] : null;
@@ -1171,6 +1184,11 @@ function exSetFeedback(msg, color, duration = 4000) {
 // ── Handlers socket exercices ─────────────────────────────────────────────────
 
 let _exHumanColor = "w";  // couleur du joueur humain en exercice
+// true pendant un Drill (exercice_init avec o.drill_lignes) — conditionne
+// l'affichage du nom de la ligne tirée en fin de ligne (issue #491) ; une
+// ligne seule ou une ouverture du catalogue affiche déjà son nom pendant
+// toute la session, rien à faire pour elles.
+let _exIsDrill = false;
 
 socket.on("exercice_init", (data) => {
   _exLaunching = false;
@@ -1194,6 +1212,7 @@ socket.on("exercice_init", (data) => {
   if (btnContinuer) btnContinuer.style.display = "none";
   exBuildBoard();
   const o = data.ouverture;
+  _exIsDrill = !!o.drill_lignes;
   const nomEl = document.getElementById("ex-run-nom");
   if (nomEl) nomEl.textContent = _exTitre(o);
   const varEl = document.getElementById("ex-run-variete");
@@ -1273,6 +1292,15 @@ socket.on("exercice_wait_position", (data) => {
   _exLaunching = false;
   _exOutOfBook = false;
   exHideLineDoneCheck();
+  // Issue #491 : une nouvelle ligne de Drill démarre (tirage suivant ou
+  // recommencement) — effacer le nom de la ligne précédente, affiché
+  // seulement entre sa fin et le début de celle-ci. Jamais touché hors
+  // Drill : la zone contient alors la description de l'ouverture/ligne
+  // seule, affichée pendant toute la session (exercice_init).
+  if (_exIsDrill) {
+    const infoElReset = document.getElementById("ex-run-info");
+    if (infoElReset) infoElReset.textContent = "";
+  }
   const btnContinuer = document.getElementById("ex-btn-continuer");
   if (btnContinuer) btnContinuer.style.display = "none";
   exRenderBoard(data.fen, null, null);
@@ -1409,6 +1437,20 @@ socket.on("exercice_end_of_line", (data) => {
   if (data.bilan) instr += _exBilanLigneHtml(data.bilan);
   exSetInstructions(instr);
   exShowLineDoneCheck();
+  // Issue #491 : à la fin d'une ligne de Drill, révéler (seulement
+  // maintenant — jamais avant, voir server-side _drill_line_source)
+  // le nom de la ligne tirée, pour ne pas influencer Alain pendant la
+  // ligne. Même nom/numéro que sur la carte "Mes lignes" (_exLigneLabel,
+  // calcul partagé) + sa description si elle existe. Reste affiché
+  // jusqu'au début de la ligne suivante (exercice_wait_position).
+  if (_exIsDrill && data.drill_line_source) {
+    const ligne = _exMesLignes.find(l => l.source === data.drill_line_source);
+    const infoEl = document.getElementById("ex-run-info");
+    if (infoEl && ligne) {
+      const desc = _exLineDesc(ligne);
+      infoEl.innerHTML = `<b>${esc(_exLigneLabel(ligne))}</b>` + (desc ? `<br>${esc(desc)}` : "");
+    }
+  }
 });
 
 // Grand V translucide superposé à l'échiquier en fin de ligne (issue #448,
