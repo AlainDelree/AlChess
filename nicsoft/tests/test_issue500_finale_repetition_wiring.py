@@ -309,10 +309,15 @@ def test_guidee_verdict_aussi_valable_versus_moins_bon(_finales_state_isolee, mo
     _arreter_finale()
 
 
-def test_guidee_verdict_arrive_trop_tard_jamais_affiche(_finales_state_isolee, monkeypatch):
-    """Point 11 : un verdict calculé APRÈS un essai suivant ne doit jamais
-    être appliqué ni émis — délai injecté dans evaluate() (calcul lent),
-    coup correct envoyé tout de suite après."""
+def test_guidee_verdict_arrive_apres_fin_de_ligne_jamais_affiche_mais_compte(_finales_state_isolee, monkeypatch):
+    """Issue #502, point 1 : un verdict périmé (essai suivant déjà arrivé)
+    n'est JAMAIS affiché (pas de "finale_repetition_verdict") — mais, tant
+    que la MÊME répétition est en cours, il compte quand même, y compris
+    quand il arrive APRÈS la fin de la ligne : les compteurs ET le résumé
+    déjà affiché doivent alors se mettre à jour (avant #502 : jeté en
+    entier, le résumé restait figé à tort sur "0 erreur"). Délai injecté
+    dans evaluate() (calcul lent), coup correct envoyé tout de suite après,
+    la ligne se termine avant que le verdict n'arrive."""
     backend = _finales_state_isolee
 
     class _FakeEngineLent:
@@ -333,14 +338,103 @@ def test_guidee_verdict_arrive_trop_tard_jamais_affiche(_finales_state_isolee, m
     assert _attendre(lambda: _evenements(backend, "finale_repetition_refus"))
 
     # Nouvel essai IMMÉDIAT (coup correct, la ligne se termine) — le verdict
-    # lent, encore en vol, doit être jeté à son arrivée.
+    # lent, encore en vol, devient périmé pour l'AFFICHAGE dès cet essai.
+    vb.post_move("a1g7")
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("fin") is not None)
+    assert _dernier_etat(backend)["rep_resume"] == {
+        "ligne_titre": "mat.pgn", "nb_coups": 1, "erreurs": 0, "aides": 0, "aussi_valables": 0,
+    }
+
+    # Le verdict périmé arrive ENSUITE (fake engine à valeur constante, donc
+    # "aussi_valable" ici) : jamais affiché, mais compté — le résumé déjà
+    # montré se met à jour avec le nouveau total.
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("rep_aussi_valables") == 1)
+    assert _evenements(backend, "finale_repetition_verdict") == []
+    assert _dernier_etat(backend)["rep_erreurs"] == 0
+    assert _dernier_etat(backend)["rep_resume"] == {
+        "ligne_titre": "mat.pgn", "nb_coups": 1, "erreurs": 0, "aides": 0, "aussi_valables": 1,
+    }
+    _arreter_finale()
+
+
+def test_guidee_verdict_lent_avec_plusieurs_essais_rapides_tous_comptes(_finales_state_isolee, monkeypatch):
+    """Issue #502, point 1, scénario exact du rapport : trois coups refusés
+    à la suite, verdict lent à chaque fois (table/service en ligne jusqu'à
+    1s), puis la bonne ligne — le résumé doit annoncer les TROIS erreurs,
+    jamais "0 erreur" (avant #502 : chaque verdict périmé par l'essai
+    suivant était jeté en entier, perdant l'erreur qu'il aurait dû
+    compter)."""
+    backend = _finales_state_isolee
+
+    class _FakeEngineLent:
+        def quit(self):
+            pass
+
+        def evaluate(self, board, depth=8):
+            time.sleep(0.15)
+            dernier = board.peek().uci() if board.move_stack else None
+            # Référence (recette, Qg7#) nettement meilleure que les trois
+            # essais hors recette -> "moins_bon" à chaque fois.
+            cp = {"a1g7": 500, "g6h6": 5, "g6f6": 4, "g6h5": 3}.get(dernier, 0)
+            return {"cp": -cp, "mate": None, "wdl": None, "best_move": None}
+
+    _ecrire_pgn(config.FINALE_DEMOS_DIR, "mat.pgn", FEN_MAT_BLANCS, SAN_MAT_BLANCS)
+    _lancer(backend, FEN_MAT_BLANCS, "blancs", monkeypatch, engine=_FakeEngineLent())
+    _choisir_etape("repetition_guidee")
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("coups") == ["Kg8"])
+
+    vb = backend.virtual_boards[-1]
+    vb.post_move("g6h6")
+    assert _attendre(lambda: len(_evenements(backend, "finale_repetition_refus")) >= 1)
+    vb.post_move("g6f6")
+    assert _attendre(lambda: len(_evenements(backend, "finale_repetition_refus")) >= 2)
+    vb.post_move("g6h5")
+    assert _attendre(lambda: len(_evenements(backend, "finale_repetition_refus")) >= 3)
+    # Bonne ligne, tout de suite derrière — les trois verdicts, encore en
+    # vol, sont tous périmés pour l'affichage dès cet essai.
     vb.post_move("a1g7")
     assert _attendre(lambda: (_dernier_etat(backend) or {}).get("fin") is not None)
 
-    time.sleep(0.6)  # laisse le temps au verdict périmé d'arriver, s'il doit arriver
-    assert _evenements(backend, "finale_repetition_verdict") == []
-    assert _dernier_etat(backend)["rep_erreurs"] == 0
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("rep_erreurs") == 3, timeout=3.0)
+    assert _evenements(backend, "finale_repetition_verdict") == []  # jamais affichés
     assert _dernier_etat(backend)["rep_aussi_valables"] == 0
+    assert _dernier_etat(backend)["rep_resume"]["erreurs"] == 3
+    _arreter_finale()
+
+
+def test_guidee_verdict_arrive_apres_recommencer_entierement_ignore(_finales_state_isolee, monkeypatch):
+    """Issue #502, point 1 : un verdict qui arrive après "Recommencer
+    l'étape" (nouvelle SessionRepetition, session changée) doit être
+    ENTIÈREMENT ignoré — ni compté, ni affiché, et sans jamais perturber la
+    nouvelle session fraîchement relancée."""
+    backend = _finales_state_isolee
+
+    class _FakeEngineLent:
+        def quit(self):
+            pass
+
+        def evaluate(self, board, depth=8):
+            time.sleep(0.3)
+            return {"cp": -5, "mate": None, "wdl": None, "best_move": None}
+
+    _ecrire_pgn(config.FINALE_DEMOS_DIR, "mat.pgn", FEN_MAT_BLANCS, SAN_MAT_BLANCS)
+    _lancer(backend, FEN_MAT_BLANCS, "blancs", monkeypatch, engine=_FakeEngineLent())
+    _choisir_etape("repetition_guidee")
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("coups") == ["Kg8"])
+
+    vb = backend.virtual_boards[-1]
+    vb.post_move("g6h6")  # refusé, verdict lent (0.3s) lancé en arrière-plan
+    assert _attendre(lambda: _evenements(backend, "finale_repetition_refus"))
+
+    ihm_port.get_action_queue().put({"type": "finale_etape_recommencer"})
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("coups") == ["Kg8"])
+    etat_relance = _dernier_etat(backend)
+    assert etat_relance["rep_erreurs"] == 0 and etat_relance["rep_aussi_valables"] == 0
+
+    time.sleep(0.5)  # laisse le temps au verdict périmé (ancienne session) d'arriver
+    assert _evenements(backend, "finale_repetition_verdict") == []
+    etat_final = _dernier_etat(backend)
+    assert etat_final["rep_erreurs"] == 0 and etat_final["rep_aussi_valables"] == 0
     _arreter_finale()
 
 
@@ -441,6 +535,12 @@ def test_sans_filet_reprendre_avant_ecart_remet_sur_la_recette(_finales_state_is
     assert etat_repris["rep_aides"] == 1  # compte comme une aide (point 16)
     assert etat_repris["rep_erreurs"] == 1  # l'erreur reste comptée (point 16)
     assert etat_repris["coups"] == ["Kg8"]  # de retour exactement avant l'écart
+    # Issue #502, point 2 : le coup de l'écart n'est plus compté parmi les
+    # coups joués une fois revenu pile avant lui (Alain n'a encore, de
+    # fait, joué aucun coup à cette position) — sinon le résumé final
+    # gonflerait "nb_coups" à tort, et la confirmation "partie non
+    # terminée" se déclencherait sans raison au moindre changement d'étape.
+    assert etat_repris["coups_alain_joues"] == 0
 
     # De retour sur la recette : le bon coup est de nouveau accepté normalement.
     vb2 = backend.virtual_boards[-1]
@@ -491,4 +591,125 @@ def test_sans_filet_ecart_au_premier_coup(_finales_state_isolee, monkeypatch):
     # ceci est observé (pas de pause comme pour la recette) — seul le
     # premier coup d'Alain est garanti, pas la longueur exacte de la liste.
     assert _dernier_etat(backend)["coups"][0] == "Kf1"
+    _arreter_finale()
+
+
+def test_sans_filet_reprendre_ecart_au_premier_coup_remet_coups_alain_joues_a_zero(
+    _finales_state_isolee, monkeypatch,
+):
+    """Issue #502, point 2 : écart au tout premier coup (aucune ouverture
+    automatique de l'adversaire, comme test_sans_filet_ecart_au_premier_coup
+    ci-dessus), puis repris — `coups_alain_joues` doit revenir à 0 pile
+    comme avant l'écart, pas rester à 1 (sinon la confirmation "partie non
+    terminée" se déclenche à tort au moindre changement d'étape, exactement
+    le symptôme du rapport)."""
+    backend = _finales_state_isolee
+    fen = "8/8/8/8/4k3/8/4P3/4K3 w - - 0 1"
+    _ecrire_pgn(config.FINALE_DEMOS_DIR, "ligne.pgn", fen, ["Kd2", "Kd4"])
+    _lancer(backend, fen, "blancs", monkeypatch)
+    _choisir_etape("repetition_sans_filet")
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("etape") == "repetition_sans_filet")
+    assert _dernier_etat(backend)["coups_alain_joues"] == 0
+
+    vb = backend.virtual_boards[-1]
+    vb.post_move("e1f1")  # Kf1 : différent du Kd2 attendu
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("rep_diverged") is True)
+
+    ihm_port.get_action_queue().put({"type": "finale_reprendre_coup"})
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("rep_diverged") is not True)
+    etat_repris = _dernier_etat(backend)
+    assert etat_repris["coups"] == []
+    assert etat_repris["coups_alain_joues"] == 0
+    assert etat_repris["rep_erreurs"] == 1  # l'erreur reste comptée
+    assert etat_repris["rep_aides"] == 1
+    _arreter_finale()
+
+
+# Recette à 4 demi-coups (adversaire, Alain, adversaire, Alain) utilisée par
+# les deux tests suivants — permet une divergence APRÈS au moins un coup
+# réellement accepté par Alain ("plus loin" que le tout premier coup).
+SAN_LIGNE_4_DEMI_COUPS = ["Kg8", "Qa2+", "Kh8", "Qa1+"]
+
+
+def test_sans_filet_reprendre_ecart_plus_loin_decompte_coups_alain_joues(
+    _finales_state_isolee, monkeypatch,
+):
+    """Issue #502, point 2 : même correctif, mais la divergence a lieu
+    APRÈS un premier coup d'Alain déjà accepté normalement (pas sur le tout
+    premier) — `coups_alain_joues` doit revenir à 1 (le seul coup
+    réellement joué), pas à 2."""
+    backend = _finales_state_isolee
+    _ecrire_pgn(config.FINALE_DEMOS_DIR, "ligne.pgn", FEN_MAT_BLANCS, SAN_LIGNE_4_DEMI_COUPS)
+    _lancer(backend, FEN_MAT_BLANCS, "blancs", monkeypatch)
+    _choisir_etape("repetition_sans_filet")
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("coups") == ["Kg8"])
+
+    vb = backend.virtual_boards[-1]
+    vb.post_move("a1a2")  # Qa2+ : coup de la recette, accepté
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("coups") == ["Kg8", "Qa2+", "Kh8"])
+    assert _dernier_etat(backend)["coups_alain_joues"] == 1
+
+    vb2 = backend.virtual_boards[-1]
+    vb2.post_move("a2b2")  # Qb2+ : écart (recette attendait Qa1+)
+    # Pendant l'écart, "coups_alain_joues" (champ racine) vient de la
+    # PartieFinale de continuation (_rep_overlay_libre ne le recouvre
+    # jamais) — seul le coup de l'écart lui-même, jamais le cumul avec
+    # rep.coups_alain_joues (qui n'apparaît qu'au résumé final).
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("rep_diverged") is True)
+
+    ihm_port.get_action_queue().put({"type": "finale_reprendre_coup"})
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("rep_diverged") is not True)
+    etat_repris = _dernier_etat(backend)
+    assert etat_repris["coups"] == ["Kg8", "Qa2+", "Kh8"]  # de retour exactement avant l'écart
+    assert etat_repris["coups_alain_joues"] == 1  # le coup de l'écart n'est plus compté
+    assert etat_repris["rep_erreurs"] == 1
+    assert etat_repris["rep_aides"] == 1
+    _arreter_finale()
+
+
+def test_sans_filet_deux_ecarts_successifs_premier_repris_second_jusqu_au_mat(
+    _finales_state_isolee, monkeypatch,
+):
+    """Issue #502, point 2 : deux écarts successifs — le premier repris
+    (coup de l'écart retiré du compte), le second suivi jusqu'à la fin
+    RÉELLE de la partie (mat immédiat sur le coup divergent lui-même,
+    jamais besoin de la réponse de l'adversaire). Le résumé final doit
+    compter exactement les DEUX coups réellement joués par Alain (le coup
+    de la recette accepté entre les deux écarts, puis le coup du second
+    écart, qui mate) — jamais le coup du premier écart, repris."""
+    backend = _finales_state_isolee
+    _ecrire_pgn(config.FINALE_DEMOS_DIR, "ligne.pgn", FEN_MAT_BLANCS, SAN_LIGNE_4_DEMI_COUPS)
+    _lancer(backend, FEN_MAT_BLANCS, "blancs", monkeypatch)
+    _choisir_etape("repetition_sans_filet")
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("coups") == ["Kg8"])
+
+    # Premier écart (Qb1, au lieu de Qa2+) — repris ensuite.
+    vb = backend.virtual_boards[-1]
+    vb.post_move("a1b1")
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("rep_diverged") is True)
+
+    ihm_port.get_action_queue().put({"type": "finale_reprendre_coup"})
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("rep_diverged") is not True)
+    etat_repris = _dernier_etat(backend)
+    assert etat_repris["coups"] == ["Kg8"]
+    assert etat_repris["coups_alain_joues"] == 0
+    assert etat_repris["rep_erreurs"] == 1
+    assert etat_repris["rep_aides"] == 1
+
+    # De retour sur la recette : le coup normal, accepté.
+    vb2 = backend.virtual_boards[-1]
+    vb2.post_move("a1a2")  # Qa2+
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("coups") == ["Kg8", "Qa2+", "Kh8"])
+    assert _dernier_etat(backend)["coups_alain_joues"] == 1
+
+    # Second écart (Qa8#, au lieu de Qa1+) : mate IMMÉDIATEMENT sur ce coup
+    # lui-même — jamais repris cette fois, suivi jusqu'à la fin réelle.
+    vb3 = backend.virtual_boards[-1]
+    vb3.post_move("a2a8")
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("fin") is not None)
+    etat_fin = _dernier_etat(backend)
+    assert etat_fin["fin"] == {"gagnant": "blancs", "raison": "echec_et_mat"}
+    assert etat_fin["rep_resume"] == {
+        "ligne_titre": "ligne.pgn", "nb_coups": 2, "erreurs": 2, "aides": 1, "aussi_valables": None,
+    }
     _arreter_finale()

@@ -134,6 +134,37 @@ def test_sans_filet_accepte_et_compte_une_erreur_immediatement():
     assert sess.board.fen() == fen_avant_divergence
 
 
+def test_reprise_atteint_frontiere_decompte_le_coup_de_l_ecart():
+    """Issue #502, point 2 : `reprise_atteint_frontiere` retire le coup de
+    l'écart de `coups_alain_joues` (compté au moment de la divergence),
+    sans jamais toucher `erreurs`/`aides` — qui restent sous la
+    responsabilité exclusive de l'appelant (aides) et de `jouer_coup_alain`
+    (erreurs)."""
+    board_depart = chess.Board(FEN_MAT_EN_2)
+    moves = _pgn_moves(FEN_MAT_EN_2, ["Kg8", "Qg7#"])
+    sess = frep.SessionRepetition(
+        board_depart, "blancs", "finale", frep.MODE_SANS_FILET, moves, [None, None], None, "Titre", "mat.pgn",
+    )
+    sess.jouer_coup_adversaire_recette()
+    autre_coup = next(m for m in sess.board.legal_moves if m != moves[1])
+    assert sess.jouer_coup_alain(autre_coup) == "diverge"
+    assert sess.coups_alain_joues == 1
+    assert sess.erreurs == 1
+
+    sess.aides += 1  # simule l'aide comptée par l'appelant (point 16)
+    sess.reprise_atteint_frontiere()
+    assert sess.diverged is False
+    assert sess.cursor_divergence is None
+    assert sess.coups_alain_joues == 0  # coup de l'écart retiré
+    assert sess.erreurs == 1  # jamais décrémentée
+    assert sess.aides == 1  # jamais touchée par cette méthode
+
+    # Idempotence défensive : jamais négatif même appelée à vide.
+    sess.coups_alain_joues = 0
+    sess.reprise_atteint_frontiere()
+    assert sess.coups_alain_joues == 0
+
+
 def test_sans_filet_pas_de_commentaire_ni_hint():
     board_depart = chess.Board(FEN_MAT_EN_2)
     moves = _pgn_moves(FEN_MAT_EN_2, ["Kg8", "Qg7#"])

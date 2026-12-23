@@ -328,23 +328,44 @@ class _IndiceCoordinator:
 
 class _RepetitionVerdictCoordinator:
     """Calcule en arrière-plan le verdict ("aussi_valable"/"moins_bon") d'un
-    coup refusé en répétition guidée (issue #500, point 10) — MÊME principe
-    de jeton que _IndiceCoordinator ci-dessus (point 11) : un verdict qui
-    arrive après qu'un AUTRE essai (correct ou non) ou un changement
-    d'étape/de ligne ait déjà eu lieu pour cette même session de répétition
-    n'est jamais affiché, même s'il se termine après coup. Jamais dans le
-    fil appelant : l'annulation du coup refusé (revert visuel, même fen
-    renvoyée) et le nouvel essai d'Alain ne doivent JAMAIS attendre ce
-    calcul (point 11)."""
+    coup refusé en répétition guidée (issue #500, point 10 ; comptage
+    corrigé #502, point 1). DEUX niveaux de péremption, jamais confondus :
+
+    - Session (jeton implicite = identité de `rep`, voir `nouveau_jeton`
+      dans `_lancer_etape`/`finale_reprendre_coup`/"Recommencer" qui
+      construisent toujours un NOUVEL objet `SessionRepetition`) : un
+      verdict dont la session a changé (ligne/étape changée, « Recommencer
+      l'étape », retour au menu) est ENTIÈREMENT ignoré — ni compté, ni
+      affiché (`session.get("repetition") is not rep` ci-dessous).
+    - Essai (`self._token`, bumpé par `nouveau_jeton()` à CHAQUE nouvel
+      essai d'Alain sur la MÊME session) : un verdict périmé à ce niveau
+      (essai suivant déjà arrivé) n'est JAMAIS affiché (pas de
+      "finale_repetition_verdict"), mais compte quand même dans les
+      compteurs de `rep` tant que la session elle-même n'a pas changé —
+      c'est ce qui permet au résumé de fin de ligne de rester juste même
+      quand Alain rejoue plus vite que le temps de calcul du verdict
+      (issue #502 : jusque-là, un verdict périmé à ce niveau était jeté en
+      entier, perdant l'erreur qu'il aurait dû compter). `finale_etat` est
+      donc toujours renvoyé (compteurs/résumé à jour), avec le véritable
+      état de réflexion courant (jamais un "False" figé qui effacerait à
+      tort l'indicateur si un nouveau coup est en cours de traitement) —
+      jamais le commentaire/l'indice affichés, qui restent ceux de
+      `_etat_unifie`, donc toujours ceux de la position COURANTE, jamais
+      écrasés par des données périmées.
+
+    Jamais dans le fil appelant : l'annulation du coup refusé (revert
+    visuel, même fen renvoyée) et le nouvel essai d'Alain ne doivent JAMAIS
+    attendre ce calcul (point 11)."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._token = 0
 
     def nouveau_jeton(self) -> int:
-        """À appeler pour CHAQUE évènement qui rend périmé un verdict en
-        vol : un nouvel essai (accepté ou refusé), un changement d'étape/
-        de ligne, "Recommencer l'étape", ou la fin de la session."""
+        """À appeler pour CHAQUE évènement qui rend périmé l'AFFICHAGE d'un
+        verdict en vol : un nouvel essai (accepté ou refusé), un
+        changement d'étape/de ligne, "Recommencer l'étape", ou la fin de la
+        session."""
         with self._lock:
             self._token += 1
             return self._token
@@ -352,23 +373,22 @@ class _RepetitionVerdictCoordinator:
     def calculer_en_arriere_plan(
         self, token: int, fen_avant: str, move_joue: chess.Move, move_recette: chess.Move,
         evaluer_apres_fn, dtm_fn, rep: "finale_repetition.SessionRepetition", session: dict,
-        partie_lock: threading.Lock, lignes_demo: list, ligne_pref: list,
+        partie_lock: threading.Lock, lignes_demo: list, ligne_pref: list, en_reflexion: threading.Event,
     ) -> None:
         def _calculer():
             verdict = finale_repetition.evaluer_coup_hors_recette(
                 fen_avant, move_joue, move_recette, evaluer_apres_fn, dtm_fn,
             )
             with self._lock:
-                valide = self._token == token
-            if not valide:
-                return  # périmé : un autre essai/changement a eu lieu entre temps
+                affichable = self._token == token
             with partie_lock:
                 if session.get("repetition") is not rep:
-                    return  # la session de répétition elle-même a changé
+                    return  # session changée (ligne/étape/Recommencer) : entièrement ignoré
                 rep.enregistrer_verdict(verdict)
                 etat = _etat_unifie(session, lignes_demo, ligne_pref)
-            send_event("finale_etat", {**etat, "reflexion": False})
-            send_event("finale_repetition_verdict", {"verdict": verdict})
+            send_event("finale_etat", {**etat, "reflexion": en_reflexion.is_set()})
+            if affichable:
+                send_event("finale_repetition_verdict", {"verdict": verdict})
 
         threading.Thread(target=_calculer, daemon=True, name="finale_repetition_verdict_worker").start()
 
@@ -626,7 +646,7 @@ def _traiter_coup_repetition(ctx: dict, rep: "finale_repetition.SessionRepetitio
         token = verdict_coord.nouveau_jeton()
         verdict_coord.calculer_en_arriere_plan(
             token, fen_avant, move, coup_recette, evaluer_apres_fn, dtm_fn,
-            rep, session, partie_lock, lignes_demo, ligne_pref,
+            rep, session, partie_lock, lignes_demo, ligne_pref, en_reflexion,
         )
         return
 
@@ -772,9 +792,11 @@ def _handle_finale_action(
                     if len(partie.board.move_stack) == partie.coups_herites:
                         # « Revenir avant l'écart remet Alain sur la
                         # recette » (point 16) — l'erreur déjà comptée
-                        # reste comptée (jamais décrémentée).
-                        rep.diverged = False
-                        rep.cursor_divergence = None
+                        # reste comptée (jamais décrémentée). Issue #502 :
+                        # le coup de l'écart lui-même n'est alors plus un
+                        # coup réellement joué par Alain (voir docstring
+                        # de reprise_atteint_frontiere).
+                        rep.reprise_atteint_frontiere()
                         session["partie"] = None
                 etat = _etat_unifie(session, lignes_demo, ligne_pref) if repris else None
             if repris:
