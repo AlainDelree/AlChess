@@ -554,14 +554,39 @@
         <button class="color-btn selected" id="cfg-lichess-puzzle-serie-mix" data-action="select_puzzle_series_mode_lichess" data-serie-mode="mix" data-i18n="config.lichess.probleme_serie_melange">Mélange</button>
       </div>
       <div id="cfg-lichess-puzzle-theme-row" style="display:none;">
-        <label class="cfg-label" for="cfg-lichess-puzzle-theme" data-i18n="config.lichess.probleme_theme_label">Thème à travailler</label>
+        <label class="cfg-label" id="cfg-lichess-puzzle-theme-label" for="cfg-lichess-puzzle-theme-search" data-i18n="config.lichess.probleme_theme_label">Thème à travailler</label>
         <!-- Issue #393, point 1 : mention unique, affichée seulement si le
              tableau de bord est indisponible (jeton absent, réseau coupé,
              droit manquant) — jamais confondue avec "jamais joué" (qui ne
              peut apparaître que si le tableau de bord a réellement
-             répondu), voir _lichessPuzzleRenderThemeOptions (app.js). -->
+             répondu), voir _lichessPuzzleRenderThemeOptions (app_lichess_puzzles.js). -->
         <p id="cfg-lichess-puzzle-stats-indisponibles" class="outil-desc hidden" data-i18n="config.lichess.probleme_stats_indisponibles">Statistiques indisponibles pour le moment — réessayez en rouvrant cet écran.</p>
-        <select id="cfg-lichess-puzzle-theme" class="cfg-input" onchange="lichessSavePuzzleTheme()"></select>
+        <!-- Issue #504 : nom du thème choisi, toujours visible au-dessus de
+             la liste (même quand la recherche ou le défilement le cache
+             plus bas) — _lichessPuzzleApplyThemeSelection()
+             (app_lichess_puzzles.js). -->
+        <p class="lichess-puzzle-theme-current" id="cfg-lichess-puzzle-theme-current"></p>
+        <!-- Issue #504 : recherche filtrant la liste pendant la frappe (nom
+             affiché, insensible accents/casse/apostrophe) — ne change
+             jamais le thème choisi. Entrée choisit le thème s'il n'en
+             reste qu'un (jamais de lancement de séance) ; "✕" l'efface
+             sans toucher au thème choisi. Vidée à chaque ouverture de
+             l'écran (voir socket.on("app_state"), app.js). -->
+        <div class="lichess-puzzle-theme-search-row">
+          <input type="text" id="cfg-lichess-puzzle-theme-search" class="cfg-input lichess-puzzle-theme-search-input"
+                 data-i18n-placeholder="config.lichess.probleme_theme_recherche_placeholder"
+                 placeholder="Rechercher un thème…" autocomplete="off"
+                 oninput="_lichessPuzzleOnThemeSearchInput()" onkeydown="_lichessPuzzleOnThemeSearchKeydown(event)">
+          <button type="button" class="btn lichess-puzzle-theme-search-clear" id="cfg-lichess-puzzle-theme-search-clear"
+                  data-i18n-title="config.lichess.probleme_theme_recherche_effacer" title="Effacer la recherche"
+                  onclick="_lichessPuzzleClearThemeSearch()" style="flex:0 0 auto; width:auto;">✕</button>
+        </div>
+        <p id="cfg-lichess-puzzle-theme-no-match" class="outil-desc hidden" data-i18n="config.lichess.probleme_theme_aucun_resultat">Aucun thème ne correspond à cette recherche.</p>
+        <!-- Issue #504 : liste visible (remplace l'ancienne liste
+             déroulante — une étoile ne peut pas y figurer), hauteur limitée
+             avec défilement interne, construite par
+             _lichessPuzzleRenderThemeOptions (app_lichess_puzzles.js). -->
+        <ul class="lichess-puzzle-theme-list" id="cfg-lichess-puzzle-theme-list" aria-labelledby="cfg-lichess-puzzle-theme-label"></ul>
       </div>
       <div id="cfg-lichess-puzzle-phase-row" style="display:none;">
         <label class="cfg-label" for="cfg-lichess-puzzle-phase" data-i18n="config.lichess.probleme_phase_label">Phase de partie à travailler</label>

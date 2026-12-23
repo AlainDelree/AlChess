@@ -580,8 +580,14 @@ def _open_lichess_onglets(page):
     `app_lichess_puzzles.js` — listes de thèmes/phases, libellé du bouton de
     lancement) pour reconfirmer qu'aucune erreur ni effet visible anormal
     n'en résulte (même vérification que pour le Labo ci-dessus)."""
+    # Issue #504 : l'ancienne liste déroulante (#cfg-lichess-puzzle-theme,
+    # <option>) est remplacée par une liste visible (<li class=
+    # "lichess-puzzle-theme-row">, #cfg-lichess-puzzle-theme-list) — compte
+    # inchangé (toujours les 70 thèmes fixes), vérifié sur les nouvelles
+    # lignes plutôt que sur les anciennes <option>.
+    THEME_ROWS = "#cfg-lichess-puzzle-theme-list .lichess-puzzle-theme-row"
     page.wait_for_function(
-        "() => document.getElementById('cfg-lichess-puzzle-theme').options.length > 0",
+        f"() => document.querySelectorAll('{THEME_ROWS}').length > 0",
         timeout=5000,
     )
     page.wait_for_function(
@@ -589,7 +595,7 @@ def _open_lichess_onglets(page):
         " || {}).textContent.length > 0",
         timeout=5000,
     )
-    theme_count_avant = page.evaluate("() => document.getElementById('cfg-lichess-puzzle-theme').options.length")
+    theme_count_avant = page.evaluate(f"() => document.querySelectorAll('{THEME_ROWS}').length")
     phase_count_avant = page.evaluate("() => document.getElementById('cfg-lichess-puzzle-phase').options.length")
     label_avant = page.evaluate("() => document.getElementById('btn-start-lichess-puzzle').textContent")
 
@@ -597,13 +603,13 @@ def _open_lichess_onglets(page):
     locale_test = "en" if locale_depart != "en" else "fr"
     page.locator("#lang-selector").select_option(locale_test)
     page.wait_for_function("(l) => i18n.locale() === l", arg=locale_test, timeout=5000)
-    assert page.evaluate("() => document.getElementById('cfg-lichess-puzzle-theme').options.length") == theme_count_avant
+    assert page.evaluate(f"() => document.querySelectorAll('{THEME_ROWS}').length") == theme_count_avant
     assert page.evaluate("() => document.getElementById('cfg-lichess-puzzle-phase').options.length") == phase_count_avant
     assert page.evaluate("() => document.getElementById('btn-start-lichess-puzzle').textContent").strip() != ""
 
     page.locator("#lang-selector").select_option(locale_depart)
     page.wait_for_function("(l) => i18n.locale() === l", arg=locale_depart, timeout=5000)
-    assert page.evaluate("() => document.getElementById('cfg-lichess-puzzle-theme').options.length") == theme_count_avant
+    assert page.evaluate(f"() => document.querySelectorAll('{THEME_ROWS}').length") == theme_count_avant
     assert page.evaluate("() => document.getElementById('cfg-lichess-puzzle-phase').options.length") == phase_count_avant
     assert page.evaluate("() => document.getElementById('btn-start-lichess-puzzle').textContent") == label_avant
 

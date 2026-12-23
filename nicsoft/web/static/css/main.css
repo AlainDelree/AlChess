@@ -2405,6 +2405,48 @@
 .lichess-puzzle-daily-counts-table.lichess-puzzle-daily-counts-no-reste th:last-child,
 .lichess-puzzle-daily-counts-table.lichess-puzzle-daily-counts-no-reste td:last-child { display: none; }
 
+/* Recherche et favoris du thème des problèmes (issue #504) — remplace
+   l'ancienne liste déroulante (une étoile ne peut pas y figurer). Toutes
+   les dimensions en rem (règle du projet, voir docs/contexte/interface.md). */
+.lichess-puzzle-theme-current { font-size: 0.85rem; font-weight: 600; color: #1a2a3a; margin-bottom: 0.375rem; }
+.lichess-puzzle-theme-search-row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+.lichess-puzzle-theme-search-input { flex: 1; min-width: 0; margin-bottom: 0; }
+/* `.btn` (main.css) est display:block/width:100% par défaut — jamais dans
+   une rangée flex sans override explicite (voir interface.md, issue #447). */
+.lichess-puzzle-theme-search-clear {
+  flex: 0 0 auto; width: auto; margin-bottom: 0;
+  padding: 0.5rem 0.625rem; background: #a0b8d0; color: #1a2a3a;
+}
+.lichess-puzzle-theme-list {
+  list-style: none; margin: 0 0 0.75rem; padding: 0.25rem;
+  max-height: 11rem; overflow-y: auto;
+  border: 1px solid #a0b8d0; border-radius: 0.375rem; background: #eef6ff;
+}
+.lichess-puzzle-theme-group-title {
+  font-size: 0.75rem; font-weight: 700; color: #3a5a7a; text-transform: uppercase;
+  letter-spacing: 0.03em; margin: 0.375rem 0.25rem 0.1875rem;
+}
+.lichess-puzzle-theme-row { display: flex; align-items: center; gap: 0.375rem; margin-bottom: 0.1875rem; }
+.lichess-puzzle-theme-star-btn {
+  flex: 0 0 auto; width: 1.75rem; height: 1.75rem; padding: 0;
+  border: 1px solid #a0b8d0; border-radius: 0.25rem; background: #c2d4e8;
+  color: #3a5a7a; font-size: 1rem; line-height: 1; cursor: pointer;
+}
+.lichess-puzzle-theme-star-btn[aria-pressed="true"] { background: #fff3cd; border-color: #d9a500; color: #6e5400; }
+.lichess-puzzle-theme-star-btn:hover { opacity: 0.85; }
+.lichess-puzzle-theme-select-btn {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.3rem;
+  text-align: left; padding: 0.375rem 0.5rem; border: 1px solid transparent;
+  border-radius: 0.25rem; background: transparent; color: #1a2a3a;
+  font-size: 0.85rem; cursor: pointer;
+}
+.lichess-puzzle-theme-select-btn:hover { background: #dce8f4; }
+.lichess-puzzle-theme-row-mark { color: #0d3d12; font-weight: 700; width: 0.875rem; flex: 0 0 auto; }
+.lichess-puzzle-theme-row-text { overflow-wrap: anywhere; }
+.lichess-puzzle-theme-row.selected .lichess-puzzle-theme-select-btn {
+  border-color: #e94560; background: #a0b8d0; font-weight: 700;
+}
+
 /* Écran Problèmes Lichess (issue #354) */
 /* Compteur de séance (issue #387, point 2) : "Problème X / N" */
 .lichess-puzzle-counter { font-size: 0.85rem; font-weight: 600; color: #3a5a7a; margin-bottom: 0.25rem; }
