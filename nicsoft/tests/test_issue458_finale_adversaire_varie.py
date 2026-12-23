@@ -100,6 +100,29 @@ def test_perdant_choisit_la_meilleure_defense_distance_maximale():
             assert r["meilleur_move"].uci() in ("h8g8", "h8g7")
 
 
+def test_gagnant_ne_sous_promeut_jamais_au_hasard_phase_suivante_hors_marge():
+    """Issue #488 : à distance corrigée égale (1, deux coups de pion/prises
+    qui gagnent), seul celui dont la phase suivante reste proche de la
+    meilleure (même marge) est tiré au sort — jamais une sous-promotion qui
+    gagne mais mate beaucoup plus lentement (tour plutôt que dame)."""
+    board = chess.Board("7k/8/8/8/4K3/3N1B2/8/8 w - - 0 1")
+    info = {
+        "resultat": 1,
+        "distances": {"e7e8q": 1, "e7e8r": 1},
+        "distances_phase_suivante": {"e7e8q": 14, "e7e8r": 24},
+        "zeroing": {"e7e8q", "e7e8r"},
+        "mats": frozenset(),
+    }
+    with patch.object(syzygy_tables, "distances_dtz_coups_preservant_resultat", return_value=info):
+        for seed in range(10):
+            random.seed(seed)
+            r = fav.choisir_coup_adversaire_varie(board, lambda: [], marge_demi_coups=4)
+            # e7e8r resterait dans la marge de DISTANCE (1 == 1), mais sa
+            # phase suivante (24) est hors marge (4) de la meilleure (14).
+            assert r["move"] == chess.Move.from_uci("e7e8q")
+            assert r["meilleur_move"] == chess.Move.from_uci("e7e8q")
+
+
 def test_un_seul_coup_acceptable_le_joue_directement():
     board = chess.Board("7k/8/8/8/4K3/3N1B2/8/8 w - - 0 1")
     with patch.object(

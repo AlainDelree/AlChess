@@ -238,7 +238,13 @@ def test_choix_du_coup_adverse_en_ligne_est_le_premier_de_la_liste():
 # ── Repli local (syzygy_tables simulé) ───────────────────────────────────
 
 def test_repli_local_choisit_le_coup_le_plus_rapide():
-    ref_board = chess.Board(FEN_KR_VS_K)
+    # Position choisie SANS mat immédiat disponible (contrairement à
+    # FEN_KR_VS_K où h1h8 mate réellement) — ce test porte sur le
+    # classement par distance, pas sur la priorité du mat (voir
+    # test_repli_local_mat_immediat_priorite_sur_distance_et_phase_suivante
+    # ci-dessous pour celle-ci).
+    fen = "8/8/4k3/8/4K3/8/8/7R w - - 0 1"
+    ref_board = chess.Board(fen)
     moves_uci = [m.uci() for m in ref_board.legal_moves]
     assert len(moves_uci) >= 2
     rapide_uci, lent_uci = moves_uci[0], moves_uci[1]
@@ -253,13 +259,36 @@ def test_repli_local_choisit_le_coup_le_plus_rapide():
 
     with patch.object(ft.syzygy_tables, "probe_dtz", side_effect=fake_probe), \
          patch.object(ft, "_requete_lichess", return_value=None):
-        info = ft.interroger_position(FEN_KR_VS_K)
+        info = ft.interroger_position(fen)
 
     assert info["erreur"] is None
     assert info["source"] == "local"
     assert info["resultat"] == "gagnant"
     assert info["dtm_demi_coups"] is None, "jamais de DTM hors ligne"
     assert info["meilleur_coup_uci"] == rapide_uci
+
+
+def test_repli_local_mat_immediat_priorite_sur_distance_et_phase_suivante():
+    """Issue #488 : un échec et mat immédiat (ici h1h8, qui mate RÉELLEMENT
+    sur ce board — voir chess.Board.is_checkmate) passe avant toute autre
+    distance, même une distance apparemment plus petite rendue par une
+    sonde DTZ brute (jamais sondée pour un coup de mat, voir
+    _info_depuis_syzygy/distance_corrigee)."""
+    def fake_probe(b):
+        if not b.move_stack:
+            return 10
+        # Toutes les autres sondes renvoient une distance apparemment très
+        # rapide (-1 -> distance 1) : si le mat n'était pas détecté comme
+        # tel, il ne se distinguerait pas forcément d'un simple coup de roi
+        # à distance 1 — seul `mat` garantit la priorité.
+        return -1
+
+    with patch.object(ft.syzygy_tables, "probe_dtz", side_effect=fake_probe), \
+         patch.object(ft, "_requete_lichess", return_value=None):
+        info = ft.interroger_position(FEN_KR_VS_K)
+
+    assert info["erreur"] is None
+    assert info["meilleur_coup_uci"] == "h1h8"
 
 
 def test_repli_local_indisponible_au_dela_de_cinq_pieces():

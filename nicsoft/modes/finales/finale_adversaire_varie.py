@@ -15,9 +15,14 @@ Deux régimes, jamais mélangés sur une même décision :
     (syzygy_tables.py, lecture DIRECTE des fichiers .rtbw/.rtbz) : parmi
     les coups légaux qui conservent EXACTEMENT le même résultat théorique
     (syzygy_tables.distances_dtz_coups_preservant_resultat), ceux à moins
-    de `marge_demi_coups` de la MEILLEURE distance (la plus rapide si
-    gagnant/nul, la plus lente — donc la meilleure défense, celle qui
-    retarde le plus la défaite — si perdant).
+    de `marge_demi_coups` de la MEILLEURE distance CORRIGÉE (issue #488,
+    voir syzygy_tables.distance_corrigee — la plus rapide si gagnant/nul,
+    la plus lente — donc la meilleure défense, celle qui retarde le plus la
+    défaite — si perdant). Si l'ordinateur gagne, parmi les coups de pion/
+    prises ainsi retenus, seuls ceux dont la distance de la PHASE SUIVANTE
+    reste à moins de `marge_demi_coups` de la meilleure sont gardés — pour
+    ne jamais tirer au hasard une sous-promotion qui gagne mais mate
+    beaucoup plus lentement (dame plutôt que tour).
   - Hors périmètre ou sonde en échec : parmi les coups fournis par
     `obtenir_top_coups_moteur` (déjà les N meilleurs selon Stockfish
     PLEINE FORCE — voir nicsoft.engine.uci_engine.EngineManager.get_multipv,
@@ -109,12 +114,37 @@ def choisir_coup_adversaire_varie(
     info = syzygy_tables.distances_dtz_coups_preservant_resultat(board)
     if info is not None:
         distances = info["distances"]
-        meilleure = _meilleure_distance(info["resultat"], distances)
-        candidats_meilleurs = sorted(uci for uci, d in distances.items() if d == meilleure)
-        meilleur_uci = candidats_meilleurs[0]
+        resultat = info["resultat"]
+        zeroing = info.get("zeroing") or frozenset()
+        phase_suivante = info.get("distances_phase_suivante") or {}
+        if resultat > 0:
+            # Distances corrigées (issue #488) : le "meilleur" coup suit le
+            # même ordre de préférence que l'indice (mat immédiat, distance
+            # minimale, puis phase suivante entre coups de pion/prises).
+            meilleur_uci, meilleure = syzygy_tables.coup_le_plus_rapide(
+                distances,
+                distances_phase_suivante=phase_suivante,
+                zeroing=zeroing,
+                mats=info.get("mats"),
+            )
+        else:
+            meilleure = _meilleure_distance(resultat, distances)
+            meilleur_uci = sorted(uci for uci, d in distances.items() if d == meilleure)[0]
         candidats_marge = sorted(
             uci for uci, d in distances.items() if abs(d - meilleure) <= marge_demi_coups
         )
+        if resultat > 0:
+            # Parmi les coups de pion/prises retenus par la marge, ne garder
+            # que ceux proches (même marge) de la meilleure phase suivante —
+            # pour ne jamais sous-promouvoir au hasard (issue #488).
+            zeroing_marge = [uci for uci in candidats_marge if uci in zeroing]
+            if zeroing_marge:
+                meilleure_phase_marge = min(phase_suivante[uci] for uci in zeroing_marge)
+                candidats_marge = [
+                    uci for uci in candidats_marge
+                    if uci not in zeroing
+                    or abs(phase_suivante[uci] - meilleure_phase_marge) <= marge_demi_coups
+                ]
         choisi_uci = rng.choice(candidats_marge)
         return {
             "move": chess.Move.from_uci(choisi_uci),

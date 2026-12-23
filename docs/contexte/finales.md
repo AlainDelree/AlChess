@@ -56,6 +56,7 @@ Rien de tout cela n'est branché par défaut : un futur appelant du mode Finales
 - **DTZ** (`syzygy_tables.probe_dtz`) : point de vue du camp **au trait**, positif s'il gagne, négatif s'il perd, 0 si nulle ; magnitude en demi-coups.
 - **WDL** (`evaluer_fn`) : probabilités (victoire, nulle, défaite) /1000 du point de vue du camp au trait — réorientées **du point de vue d'Alain** par `finale_stockfish_hasard.info_pour_alain`.
 - **DTM** (service Lichess) : demi-coups, point de vue du camp au trait ; « mat pas avant N coups complets » ⟺ `dtm >= 2*N-1`.
+- **Distance d'UN COUP, camp GAGNANT** (issue #488, `syzygy_tables.distance_corrigee`, SEUL endroit, réutilisé par `finale_indice.py`/`finale_adversaire_varie.py`/`finale_tablebase._meilleur_coup_local`) : la DTZ de la position obtenue N'EST PAS la distance de ce coup s'il remet lui-même le compteur des 50 coups à zéro (capture, poussée de pion) ou met échec et mat — ce coup garde alors le gain immédiatement (distance 1) ; la DTZ de la position obtenue ne sert plus qu'à départager deux tels coups entre eux (`distances_phase_suivante`, ex. dame plutôt que tour). `coup_le_plus_rapide` : mat immédiat (`mats`) d'abord, puis distance minimale, puis (coups de pion/prises à distance égale) `distances_phase_suivante` minimale, puis alphabétique. Camp perdant/nul : comportement inchangé (distance = DTZ classique de la position obtenue).
 
 ## État du portage (étape 2, plan en 7 issues)
 

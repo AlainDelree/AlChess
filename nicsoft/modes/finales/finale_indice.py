@@ -40,7 +40,16 @@ def meilleur_coup_alain(board: chess.Board, jouer_fn) -> chess.Move | None:
         if resultat < 0:
             uci, _ = syzygy_tables.coup_le_plus_lent(distances)
         elif resultat > 0:
-            uci, _ = syzygy_tables.coup_le_plus_rapide(distances)
+            # Distances corrigées (issue #488) : un mat immédiat d'abord,
+            # puis la plus petite distance, puis (coups de pion/prises à
+            # distance égale) la plus petite distance de la phase suivante
+            # — voir syzygy_tables.coup_le_plus_rapide.
+            uci, _ = syzygy_tables.coup_le_plus_rapide(
+                distances,
+                distances_phase_suivante=info.get("distances_phase_suivante"),
+                zeroing=info.get("zeroing"),
+                mats=info.get("mats"),
+            )
         else:
             # Nulle : aucune distance ne départage un coup "meilleur" —
             # premier par ordre alphabétique UCI, déterministe (même

@@ -149,6 +149,25 @@ def test_distances_dtz_coups_gagnants_repli_total_si_une_seule_sonde_echoue():
     assert st.distances_dtz_coups_gagnants(board) is None
 
 
+# ── distance_corrigee (issue #488) ───────────────────────────────────────
+
+def test_distance_corrigee_coup_normal_inchange():
+    # Ni mat, ni coup de pion/une prise : v inchangé, comportement IDENTIQUE
+    # à avant l'issue #488.
+    assert st.distance_corrigee(7, zeroing=False, mat=False) == (7, 7)
+
+
+def test_distance_corrigee_coup_de_pion_ou_prise_vaut_1():
+    # Garde le gain, remet le compteur à zéro : distance 1, la DTZ brute
+    # (14) ne sert plus qu'à départager (distance_phase_suivante).
+    assert st.distance_corrigee(14, zeroing=True, mat=False) == (1, 14)
+
+
+def test_distance_corrigee_mat_vaut_1_quelle_que_soit_v():
+    assert st.distance_corrigee(99, zeroing=False, mat=True) == (1, 99)
+    assert st.distance_corrigee(99, zeroing=True, mat=True) == (1, 99)
+
+
 # ── coup_le_plus_rapide : départage ──────────────────────────────────────
 
 def test_coup_le_plus_rapide_departage_alphabetique_puis_par_coup_moteur():
@@ -160,6 +179,37 @@ def test_coup_le_plus_rapide_departage_alphabetique_puis_par_coup_moteur():
     # Coup moteur hors de la liste : repli sur l'ordre alphabétique.
     uci3, _ = st.coup_le_plus_rapide(distances, coup_moteur_uci="a1a2")
     assert uci3 == "c4c5"
+
+
+def test_coup_le_plus_rapide_mat_immediat_avant_tout():
+    # Issue #488 : un mat (distance 1) passe avant un autre coup à distance égale qui
+    # n'est pas un mat (ici, normalement a1a2 serait choisi alphabétiquement).
+    distances = {"a1a2": 1, "b1b2": 1}
+    uci, dist = st.coup_le_plus_rapide(distances, mats={"b1b2"})
+    assert uci == "b1b2"
+    assert dist == 1
+
+
+def test_coup_le_plus_rapide_departage_coups_de_pion_par_phase_suivante():
+    # Issue #488 : e7e8q et e7e8r à distance corrigée égale (1) : départagés par la plus
+    # petite distance de la phase suivante (dame mate plus vite que tour).
+    distances = {"e7e8q": 1, "e7e8r": 1, "d7d6": 2}
+    uci, dist = st.coup_le_plus_rapide(
+        distances,
+        distances_phase_suivante={"e7e8q": 14, "e7e8r": 24, "d7d6": 2},
+        zeroing={"e7e8q", "e7e8r"},
+    )
+    assert uci == "e7e8q"
+    assert dist == 1
+
+
+def test_coup_le_plus_rapide_sans_parametres_optionnels_comportement_inchange():
+    # distances_phase_suivante/zeroing/mats absents (None) : comportement
+    # STRICTEMENT identique à avant l'issue #488 (pas de régression pour un
+    # appelant qui ne les fournit pas).
+    distances = {"e7e8b": 1, "e7e8q": 1}
+    uci, _ = st.coup_le_plus_rapide(distances)
+    assert uci == "e7e8b"  # ordre alphabétique pur, aucune correction
 
 
 def test_coup_le_plus_lent_distance_maximale():
@@ -217,6 +267,82 @@ def test_distances_dtz_coups_preservant_resultat_none_hors_perimetre():
     board = chess.Board(fen)
     assert chess.popcount(board.occupied) == 6
     assert st.distances_dtz_coups_preservant_resultat(board) is None
+
+
+# ── Reproduction exacte de l'issue #488 ──────────────────────────────────
+# Position du rapport : le pion est sur le point de promouvoir (e8=Q gagne
+# tout de suite), mais la distance DTZ BRUTE de la position obtenue (14
+# pour e8=Q, 24 pour e8=R) semblait plus LENTE qu'un simple coup de roi qui
+# n'avance à rien (2) — l'indice promenait le roi au lieu de faire dame.
+# Ce test échoue AVANT la correction (distances_dtz_coups_preservant_resultat
+# renverrait alors {"e7e8q": 14, "e7e8r": 24, ...}) et réussit APRÈS (1, 1,
+# départagés par distances_phase_suivante).
+
+FEN_ISSUE488 = "8/3KP3/8/8/8/8/1k6/8 w - - 0 1"
+
+
+def _position_issue488():
+    board = chess.Board(FEN_ISSUE488)
+    assert {m.uci() for m in board.legal_moves} == {
+        "e7e8q", "e7e8r", "e7e8b", "e7e8n",
+        "d7e8", "d7d8", "d7c8", "d7c7", "d7e6", "d7d6", "d7c6",
+    }
+    valeurs = {(board.board_fen(), board.turn): 15}
+    for uci, dtz_enfant in (
+        ("e7e8q", -14), ("e7e8r", -24), ("e7e8b", -30), ("e7e8n", -40),
+        ("d7e8", -4),
+        ("d7d8", -2), ("d7c8", -2), ("d7c7", -2),
+        ("d7e6", -2), ("d7d6", -2), ("d7c6", -2),
+    ):
+        board.push(chess.Move.from_uci(uci))
+        valeurs[(board.board_fen(), board.turn)] = dtz_enfant
+        board.pop()
+    st._tablebase = _FauxTablebase(valeurs)
+    return board
+
+
+def test_distances_dtz_coups_preservant_resultat_corrige_promotion_issue488():
+    board = _position_issue488()
+    info = st.distances_dtz_coups_preservant_resultat(board)
+    assert info is not None
+    assert info["resultat"] == 1
+    # Distance CORRIGÉE : une promotion qui garde le gain vaut 1, jamais la
+    # DTZ brute (14/24/30/40) de la position obtenue.
+    assert info["distances"]["e7e8q"] == 1
+    assert info["distances"]["e7e8r"] == 1
+    assert info["distances"]["e7e8b"] == 1
+    assert info["distances"]["e7e8n"] == 1
+    assert info["distances"]["d7e8"] == 4
+    for uci in ("d7d8", "d7c8", "d7c7", "d7e6", "d7d6", "d7c6"):
+        assert info["distances"][uci] == 2
+    # Phase suivante : départage entre les 4 promotions à distance égale.
+    assert info["distances_phase_suivante"]["e7e8q"] == 14
+    assert info["distances_phase_suivante"]["e7e8r"] == 24
+    assert info["zeroing"] == {"e7e8q", "e7e8r", "e7e8b", "e7e8n"}
+    assert info["mats"] == frozenset()
+
+
+def test_coup_le_plus_rapide_choisit_la_promotion_dame_issue488():
+    board = _position_issue488()
+    info = st.distances_dtz_coups_preservant_resultat(board)
+    uci, distance = st.coup_le_plus_rapide(
+        info["distances"],
+        distances_phase_suivante=info["distances_phase_suivante"],
+        zeroing=info["zeroing"],
+        mats=info["mats"],
+    )
+    assert uci == "e7e8q"
+    assert distance == 1
+
+
+def test_distances_dtz_coups_gagnants_corrige_promotion_issue488():
+    board = _position_issue488()
+    distances = st.distances_dtz_coups_gagnants(board)
+    assert distances is not None
+    assert distances["e7e8q"] == 1
+    assert distances["e7e8r"] == 1
+    assert distances["d7e8"] == 4
+    assert distances["d7d6"] == 2
 
 
 # ── Repli silencieux quand les tables sont absentes/vides ────────────────

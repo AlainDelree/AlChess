@@ -233,16 +233,41 @@ def _info_depuis_lichess_json(data: dict) -> dict:
 def _meilleur_coup_local(resultat: str, moves: list[dict]) -> str | None:
     """Les coups du repli local ne sont PAS pré-triés (simple parcours des
     coups légaux, voir _info_depuis_syzygy) — classement explicite ici,
-    parmi les coups qui préservent `resultat` : le plus rapide si gagnant,
-    le plus lent (meilleure défense) si perdant, alphabétique (déterministe)
-    si nul — même convention de départage que syzygy_tables.coup_le_plus_
-    rapide/coup_le_plus_lent."""
+    parmi les coups qui préservent `resultat` : le plus lent (meilleure
+    défense) si perdant, alphabétique (déterministe) si nul — INCHANGÉ.
+    Si gagnant (issue #488) : SEUL ENDROIT partagé avec finale_indice.py/
+    finale_adversaire_varie.py (syzygy_tables.distance_corrigee +
+    coup_le_plus_rapide) — un mat immédiat d'abord, puis la plus petite
+    distance corrigée (un coup de pion/une prise qui garde le gain vaut 1,
+    jamais la DTZ brute de la position obtenue, voir distance_corrigee),
+    puis, entre eux, la plus petite distance de la phase suivante (dame
+    plutôt que tour)."""
     attendu = _RESULTAT_ENFANT_ATTENDU.get(resultat)
     candidats = [m for m in moves if m["resultat"] == attendu]
     if not candidats:
         return None
     if resultat == "gagnant":
-        return sorted(candidats, key=lambda m: (abs(m["dtz"]), m["uci"]))[0]["uci"]
+        distances: dict[str, int] = {}
+        distances_phase_suivante: dict[str, int] = {}
+        zeroing_uci: set[str] = set()
+        mats_uci: set[str] = set()
+        for m in candidats:
+            distance, phase_suivante = syzygy_tables.distance_corrigee(
+                abs(m["dtz"]), m.get("zeroing", False), m.get("mat", False)
+            )
+            distances[m["uci"]] = distance
+            distances_phase_suivante[m["uci"]] = phase_suivante
+            if m.get("zeroing"):
+                zeroing_uci.add(m["uci"])
+            if m.get("mat"):
+                mats_uci.add(m["uci"])
+        uci, _ = syzygy_tables.coup_le_plus_rapide(
+            distances,
+            distances_phase_suivante=distances_phase_suivante,
+            zeroing=zeroing_uci,
+            mats=mats_uci,
+        )
+        return uci
     if resultat == "perdant":
         return sorted(candidats, key=lambda m: (-abs(m["dtz"]), m["uci"]))[0]["uci"]
     return sorted(candidats, key=lambda m: m["uci"])[0]["uci"]
@@ -251,21 +276,38 @@ def _meilleur_coup_local(resultat: str, moves: list[dict]) -> str | None:
 def _info_depuis_syzygy(board: chess.Board) -> dict | None:
     """Repli local (≤5 pièces, syzygy_tables) : même forme normalisée que
     _info_depuis_lichess_json, SANS dtm_demi_coups (indisponible dans ces
-    fichiers — seule la distance DTZ existe). Retourne None si hors
-    périmètre local ou si UNE SEULE sonde échoue (repli total, jamais une
-    liste de coups incomplète — même garantie que syzygy_tables.py)."""
+    fichiers — seule la distance DTZ existe). Chaque coup porte aussi
+    "zeroing" (coup de pion ou une prise, voir chess.Board.is_zeroing) et
+    "mat" (échec et mat immédiat) QUAND `resultat` (du camp au trait avant
+    le coup) est "gagnant" (False sinon, jamais utile — issue #488, voir
+    _meilleur_coup_local) — un coup "mat" n'est JAMAIS sondé après coup
+    (aucun coup légal depuis une position de mat ; "dtz" vaut alors -1, une
+    sentinelle, "resultat" "perdant" comme tout coup qui met l'adversaire
+    échec et mat). Retourne None si hors périmètre local ou si UNE SEULE
+    sonde échoue (repli total, jamais une liste de coups incomplète — même
+    garantie que syzygy_tables.py)."""
     dtz_avant = syzygy_tables.probe_dtz(board)
     if dtz_avant is None:
         return None
     resultat = _resultat_depuis_dtz(dtz_avant)
+    gagnant = resultat == "gagnant"
     moves = []
     for move in board.legal_moves:
+        zeroing = gagnant and board.is_zeroing(move)
         board.push(move)
-        d = syzygy_tables.probe_dtz(board)
+        mat = gagnant and board.is_checkmate()
+        d = None if mat else syzygy_tables.probe_dtz(board)
         board.pop()
+        if mat:
+            moves.append(
+                {"uci": move.uci(), "resultat": "perdant", "dtz": -1, "zeroing": zeroing, "mat": True}
+            )
+            continue
         if d is None:
             return None
-        moves.append({"uci": move.uci(), "resultat": _resultat_depuis_dtz(d), "dtz": d})
+        moves.append(
+            {"uci": move.uci(), "resultat": _resultat_depuis_dtz(d), "dtz": d, "zeroing": zeroing, "mat": False}
+        )
     return {
         "resultat": resultat,
         "dtm_demi_coups": None,

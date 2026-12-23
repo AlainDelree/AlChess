@@ -150,6 +150,40 @@ def test_finale_indice_hors_perimetre_repli_moteur():
     assert appele == [board.fen()]
 
 
+def test_finale_indice_corrige_promotion_dame_avant_tour_issue488():
+    """Reproduction du rapport de l'issue #488 : le pion est sur le point
+    de promouvoir (e8=Q gagne tout de suite), mais avant la correction la
+    distance DTZ brute de la position obtenue (14 pour e8=Q, 24 pour e8=R)
+    semblait plus LENTE qu'un simple coup de roi qui n'avance à rien (2) —
+    l'indice promenait le roi au lieu de faire dame. Ce test échoue AVANT
+    la correction (finale_indice appelait coup_le_plus_rapide SANS lui
+    passer `distances_phase_suivante`/`zeroing`/`mats`, donc avec les
+    distances déjà corrigées ci-dessous il choisirait "e7e8b", le premier
+    par ordre alphabétique parmi les 4 promotions à distance 1) et réussit
+    APRÈS (e7e8q, la phase suivante la plus rapide)."""
+    board = chess.Board("8/3KP3/8/8/8/8/1k6/8 w - - 0 1")
+    with patch.object(
+        syzygy_tables, "distances_dtz_coups_preservant_resultat",
+        return_value={
+            "resultat": 1,
+            "distances": {
+                "e7e8q": 1, "e7e8r": 1, "e7e8b": 1, "e7e8n": 1,
+                "d7e8": 4, "d7d8": 2, "d7c8": 2, "d7c7": 2,
+                "d7e6": 2, "d7d6": 2, "d7c6": 2,
+            },
+            "distances_phase_suivante": {
+                "e7e8q": 14, "e7e8r": 24, "e7e8b": 30, "e7e8n": 40,
+                "d7e8": 4, "d7d8": 2, "d7c8": 2, "d7c7": 2,
+                "d7e6": 2, "d7d6": 2, "d7c6": 2,
+            },
+            "zeroing": {"e7e8q", "e7e8r", "e7e8b", "e7e8n"},
+            "mats": frozenset(),
+        },
+    ):
+        coup = finale_indice.meilleur_coup_alain(board, lambda b: None)
+    assert coup == chess.Move.from_uci("e7e8q")
+
+
 # ── B. Indice : _IndiceCoordinator (calcul en arrière-plan, péremption) ─────
 
 class _FaussePartie:
