@@ -66,6 +66,17 @@ corrigés au moins une fois dans ChessCoach :
   `_finaleClearHintEtCoupDu()`) plutôt que celui qu'on pourrait attendre
   d'un simple "reste affiché pour qu'Alain puisse le rejouer" (voir
   docs/contexte/finales.md).
+- **Fin « promotion confirmée gagnante »** (issue #492, catégorie
+  "finale" SEULEMENT, jamais "mat") : juste après une promotion (Alain OU
+  l'ordinateur), si aucune fin "dure" ne la précède déjà (mat/pat propres
+  à ce coup, prioritaires) et que les tables Syzygy LOCALES (jamais le
+  service en ligne, jamais un appel moteur) confirment que le camp qui
+  vient de promouvoir gagne dans la position obtenue, la partie s'arrête
+  là, SANS la réponse de l'ordinateur (voir `_fin_promotion_confirmee`,
+  `_pousser_coup`) — une dame aussitôt reprise ou un pat ne compte alors
+  jamais comme une réussite, puisque le gain n'est confirmé qu'à cet
+  instant précis. Tables absentes/position hors périmètre (plus de 5
+  pièces) : repli silencieux, la partie continue comme avant cette issue.
 
 Notation : `san_ep()` partout (coups en anglais, prise en passant notée).
 """
@@ -73,6 +84,7 @@ Notation : `san_ep()` partout (coups en anglais, prise en passant notée).
 import chess
 
 from nicsoft.engine.board_utils import san_ep
+from nicsoft.modes.finales import syzygy_tables
 
 # Raisons de fin de partie (voir etat_fin_partie) — décidée par ce module
 # seul, jamais par chess.Board.outcome(claim_draw=True) (qui traiterait la
@@ -82,6 +94,17 @@ RAISON_PAT = "pat"
 RAISON_MATERIEL_INSUFFISANT = "materiel_insuffisant"
 RAISON_TRIPLE_REPETITION = "triple_repetition"
 RAISON_75_COUPS = "75_coups"
+# Issue #492 : promotion confirmée gagnante par les tables Syzygy locales
+# (voir _fin_promotion_confirmee ci-dessous) — jamais produite pour une
+# finale de catégorie "mat" (voir PartieFinale._categorie).
+RAISON_PROMOTION = "promotion"
+
+_NOM_PIECE_PROMUE = {
+    chess.QUEEN: "dame",
+    chess.ROOK: "tour",
+    chess.BISHOP: "fou",
+    chess.KNIGHT: "cavalier",
+}
 
 
 def camp_depuis_str(camp: str) -> bool:
@@ -152,6 +175,36 @@ def etat_fin_partie(board: chess.Board) -> dict | None:
     return None
 
 
+def _fin_promotion_confirmee(board: chess.Board, promotion: int) -> dict | None:
+    """Issue #492 : `board` = position obtenue juste après une promotion
+    (camp adverse au trait, aucune fin "dure" déjà détectée par
+    etat_fin_partie — l'appelant ne doit jamais appeler cette fonction
+    sinon). Sonde les tables Syzygy LOCALES SEULES (jamais le service en
+    ligne, jamais un appel moteur) : retourne la fin de partie si elles
+    confirment que le camp qui vient de promouvoir GAGNE dans cette
+    position précise, sinon None (tables absentes, position hors
+    périmètre, ou gain non confirmé — nulle ou perte, ex. une dame
+    aussitôt prise par le roi adverse n'est alors jamais une réussite) :
+    la partie continue alors normalement, comme avant cette issue.
+
+    `probe_dtz` est du point de vue du camp AU TRAIT dans `board`, donc
+    l'ADVERSAIRE du camp qui vient de promouvoir (voir syzygy_tables.py) —
+    négatif : ce camp au trait PERD, donc le camp qui a promu GAGNE."""
+    dtz = syzygy_tables.probe_dtz(board)
+    if dtz is None or dtz >= 0:
+        return None
+    camp_qui_a_promu = not board.turn
+    return {
+        "gagnant": camp_vers_str(camp_qui_a_promu),
+        "raison": RAISON_PROMOTION,
+        # Jamais "dame" en dur (#492) : la même règle vaut pour une
+        # promotion en tour/fou/cavalier — repli "dame" uniquement
+        # défensif (ne devrait jamais arriver, promotion toujours l'une
+        # des quatre, move.promotion déjà vérifié non None par l'appelant).
+        "piece_promue": _NOM_PIECE_PROMUE.get(promotion, "dame"),
+    }
+
+
 class PartieFinale:
     """Une partie de finale en cours — voir docstring de module pour le
     détail des règles appliquées. `jouer_fn(board) -> chess.Move | None` est
@@ -160,6 +213,7 @@ class PartieFinale:
 
     def __init__(
         self, fen: str, camp_alain: str, camps_inverses: bool, jouer_fn, juger_coup_fn=None,
+        categorie: str = "finale",
     ) -> None:
         # Conservé pour "Camps inversés" (issue #484) : relance la finale
         # depuis cette même position de départ, jamais recalculé depuis
@@ -178,6 +232,10 @@ class PartieFinale:
         self._camp_alain_base = camp_depuis_str(camp_alain)
         self.camps_inverses = bool(camps_inverses)
         self._jouer_fn = jouer_fn
+        # Issue #492 : "finale" (défaut) ou "mat" — seule "finale" applique
+        # la fin "promotion confirmée gagnante" (voir _pousser_coup), jamais
+        # "mat" (le but y est le mat lui-même, pas la promotion).
+        self._categorie = categorie
         # Issue #489 : juger_coup_fn(fen_avant, move) -> dict | None — None
         # par défaut (jamais aucun jugement), pour les appelants/tests
         # antérieurs à cette issue qui ne le fournissent pas.
@@ -241,10 +299,18 @@ class PartieFinale:
 
     def _pousser_coup(self, move: chess.Move, jugement: dict | None = None) -> None:
         san = san_ep(self.board, move)
+        promotion = move.promotion
         self.board.push(move)
         self.coups_san.append(san)
         self.coup_du.append(jugement)
         self.fin = etat_fin_partie(self.board)
+        # Issue #492 : seulement si aucune fin "dure" (mat/pat/...) n'a déjà
+        # la priorité (voir docstring de module), seulement pour la
+        # catégorie "finale" (jamais "mat"), et seulement si CE coup est
+        # bien une promotion — _fin_promotion_confirmee ne sonde jamais
+        # inutilement sinon.
+        if self.fin is None and promotion is not None and self._categorie == "finale":
+            self.fin = _fin_promotion_confirmee(self.board, promotion)
         self._mettre_a_jour_cinquante_coups()
 
     def _mettre_a_jour_cinquante_coups(self) -> None:
@@ -408,8 +474,10 @@ def nouvelle_partie(
     entree_finale: dict, camps_inverses: bool, jouer_fn, juger_coup_fn=None,
 ) -> PartieFinale:
     """Construit une PartieFinale à partir d'une entrée de bibliothèque
-    (nicsoft.modes.finales.finales.get_finales(), champs "fen"/"camp_alain")
-    — voir PartieFinale pour le détail des règles appliquées."""
+    (nicsoft.modes.finales.finales.get_finales(), champs "fen"/"camp_alain",
+    "categorie" optionnelle — "finale" par défaut, voir finales.py) — voir
+    PartieFinale pour le détail des règles appliquées."""
     return PartieFinale(
         entree_finale["fen"], entree_finale["camp_alain"], camps_inverses, jouer_fn, juger_coup_fn,
+        categorie=entree_finale.get("categorie", "finale"),
     )
