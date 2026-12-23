@@ -43,6 +43,13 @@
        d'éval du labo, rangée supplémentaire des exercices). */
     #screen-exercice-running        { --bd-vw-offset: 43.75rem; --bd-vh-offset: 13.75rem; }
     #screen-labo                    { --bd-vw-offset: 48.75rem; --bd-vh-offset: 11.875rem; }
+    /* #screen-finale-np (issue #505) : titre + bouton Retour, PUIS la
+       rangée "Placer les pièces"/"Importer un PGN" (toujours visible,
+       même une position déjà posée/importée affichée en dessous) — une
+       rangée de plus que le schéma par défaut (barre d'appli + padding du
+       flex + titre + cette rangée ≈ 18.75rem mesurés à 1912×958/2490×1290/
+       1366×768), sinon l'échiquier déborderait sous la fenêtre. */
+    #screen-finale-np               { --bd-vh-offset: 18.75rem; }
     /* #screen-finale-playing (issue #498, panneaux élargis par #501) : PAS
        d'override ici — colonne gauche (18rem) + colonne droite (23rem) +
        2 écarts fixes (1.75rem) + le padding du flex (47rem au total, voir
@@ -56,13 +63,15 @@
 
     /* Taille calculée — héritée par tous les descendants */
     #screen-game, .screen-board-layout, #screen-finale-playing,
-    #screen-retrans-game, #screen-exercice-running, #screen-labo, #screen-opening-explorer-play {
+    #screen-retrans-game, #screen-exercice-running, #screen-labo, #screen-opening-explorer-play,
+    #screen-finale-np {
       --bd-size: clamp(var(--bd-min), calc(100vh - var(--bd-vh-offset)), min(calc(100vw - var(--bd-vw-offset)), var(--bd-max)));
     }
     /* res-small : colonne unique, contrainte vh inutile (défilement naturel) */
     .res-small #screen-game, .res-small .screen-board-layout, .res-small #screen-finale-playing,
     .res-small #screen-retrans-game, .res-small #screen-labo,
-    .res-small #screen-exercice-running, .res-small #screen-opening-explorer-play {
+    .res-small #screen-exercice-running, .res-small #screen-opening-explorer-play,
+    .res-small #screen-finale-np {
       --bd-size: min(calc(100vw - var(--bd-vw-offset)), var(--bd-max));
     }
 

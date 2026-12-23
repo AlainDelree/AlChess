@@ -128,13 +128,13 @@ function _npRenderPartiesListe(data) {
       joueurs.textContent = `${p.blancs || "?"} – ${p.noirs || "?"} (${p.nb_coups})`;
       row.appendChild(joueurs);
     } else {
-      // Texte déjà en français, produit par finale_pgn_import.py (fichier
-      // n'appartenant pas à ce découpage — jamais i18n, voir docstring du
-      // module) — textContent uniquement, jamais innerHTML (point venu
-      // d'un PGN quelconque).
+      // `p.erreur` (finale_pgn_import.py, module générique partagé —
+      // jamais modifié ici, voir sa docstring) est un diagnostic déjà en
+      // français, jamais traduit : seul un libellé i18n générique est
+      // montré à l'écran (règle absolue i18n) — textContent uniquement.
       const err = document.createElement("span");
       err.style.cssText = "color:#e94560; font-size:0.8rem;";
-      err.textContent = p.erreur || "";
+      err.textContent = t("finales.np.erreur.partie_invalide");
       row.appendChild(err);
     }
     list.appendChild(row);
