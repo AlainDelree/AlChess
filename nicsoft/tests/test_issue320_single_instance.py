@@ -319,9 +319,9 @@ def test_integration_serveur_de_test_ignore_vrai_serveur_au_menu(tmp_path):
         )
         assert proc_test.poll() is None, "le serveur de test aurait dû rester actif"
     finally:
-        _kill_process(proc_reel)
+        _kill_process(proc_reel, queue_reel)
         if proc_test is not None:
-            _kill_process(proc_test)
+            _kill_process(proc_test, queue_test)
 
 
 # ── Identification par ligne de commande (jamais par le seul nom) ─────────────
@@ -407,6 +407,6 @@ def test_integration_deuxieme_instance_remplace_la_premiere_restee_au_menu(tmp_p
         # la seconde — par son PID exact (proc1.wait réussit, pas de timeout).
         assert proc1.wait(timeout=10) == 0
     finally:
-        _kill_process(proc1)
+        _kill_process(proc1, queue1)
         if proc2 is not None:
-            _kill_process(proc2)
+            _kill_process(proc2, queue2)

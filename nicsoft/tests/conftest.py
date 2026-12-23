@@ -193,9 +193,17 @@ def _popen_with_skip_board(*args, **kwargs):
     # comportement single-instance, PAS le filet, dans un dossier déjà
     # isolé) démontre qu'il a conscience de l'isolation : rien n'est ajouté
     # dans ce cas, pour ne pas fausser ce que le test vérifie réellement.
-    if _is_alchess_server_launch(args) and "ALCHESS_DIR" not in env:
-        env["ALCHESS_DIR"] = _fresh_isolated_alchess_dir()
-        env.setdefault("ALCHESS_SKIP_SINGLE_INSTANCE", "1")
+    if _is_alchess_server_launch(args):
+        if "ALCHESS_DIR" not in env:
+            env["ALCHESS_DIR"] = _fresh_isolated_alchess_dir()
+            env.setdefault("ALCHESS_SKIP_SINGLE_INSTANCE", "1")
+        # Issue #494 : si le SIGABRT sporadique signalé en production se
+        # reproduit pendant les tests, PYTHONFAULTHANDLER=1 fait écrire à
+        # Python une pile C avant de s'arrêter — sinon aucune trace
+        # exploitable (constaté lors du plantage du 23/12/2026). Un seul
+        # endroit pour tout sous-processus serveur AlChess lancé par les
+        # tests, plutôt qu'une variable à répéter dans chaque test.
+        env.setdefault("PYTHONFAULTHANDLER", "1")
     kwargs["env"] = env
     return _ORIGINAL_POPEN(*args, **kwargs)
 

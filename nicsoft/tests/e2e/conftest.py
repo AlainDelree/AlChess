@@ -7,6 +7,7 @@ import os
 import queue
 import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -135,17 +136,64 @@ def _start_line_reader(stream):
     return line_queue
 
 
-def _kill_process(proc):
-    """Arrête `proc` par son PID exact : terminate(), puis kill() si le
-    process ne répond pas dans les quelques secondes qui suivent."""
-    if proc.poll() is not None:
+# Signaux de plantage (issue #494) — jamais l'arrêt forcé volontaire d'un
+# test (terminate() -> SIGTERM -> code 0 côté AlChess, qui l'intercepte et
+# se ferme proprement ; ou kill() -> SIGKILL -> code -9, accepté).
+_CRASH_SIGNALS = {-signal.SIGABRT: "SIGABRT", -signal.SIGSEGV: "SIGSEGV"}
+
+
+def _drain_available_lines(line_queue, max_lines=20):
+    """Vide ce qui est immédiatement disponible dans `line_queue` (jamais
+    bloquant — n'attend jamais une ligne qui ne viendra pas) pour inclure
+    les dernières lignes de sortie du serveur dans un message d'échec."""
+    if line_queue is None:
+        return []
+    lines = []
+    while True:
+        try:
+            line = line_queue.get_nowait()
+        except queue.Empty:
+            break
+        if line is None:
+            break
+        lines.append(line)
+    return lines[-max_lines:]
+
+
+def _assert_no_crash_signal(proc, line_queue=None):
+    """Point commun (issue #494), appelé uniquement par `_kill_process` —
+    jamais à recopier dans chaque test : si le serveur AlChess arrêté s'est
+    en réalité terminé par SIGABRT/SIGSEGV (le plantage sporadique signalé
+    en production, #337/#494, jamais reproduit sous test à ce jour) plutôt
+    que par un arrêt normal ou un arrêt forcé volontaire du test, fait
+    échouer le test avec les dernières lignes de sortie du serveur."""
+    returncode = getattr(proc, "returncode", None)
+    if returncode not in _CRASH_SIGNALS:
         return
-    proc.terminate()
-    try:
-        proc.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait(timeout=5)
+    lignes = _drain_available_lines(line_queue)
+    derniere = "".join(lignes) or "(aucune sortie récente capturée)"
+    raise AssertionError(
+        f"Serveur AlChess arrêté par {_CRASH_SIGNALS[returncode]} "
+        f"(code {returncode}) — plantage interpréteur probable (voir "
+        f"issues #337/#494), pas un arrêt normal ni un arrêt forcé "
+        f"volontaire du test. Dernières lignes de sortie :\n{derniere}"
+    )
+
+
+def _kill_process(proc, line_queue=None):
+    """Arrête `proc` par son PID exact : terminate(), puis kill() si le
+    process ne répond pas dans les quelques secondes qui suivent. Vérifie
+    ensuite, dans tous les cas (déjà arrêté tout seul, arrêté par
+    terminate(), ou forcé par kill()), que l'arrêt ne cache pas un
+    plantage SIGABRT/SIGSEGV — voir _assert_no_crash_signal."""
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+    _assert_no_crash_signal(proc, line_queue)
 
 
 def wait_for_server_url(proc, line_queue, timeout_s=STARTUP_TIMEOUT_S):
@@ -234,6 +282,7 @@ def server_url(tmp_path_factory):
         env=env,
     )
 
+    line_queue = None
     try:
         line_queue = _start_line_reader(proc.stdout)
         try:
@@ -252,14 +301,14 @@ def server_url(tmp_path_factory):
                 pass  # boucle de polling pendant le démarrage du serveur de test
             time.sleep(0.3)
         if not ready:
-            _kill_process(proc)
+            _kill_process(proc, line_queue)
             pytest.fail(f"Serveur AlChess démarré ({url}) mais ne répond jamais 200")
 
         yield url
     finally:
         # Finaliseur : le serveur est arrêté dans tous les cas (succès,
         # échec de démarrage, exception dans un test) — issue #312.
-        _kill_process(proc)
+        _kill_process(proc, line_queue)
 
 
 @pytest.fixture(scope="session")

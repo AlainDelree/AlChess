@@ -84,12 +84,12 @@ def serveur_dedie(tmp_path_factory):
                 pass
             time.sleep(0.3)
         if not ready:
-            _kill_process(proc)
+            _kill_process(proc, line_queue)
             pytest.fail(f"Serveur AlChess démarré ({url}) mais ne répond jamais 200")
 
         yield url
     finally:
-        _kill_process(proc)
+        _kill_process(proc, line_queue)
 
 
 def test_demarrage_sans_erreur_js_et_overlay_masque(page, serveur_dedie):

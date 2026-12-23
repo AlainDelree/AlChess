@@ -237,16 +237,105 @@ def _ensure_modem_manager_restarted():
     _start_modem_manager()
 
 
+_exit_lock = threading.Lock()
+_exit_in_progress = False
+
+# Marge large par rapport au coût réel du nettoyage (ModemManager est déjà
+# borné à 5s côté subprocess, voir platform_utils.py) — ce filet ne sert
+# qu'à garantir la fermeture si un callback atexit futur, inconnu
+# aujourd'hui, venait un jour à bloquer.
+_FORCE_EXIT_TIMEOUT_S = 15.0
+
+
+def _arm_force_exit_watchdog(exit_code):
+    """Filet d'arrière-plan (#494) : force la sortie après
+    _FORCE_EXIT_TIMEOUT_S si jamais un callback de nettoyage restait
+    bloqué. Fonction séparée (plutôt qu'inline dans _finalize_and_exit)
+    pour pouvoir être neutralisée par les tests sans jamais laisser un vrai
+    fil tourner en arrière-plan au-delà de la durée du test."""
+    def _watchdog():
+        time.sleep(_FORCE_EXIT_TIMEOUT_S)
+        os._exit(exit_code)
+    threading.Thread(target=_watchdog, daemon=True).start()
+
+
+def _finalize_and_exit(exit_code, turn_off_leds=False):
+    """Point de sortie unique d'un arrêt NORMAL du programme (SIGTERM,
+    SIGHUP, Ctrl+C, fermeture 30s après la dernière page — cette dernière
+    passant par un SIGTERM à soi-même, voir server.py::on_disconnect — et
+    action menu "quit") — issue #494.
+
+    Exécute tout le nettoyage actuel une seule fois (LEDs si demandé, puis
+    tout callback atexit déjà enregistré : relance ModemManager, marqueur
+    d'instance unique...), vide les tampons journal/sortie standard, PUIS
+    quitte le processus par os._exit() — sans jamais repasser par la
+    fermeture normale de l'interpréteur. Hypothèse NON PROUVÉE (#337, #494) :
+    un fil daemon (ex. threads OpenBLAS/numpy) qui disparaît pendant cette
+    fermeture d'interpréteur peut détenir le verrou d'un flux (sortie
+    standard, fichier journal) et provoquer l'auto-arrêt SIGABRT de Python
+    3.12 constaté par endroits. os._exit() n'est appelé qu'ici, en tout
+    dernier, depuis le fil principal, après le nettoyage — jamais depuis un
+    fil daemon (ce que #337 avait justement retiré).
+
+    Protégé par verrou+drapeau : un second signal reçu pendant le nettoyage
+    ne relance pas un second nettoyage concurrent — il voit le drapeau déjà
+    posé et revient aussitôt, laissant le nettoyage en cours aller jusqu'au
+    bout. Une erreur dans un callback atexit est journalisée puis ignorée
+    (le nettoyage suivant continue) ; un filet d'arrière-plan force la
+    sortie après _FORCE_EXIT_TIMEOUT_S si jamais un callback restait bloqué,
+    pour qu'un blocage de nettoyage n'empêche jamais la fermeture.
+
+    Une vraie exception non gérée, elle, ne passe PAS par ici : elle
+    continue de traverser normalement (sys.excepthook, code de sortie
+    d'erreur), jamais masquée par cet arrêt."""
+    global _exit_in_progress
+    with _exit_lock:
+        if _exit_in_progress:
+            return
+        _exit_in_progress = True
+
+    _arm_force_exit_watchdog(exit_code)
+
+    if turn_off_leds:
+        nl = gm.get_nl_inst_ref()
+        if nl is not None:
+            try:
+                nl.turn_off_all_leds()
+            except ValueError as e:
+                # nettoyage best-effort en fin de programme — ValueError : course possible
+                # entre ce vidage de _led_queue et le thread _led_worker_loop qui consomme
+                # la même queue (task_done() appelé en double, cf. driver.py ~l.234).
+                logger.debug("extinction des LEDs best-effort échouée : %s", e)
+
+    try:
+        atexit._run_exitfuncs()
+    except Exception:
+        logging.getLogger("niclink").exception(
+            "Erreur pendant le nettoyage de fin de programme (ignorée — la fermeture continue)"
+        )
+
+    try:
+        logging.shutdown()
+    except Exception:
+        pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+
+    os._exit(exit_code)
+
+
 def _handle_termination_signal(signum, frame):
     """SIGTERM (arrêt du processus) / SIGHUP (fermeture du terminal) :
-    relance ModemManager puis termine proprement. Enregistré uniquement
-    dans main() — jamais à l'import de ce module (ex. tests, sous-process
-    d'un autre outil)."""
+    relance ModemManager (via atexit, dans _finalize_and_exit) puis termine
+    proprement. Enregistré uniquement dans main() — jamais à l'import de ce
+    module (ex. tests, sous-process d'un autre outil)."""
     logging.getLogger("niclink").info(
         f"Signal de terminaison reçu ({signum}) — relance ModemManager puis arrêt."
     )
-    _ensure_modem_manager_restarted()
-    sys.exit(0)
+    _finalize_and_exit(0)
 
 
 def _register_modem_manager_shutdown_handlers():
@@ -647,16 +736,7 @@ def _handle_menu_action(action):
         set_app_state("menu")
     elif atype == "quit":
         print("\nAu revoir !")
-        nl = gm.get_nl_inst_ref()
-        if nl is not None:
-            try: nl.turn_off_all_leds()
-            except ValueError as e:
-                # nettoyage best-effort en fin de programme — ValueError : course possible
-                # entre ce vidage de _led_queue et le thread _led_worker_loop qui consomme
-                # la même queue (task_done() appelé en double, cf. driver.py ~l.234).
-                logger.debug("extinction des LEDs best-effort échouée : %s", e)
-        _ensure_modem_manager_restarted()
-        sys.exit(0)
+        _finalize_and_exit(0, turn_off_leds=True)
 
 
 def main():
@@ -699,16 +779,7 @@ def main():
                 send_event("unexpected_error", {"message_key": "toast.erreur_inattendue"})
     except KeyboardInterrupt:
         print("\nAu revoir !")
-        nl = gm.get_nl_inst_ref()
-        if nl is not None:
-            try: nl.turn_off_all_leds()
-            except ValueError as e:
-                # nettoyage best-effort en fin de programme — ValueError : course possible
-                # entre ce vidage de _led_queue et le thread _led_worker_loop qui consomme
-                # la même queue (task_done() appelé en double, cf. driver.py ~l.234).
-                logger.debug("extinction des LEDs best-effort échouée : %s", e)
-        _ensure_modem_manager_restarted()
-        sys.exit(0)
+        _finalize_and_exit(0, turn_off_leds=True)
 
 
 if __name__ == "__main__":
