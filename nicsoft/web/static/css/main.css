@@ -43,25 +43,23 @@
        d'éval du labo, rangée supplémentaire des exercices). */
     #screen-exercice-running        { --bd-vw-offset: 43.75rem; --bd-vh-offset: 13.75rem; }
     #screen-labo                    { --bd-vw-offset: 48.75rem; --bd-vh-offset: 11.875rem; }
-    /* Issue #496, étape 4a : deuxième colonne de réglages (9rem + 0.75rem
-       d'écart) uniquement quand elle est effectivement affichée en colonne
-       séparée (html.finale-2col, index.html — à partir de 1920px de large,
-       exactement la résolution à laquelle l'échiquier doit rester
-       inchangé) ; en dessous, une seule colonne (même ordre) et le budget
-       PAR DÉFAUT (47.5rem, comme avant cette issue) s'applique, donc aucun
-       changement de taille d'échiquier tant que les deux colonnes ne sont
-       pas côte à côte. Valeur vérifiée par calcul (voir le rapport final) :
-       échiquier strictement identique à 1920×1080 par rapport à avant
-       cette issue. */
-    html.finale-2col #screen-finale-playing { --bd-vw-offset: 57.25rem; }
+    /* #screen-finale-playing (issue #498) : PAS d'override ici — colonne
+       gauche (15rem) + colonne droite (18.75rem) + 2 gaps + le padding du
+       grid (38.75rem au total, voir .finale-col-left/.finale-col-right
+       ci-dessous) restent sous le budget PAR DÉFAUT (47.5rem/12.5rem,
+       même structure de rangées que #screen-pos-init autour de l'échiquier)
+       — échiquier donc strictement identique aux autres écrans à offset par
+       défaut à 1920×1080/1912×958/1366×768, comme l'exige l'issue.
+       Remplace l'ancien --bd-vw-offset dédié (57.25rem, html.finale-2col)
+       de #496, supprimé avec cette classe (voir index.html). */
 
     /* Taille calculée — héritée par tous les descendants */
-    #screen-game, .screen-board-layout,
+    #screen-game, .screen-board-layout, #screen-finale-playing,
     #screen-retrans-game, #screen-exercice-running, #screen-labo, #screen-opening-explorer-play {
       --bd-size: clamp(var(--bd-min), calc(100vh - var(--bd-vh-offset)), min(calc(100vw - var(--bd-vw-offset)), var(--bd-max)));
     }
     /* res-small : colonne unique, contrainte vh inutile (défilement naturel) */
-    .res-small #screen-game, .res-small .screen-board-layout,
+    .res-small #screen-game, .res-small .screen-board-layout, .res-small #screen-finale-playing,
     .res-small #screen-retrans-game, .res-small #screen-labo,
     .res-small #screen-exercice-running, .res-small #screen-opening-explorer-play {
       --bd-size: min(calc(100vw - var(--bd-vw-offset)), var(--bd-max));
@@ -420,6 +418,20 @@
       display: none;
       flex: 1;
       grid-template-columns: 13.75rem minmax(0, 1fr) 23.75rem;
+      gap: 1.25rem;
+      padding: 1rem 1.25rem;
+      width: 100%;
+      max-width: 100vw;
+      align-items: start;
+      overflow: hidden;
+    }
+    /* Issue #498 : étape d'entraînement à gauche, jeu + aides à droite
+       (.finale-col-right, voir plus bas) — même schéma de grille que les
+       autres écrans de jeu à 3 colonnes ci-dessus/dessous. */
+    #screen-finale-playing {
+      display: none;
+      flex: 1;
+      grid-template-columns: 15rem minmax(0, 1fr) 18.75rem;
       gap: 1.25rem;
       padding: 1rem 1.25rem;
       width: 100%;
@@ -1456,9 +1468,23 @@
     .res-small .menu-btn-wrap:nth-child(even) .menu-btn-desc::after { display: none; }
     .res-small .screen-board-layout,
     .res-small #screen-game,
+    .res-small #screen-finale-playing,
     .res-small #screen-exercice-running,
     .res-small #screen-labo,
     .res-small #screen-opening-explorer-play { grid-template-columns: 1fr !important; padding: 0.625rem !important; }
+    /* Issue #498, point 7 : fenêtre trop étroite pour les deux panneaux —
+       un seul panneau, dans l'ordre boutons pour quitter/nom/messages/
+       Reprendre/coups (.finale-card-jeu), échiquier, étape (.finale-col-
+       left), aides (.finale-card-aides). .finale-col-right (wrapper flou
+       de droite, voir plus bas) disparaît de l'arbre de boîtes
+       (display:contents) pour que ses deux cartes redeviennent des enfants
+       directs de la grille, réordonnables indépendamment l'une de l'autre
+       par "order" — sans cela, "jeu" et "aides" resteraient soudés. */
+    .res-small #screen-finale-playing .finale-col-right  { display: contents; }
+    .res-small #screen-finale-playing .finale-card-jeu   { order: 1; }
+    .res-small #screen-finale-playing .finale-col-center { order: 2; }
+    .res-small #screen-finale-playing .finale-col-left   { order: 3; max-height: none; overflow: visible; }
+    .res-small #screen-finale-playing .finale-card-aides { order: 4; }
     .res-small #left-panel             { width: 100%; }
     .res-small #panel                  { width: 100%; }
 
@@ -1508,15 +1534,19 @@
    jamais les boutons sous elle (jamais display:none, piloté par JS via
    finaleMarkReflexion dans app_finales.js). */
 .finale-reflexion { font-size: 0.82rem; font-style: italic; color: #3a5a7a; margin: 0.2rem 0; min-height: 1.2em; visibility: hidden; }
-/* Zone de messages de l'écran Finales (issue #496, étape 4a, point 3) :
-   hauteur minimale réservée pour que les boutons placés après ELLE ne
-   bougent jamais, quel que soit le message affiché dedans (réflexion/50
-   coups/fin de partie/commentaire de démonstration — chacun garde son
-   propre display:none individuel, c'est le min-height du conteneur qui
-   empêche tout déplacement) ; hauteur maximale + défilement interne pour
-   qu'un commentaire de démonstration un peu long ne pousse jamais, lui,
-   les boutons (point 8 — "long comments scroll"). */
-.finale-messages { min-height: 4.5rem; max-height: 10rem; overflow-y: auto; margin-bottom: 0.5rem; }
+/* Zone de messages de l'écran Finales (issue #496, étape 4a, point 3 ;
+   hauteur FIXE depuis #498, point 4) : un min-height/max-height laissait
+   la zone grandir entre les deux bornes selon le message réellement
+   affiché (ex. le bandeau des 50 coups, plus haut que le seul indicateur
+   de réflexion qu'il réservait) — "Reprendre mon coup" et les coups
+   placés après se décalaient alors à chaque apparition, en violation du
+   point 4 (reproduit par test_boutons_et_aides_immobiles_quand_un_
+   message_apparait, test_issue498_finale_layout_e2e.py). Hauteur fixe +
+   défilement interne : plus aucune variation possible, quel que soit le
+   message affiché dedans (réflexion/50 coups/fin de partie/commentaire de
+   démonstration — chacun garde son propre display:none individuel) ni sa
+   longueur (point 8 — "long comments scroll"). */
+.finale-messages { height: 10rem; overflow-y: auto; margin-bottom: 0.5rem; }
 .finale-demo-commentaire { color: #1a2a3a; font-size: 0.85rem; line-height: 1.4; margin: 0.3rem 0; }
 /* Navigation de démonstration (issue #496, point 8) : même motif que
    .labo-pgn-nav-btns (boutons répartis à largeur égale). */
@@ -1529,11 +1559,17 @@
 .finale-etape-item { margin-bottom: 0.75rem; }
 .finale-ligne-menu label { display: block; font-size: 0.8rem; color: #3a5a7a; margin-bottom: 0.2rem; }
 .finale-ligne-select { width: 100%; font-size: 0.8rem; }
-/* Liste des coups de l'écran Finales (issue #487) : hauteur limitée avec
-   défilement interne (scrollTop porté au dernier coup par
-   finaleRenderMoves, app_finales.js) — les réglages placés après dans le
-   panneau ne descendent jamais au fil de la partie. */
-.finale-moves-list { max-height: 7rem; overflow-y: auto; margin-bottom: 0.75rem; }
+/* Liste des coups de l'écran Finales (issue #487 ; hauteur FIXE depuis
+   #498, point 4 — même raison que .finale-messages ci-dessus : un simple
+   max-height laisse la liste grandir de 0 jusqu'à cette borne à mesure que
+   la partie avance, ce qui pousse la carte "Aides" voisine
+   (.finale-card-aides, .finale-col-right) vers le bas à chaque coup
+   joué — reproduit par test_boutons_et_aides_immobiles_quand_la_liste_
+   des_coups_sallonge, test_issue498_finale_layout_e2e.py). Défilement
+   interne (scrollTop porté au dernier coup par finaleRenderMoves,
+   app_finales.js) : la carte "Aides" ne descend donc plus jamais au fil
+   de la partie. */
+.finale-moves-list { height: 7rem; overflow-y: auto; margin-bottom: 0.75rem; }
 /* Aides de l'écran Finales (issue #487) : une case + une courte
    explication grisée dessous — même teinte foncée que .finale-reflexion/
    .outil-desc ci-dessus (contraste WCAG déjà validé sur le fond clair
@@ -1605,21 +1641,34 @@
    que le panneau garde une taille stable au lieu de suivre le contenu de
    sa carte (qui a elle-même width:100% — sinon rétrécissement en cascade). */
 .pos-init-panel { display: flex; flex-direction: column; gap: 1rem; width: 18.75rem; flex-shrink: 0; }
-/* Écran Finales (issue #496, étape 4a) : panneau à deux colonnes (jeu /
-   réglages) — .pos-init-panel garde sa largeur fixe PARTOUT AILLEURS
-   (.pos-init-panel ci-dessus, partagée avec d'autres écrans, jamais
-   touchée en dur) ; seul cet écran la laisse suivre ses deux colonnes
-   internes. Une seule colonne par défaut (même ordre que la disposition en
-   deux colonnes, point 2 du plan) ; .finale-panel-cols passe en ligne
-   seulement à partir de 1920px de large (html.finale-2col, index.html),
-   avec une colonne de réglages alors plus étroite (9rem) — la colonne
-   d'origine du jeu, elle, garde toujours 18.75rem (inchangée). */
-#screen-finale-playing .pos-init-panel { width: auto; }
-.finale-panel-cols { display: flex; flex-direction: column; gap: 1rem; }
-.finale-panel-col-jeu { width: 18.75rem; }
-.finale-panel-col-reglages { width: 18.75rem; }
-html.finale-2col .finale-panel-cols { flex-direction: row; align-items: flex-start; gap: 0.75rem; }
-html.finale-2col .finale-panel-col-reglages { width: 9rem; }
+/* Écran Finales (issue #498) : grille à 3 colonnes (voir #screen-finale-
+   playing, plus haut), .pos-init-board-col réutilisée telle quelle pour la
+   colonne centrale (même structure de rangées que #screen-pos-init autour
+   de l'échiquier — voir docs/contexte/interface.md) ; min-width:0 ajouté
+   SEULEMENT ici (jamais sur la règle .pos-init-board-col partagée
+   ci-dessus, qui reste en display:flex ailleurs) pour qu'elle se comprime
+   correctement dans sa piste de grille. Remplace la disposition en deux
+   colonnes toutes deux à droite de l'échiquier de #496
+   (.finale-panel-cols/.finale-panel-col-jeu/.finale-panel-col-reglages,
+   supprimées — panneau de réglages à 9rem devenu trop étroit, débordait à
+   1912×958). */
+#screen-finale-playing .pos-init-board-col { min-width: 0; }
+/* Colonne de gauche : étape d'entraînement (point 1 du plan) — défilement
+   interne si une future étape supplémentaire dépasse la hauteur
+   disponible (jamais la page, point 6). */
+.finale-col-left {
+  display: flex; flex-direction: column; gap: 0.75rem;
+  max-height: calc(100vh - 5.75rem); overflow-y: auto;
+}
+.finale-col-center { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 0; }
+/* Colonne de droite : deux cartes empilées (jeu, aides) qui défilent
+   ENSEMBLE si la hauteur manque (point 6) — jamais chacune de son côté,
+   pour ne jamais faire bouger les aides indépendamment du jeu. */
+.finale-col-right { display: flex; flex-direction: column; gap: 1rem; max-height: calc(100vh - 5.75rem); overflow-y: auto; }
+/* Boutons de sortie tout en haut du panneau de jeu (point 2), à l'écart
+   des boutons de jeu (reprendre/coups) par la marge sous ce bloc — côte à
+   côte si la largeur le permet (flex-wrap), sinon l'un sous l'autre. */
+.finale-quit-btns { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.875rem; }
 .pos-init-texte { color: #1a2a3a; font-size: 0.9rem; line-height: 1.7; margin-bottom: 1rem; }
 .pos-init-attente { display: flex; align-items: center; gap: 0.625rem; color: #2a3a4a; font-size: 0.85rem; }
 .pos-init-spinner { width: 0.875rem; height: 0.875rem; border:2px solid #e94560; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; flex-shrink: 0; }

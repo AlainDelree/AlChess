@@ -1665,7 +1665,7 @@ socket.on("app_state", (data) => {
   const finalesEl = document.getElementById("screen-finales");
   if (finalesEl) finalesEl.style.display = data.state === "finales" ? "flex" : "none";
   const finalePlayingEl = document.getElementById("screen-finale-playing");
-  if (finalePlayingEl) finalePlayingEl.style.display = data.state === "finale_playing" ? "flex" : "none";
+  if (finalePlayingEl) finalePlayingEl.style.display = data.state === "finale_playing" ? "grid" : "none";
   if (data.state === "finales") finaleRenderListes(data);
   if (data.state === "finale_playing") finaleInitPlaying(data);
 

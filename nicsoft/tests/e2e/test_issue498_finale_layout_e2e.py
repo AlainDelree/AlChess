@@ -1,0 +1,349 @@
+"""
+nicsoft/tests/e2e/test_issue498_finale_layout_e2e.py — AlChess
+
+Issue #498 (suite de #496, étape 4a) : le panneau de l'écran de jeu des
+Finales, mis en DEUX colonnes toutes deux à droite de l'échiquier par #496,
+débordait à 1912×958 (titre et bouton "Recommencer l'étape" hors cadre,
+explications sur de nombreuses lignes, aides sorties du bas de l'écran)
+pendant qu'environ 300px restaient vides à gauche de l'échiquier. Ce correctif
+répartit les réglages de part et d'autre de l'échiquier, comme l'écran des
+exercices (#screen-exercice-running) : étape d'entraînement à GAUCHE, jeu +
+aides à DROITE (deux cartes empilées, .finale-col-right).
+
+Ce test MESURE le rendu réel dans un navigateur Playwright (jamais une
+simulation de la formule CSS --bd-size) : taille de l'échiquier comparée
+PIXEL À PIXEL à un autre écran à offset par défaut (#screen-pos-init),
+absence de débordement aux 3 résolutions demandées par l'issue et dans une
+fenêtre étroite, immobilité des boutons/aides quand un message apparaît ou
+que la liste des coups s'allonge, et ordre du panneau unique replié.
+
+Technique reprise telle quelle de test_issue398_board_uniform_size_e2e.py
+(gel/dégel de "app_state" réseau, déclenchement direct des listeners
+socket.io déjà enregistrés par app.js/app_finales.js) : aucun appel réseau
+réel, aucun moteur/table Syzygy réel nécessaire pour cet écran (ALCHESS_
+FINALES_FAKE_ENGINE déjà réglé par conftest.py, de toute façon jamais
+sollicité ici puisque la partie n'est jamais réellement jouée — seuls des
+évènements "finale_etat" synthétiques sont injectés côté client).
+
+Lancer : pytest nicsoft/tests/e2e/test_issue498_finale_layout_e2e.py -v
+"""
+import pytest
+
+pytestmark = pytest.mark.slow
+
+_VIEWPORT_DEFAUT = {"width": 1400, "height": 900}
+_RESOLUTIONS = [(1920, 1080), (1912, 958), (1366, 768)]
+_LARGEUR_ETROITE = {"width": 900, "height": 900}
+
+_FEN_INIT = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+_FEN_FINALE = "7k/4N1p1/8/8/8/8/2K5/R7 w - - 0 1"
+
+
+# ── Infrastructure reprise de test_issue398 (gel/dégel "app_state", voir ce
+# fichier pour le détail des raisons) — dupliquée ici volontairement : pas de
+# module d'aide partagé entre fichiers e2e dans ce dépôt, chaque fichier
+# reste autonome. ───────────────────────────────────────────────────────────
+
+def _geler_app_state_reseau(page):
+    page.evaluate(
+        "() => {"
+        "  if (window.__appStateGele) return;"
+        "  window.__appStateGele = true;"
+        "  window.__appStateHandlersReels = socket.listeners('app_state').slice();"
+        "  socket.off('app_state');"
+        "  socket.on('app_state', (data) => {"
+        "    if (!data || !data.__test_synthetic) return;"
+        "    const propre = Object.assign({}, data);"
+        "    delete propre.__test_synthetic;"
+        "    window.__appStateHandlersReels.forEach((cb) => cb(propre));"
+        "  });"
+        "}"
+    )
+
+
+def _degeler_app_state_reseau(page):
+    page.evaluate(
+        "() => {"
+        "  if (!window.__appStateGele) return;"
+        "  socket.off('app_state');"
+        "  (window.__appStateHandlersReels || []).forEach((cb) => socket.on('app_state', cb));"
+        "  window.__appStateGele = false;"
+        "}"
+    )
+
+
+def _declencher_evenement_socket_client(page, event, data):
+    payload = data
+    if event == "app_state":
+        _geler_app_state_reseau(page)
+        payload = {**data, "__test_synthetic": True}
+    page.evaluate(
+        "([event, data]) => { "
+        "const cbs = socket.listeners(event) || []; "
+        "if (cbs.length === 0) throw new Error('aucun listener pour ' + event); "
+        "cbs.forEach((cb) => cb(data)); "
+        "}",
+        [event, payload],
+    )
+
+
+def _retour_menu(page):
+    _degeler_app_state_reseau(page)
+    page.evaluate("sendAction({type: 'back_menu'})")
+    page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
+
+
+def _sans_debordement(page):
+    return page.evaluate(
+        "() => document.documentElement.scrollWidth <= "
+        "document.documentElement.clientWidth + 1 && "
+        "document.documentElement.scrollHeight <= "
+        "document.documentElement.clientHeight + 1"
+    )
+
+
+def _box(page, selector):
+    box = page.locator(selector).bounding_box()
+    assert box is not None, f"{selector} introuvable ou invisible"
+    return box
+
+
+@pytest.fixture
+def _viewport_restaure(at_menu):
+    yield at_menu
+    _degeler_app_state_reseau(at_menu)
+    at_menu.set_viewport_size(_VIEWPORT_DEFAUT)
+
+
+def _montrer_position_initiale(page):
+    _declencher_evenement_socket_client(page, "app_state", {
+        "state": "position_initiale", "fen": _FEN_INIT,
+        "expected_fen": _FEN_INIT, "color": "white", "puzzle": False,
+    })
+    page.wait_for_selector("#screen-pos-init", state="visible", timeout=5000)
+
+
+def _etat_finale_base(etape="partie_libre", **overrides):
+    etat = {
+        "fen": _FEN_FINALE, "camp_alain": "blancs", "camp_perdant": "noirs",
+        "camps_inverses": False, "camps_inverses_modifiable": True,
+        "trait": "blancs", "camp_depart": "blancs", "fullmove_depart": 1,
+        "coups": [], "fin": None, "cinquante_coups": None, "hachures": [],
+        "coup_du": [], "dernier_coup_du": None, "etape": etape,
+        "lignes_demo": [], "ligne_demo_choisie": None, "reflexion": False,
+        "hachures_pref": True, "indice_pref": False, "coup_du_pref": True,
+        "adversaire_varie_pref": True,
+    }
+    etat.update(overrides)
+    return etat
+
+
+def _montrer_finale_playing(page, etape="partie_libre", **overrides):
+    """Affiche #screen-finale-playing sans jamais lancer de vraie partie ni
+    solliciter le serveur — "app_state" (state=finale_playing, requis par
+    app.js pour afficher l'écran et par finaleInitPlaying) puis un
+    "finale_etat" synthétique (même évènement que le serveur envoie
+    réellement, voir core/game_manager_modes/finales.py::PartieFinale.etat/
+    SessionDemo.etat) portent toute l'information nécessaire à l'affichage."""
+    _declencher_evenement_socket_client(page, "app_state", {
+        "state": "finale_playing", "nom": "Test finale",
+    })
+    page.wait_for_selector("#screen-finale-playing", state="visible", timeout=5000)
+    etat = _etat_finale_base(etape=etape, **overrides)
+    _declencher_evenement_socket_client(page, "finale_etat", etat)
+    return etat
+
+
+# ── Rule 6 : échiquier de même taille qu'un autre écran à offset par défaut,
+# aux 3 résolutions imposées par l'issue — mesure réelle, jamais la formule
+# CSS (voir test_issue398, même principe). ──────────────────────────────────
+
+@pytest.mark.parametrize("width,height", _RESOLUTIONS)
+def test_echiquier_meme_taille_quun_ecran_a_offset_par_defaut(_viewport_restaure, width, height):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": width, "height": height})
+
+    _montrer_position_initiale(page)
+    ref = _box(page, "#board-pos-init")
+    _retour_menu(page)
+
+    _montrer_finale_playing(page)
+    finale = _box(page, "#finale-board")
+
+    assert abs(finale["width"] - finale["height"]) <= 2, (
+        f"Échiquier des Finales non carré à {width}x{height}"
+    )
+    assert abs(finale["width"] - ref["width"]) <= 3, (
+        f"Échiquier des Finales ({finale['width']}px) différent de celui de "
+        f"#screen-pos-init ({ref['width']}px) à {width}x{height}"
+    )
+    assert _sans_debordement(page), f"Débordement (Finales) à {width}x{height}"
+    _retour_menu(page)
+
+
+def test_aucun_defilement_de_page_1912x958_partie_libre(_viewport_restaure):
+    """Point 6 de l'issue : à 1912x958, l'étape "Partie libre" tient sans
+    défilement de la PAGE — si la hauteur manque, c'est le panneau qui
+    défile (.finale-col-left/.finale-col-right, overflow-y:auto)."""
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1912, "height": 958})
+    _montrer_finale_playing(page, etape="partie_libre")
+    assert page.evaluate(
+        "() => document.documentElement.scrollHeight <= "
+        "document.documentElement.clientHeight + 1"
+    ), "La page défile à 1912x958 en Partie libre"
+    assert _sans_debordement(page)
+    _retour_menu(page)
+
+
+# ── Point 1/2/3 : disposition — étape à gauche, jeu+aides à droite ─────────
+
+def test_disposition_colonnes_gauche_centre_droite(_viewport_restaure):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    _montrer_finale_playing(page)
+
+    gauche = _box(page, ".finale-col-left")
+    centre = _box(page, ".finale-col-center")
+    jeu = _box(page, ".finale-card-jeu")
+    aides = _box(page, ".finale-card-aides")
+
+    assert gauche["x"] < centre["x"] < jeu["x"], (
+        "Ordre des colonnes attendu : étape (gauche) / échiquier / jeu+aides (droite)"
+    )
+    # Jeu (quitter/nom/messages/reprendre/coups) au-dessus des aides, même
+    # colonne (point 3).
+    assert abs(jeu["x"] - aides["x"]) <= 1
+    assert jeu["y"] < aides["y"]
+
+    # Ordre interne de la carte "jeu" (point 2) : quitter, nom, messages,
+    # reprendre, coups.
+    quit_btns = _box(page, ".finale-quit-btns")
+    titre = _box(page, "#finale-playing-titre")
+    messages = _box(page, "#finale-messages")
+    reprendre = _box(page, "#finale-reprendre-btn")
+    coups_h3 = page.locator("xpath=//*[@id=\"finale-moves-list\"]/preceding-sibling::h3[1]").bounding_box()
+    assert quit_btns["y"] < titre["y"] < messages["y"] < reprendre["y"] < coups_h3["y"]
+
+    # Ordre interne de la carte "étape" (point 1) : titre, étape,
+    # camps-inversés, recommencer.
+    etape_titre = _box(page, ".finale-col-left h2")
+    etape_items = _box(page, "#finale-etape-demonstration")
+    camps_inv = _box(page, ".finale-camps-inverses-item")
+    recommencer = _box(page, "#finale-recommencer-etape-btn")
+    assert etape_titre["y"] < etape_items["y"] < camps_inv["y"] < recommencer["y"]
+
+    _retour_menu(page)
+
+
+# ── Point 4 : aucun déplacement pendant le jeu ──────────────────────────────
+
+def test_boutons_et_aides_immobiles_quand_un_message_apparait(_viewport_restaure):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1366, "height": 768})
+    _montrer_finale_playing(page, etape="partie_libre")
+
+    avant_reprendre = _box(page, "#finale-reprendre-btn")
+    avant_aides = _box(page, ".finale-card-aides")
+    avant_coups_h3 = page.locator("xpath=//*[@id=\"finale-moves-list\"]/preceding-sibling::h3[1]").bounding_box()
+
+    # Un message (règle des 50 coups) apparaît dans la zone réservée
+    # (#finale-messages, min-height) — rien après elle ne doit bouger.
+    _declencher_evenement_socket_client(page, "finale_etat", _etat_finale_base(
+        etape="partie_libre",
+        cinquante_coups={"type": "proposition"},
+    ))
+
+    apres_reprendre = _box(page, "#finale-reprendre-btn")
+    apres_aides = _box(page, ".finale-card-aides")
+    apres_coups_h3 = page.locator("xpath=//*[@id=\"finale-moves-list\"]/preceding-sibling::h3[1]").bounding_box()
+
+    assert avant_reprendre["y"] == apres_reprendre["y"], "Reprendre mon coup a bougé"
+    assert avant_coups_h3["y"] == apres_coups_h3["y"], "Coups a bougé"
+    assert avant_aides["y"] == apres_aides["y"], "Les aides ont bougé"
+    _retour_menu(page)
+
+
+def test_boutons_et_aides_immobiles_quand_la_liste_des_coups_sallonge(_viewport_restaure):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1366, "height": 768})
+    _montrer_finale_playing(page, etape="partie_libre")
+
+    avant_aides = _box(page, ".finale-card-aides")
+    avant_gauche = _box(page, ".finale-col-left")
+
+    longue_liste = ["Kb2", "Kg7", "Ra1", "Kf6", "Rh1", "Ke5"] * 10
+    _declencher_evenement_socket_client(page, "finale_etat", _etat_finale_base(
+        etape="partie_libre", coups=longue_liste,
+    ))
+
+    apres_aides = _box(page, ".finale-card-aides")
+    apres_gauche = _box(page, ".finale-col-left")
+
+    assert avant_aides["y"] == apres_aides["y"], (
+        "Les aides ont bougé quand la liste des coups s'est allongée"
+    )
+    assert avant_gauche["y"] == apres_gauche["y"]
+    # La liste elle-même défile en interne (hauteur plafonnée) plutôt que
+    # de pousser la carte "jeu" vers le bas.
+    moves_box = _box(page, "#finale-moves-list")
+    jeu_box = _box(page, ".finale-card-jeu")
+    assert moves_box["y"] + moves_box["height"] <= jeu_box["y"] + jeu_box["height"] + 1
+    assert _sans_debordement(page)
+    _retour_menu(page)
+
+
+# ── Point 7 : fenêtre trop étroite pour deux panneaux ──────────────────────
+
+def test_fenetre_etroite_un_seul_panneau_dans_lordre_impose(_viewport_restaure):
+    page = _viewport_restaure
+    page.set_viewport_size(_LARGEUR_ETROITE)
+    _montrer_finale_playing(page, etape="partie_libre")
+
+    jeu = _box(page, ".finale-card-jeu")
+    centre = _box(page, ".finale-col-center")
+    gauche = _box(page, ".finale-col-left")
+    aides = _box(page, ".finale-card-aides")
+
+    assert jeu["y"] < centre["y"] < gauche["y"] < aides["y"], (
+        f"Ordre inattendu en fenêtre étroite : jeu={jeu['y']}, "
+        f"échiquier={centre['y']}, étape={gauche['y']}, aides={aides['y']}"
+    )
+    # Seul le débordement HORIZONTAL est interdit ici — le débordement
+    # vertical (page qui défile) est le comportement voulu de res-small
+    # (colonne unique, "défilement naturel", voir docs/contexte/
+    # interface.md) : _sans_debordement (qui interdit les deux) ne
+    # convient donc qu'aux résolutions larges testées plus haut.
+    assert page.evaluate(
+        "() => document.documentElement.scrollWidth <= "
+        "document.documentElement.clientWidth + 1"
+    ), "Débordement horizontal en fenêtre étroite"
+    _retour_menu(page)
+
+
+# ── Point 5 : aucun débordement en fr/en/de ─────────────────────────────────
+
+@pytest.mark.parametrize("locale", ["fr", "en", "de"])
+def test_aucun_debordement_selon_la_langue(_viewport_restaure, locale):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": 1912, "height": 958})
+    try:
+        page.evaluate("(l) => i18n.load(l)", locale)
+        page.wait_for_timeout(200)
+        _montrer_finale_playing(page, etape="partie_libre")
+        assert _sans_debordement(page), f"Débordement (locale={locale})"
+        # Aucun texte ne doit dépasser visuellement du cadre de sa carte.
+        for selector in (".finale-col-left", ".finale-card-jeu", ".finale-card-aides"):
+            carte = _box(page, selector)
+            enfants = page.eval_on_selector_all(
+                f"{selector} *",
+                "els => els.map(e => e.getBoundingClientRect().right)"
+            )
+            if enfants:
+                assert max(enfants) <= carte["x"] + carte["width"] + 2, (
+                    f"Débordement de texte hors de {selector} (locale={locale})"
+                )
+        _retour_menu(page)
+    finally:
+        page.evaluate("() => i18n.load('fr')")
+        page.wait_for_timeout(200)

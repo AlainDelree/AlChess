@@ -49,17 +49,32 @@ def _bloc_finale_playing() -> str:
 
 
 def test_ordre_des_blocs_du_panneau():
+    """Issue #498 : réglages répartis de part et d'autre de l'échiquier —
+    à GAUCHE (avant le bloc échiquier dans le DOM) l'étape d'entraînement
+    (titre, choix, menu "Ligne", Camps inversés, Recommencer l'étape), à
+    DROITE (après le bloc échiquier) le jeu (boutons de sortie, nom,
+    messages, Reprendre mon coup, coups) puis les aides. Remplace l'ordre
+    à une seule colonne vérifié avant cette issue (#487/#496)."""
     bloc = _bloc_finale_playing()
     reperes = [
+        # Colonne de gauche (.finale-col-left) — point 1.
+        'data-i18n="finales.h2.etape"',
+        'id="finale-etape-demonstration"',
+        'id="finale-ligne-menu"',
+        'id="finale-playing-camps-inverses"',
+        'id="finale-recommencer-etape-btn"',
+        # Colonne centrale — l'échiquier lui-même.
+        'id="finale-board"',
+        # Colonne de droite (.finale-col-right) — points 2/3.
+        'class="finale-quit-btns"',
+        'onclick="finaleChoisirAutre()"',
+        'data-action="back_menu"',
         'id="finale-playing-titre"',
         'id="finale-reflexion-indicator"',
         'id="finale-cinquante-banner"',
         'id="finale-fin-panel"',
         'id="finale-reprendre-btn"',
-        'onclick="finaleChoisirAutre()"',
-        'data-action="back_menu"',
         'id="finale-moves-list"',
-        'id="finale-playing-camps-inverses"',
         'data-i18n="finales.h2.aides"',
         'id="finale-playing-hachures"',
         'id="finale-playing-indice"',
@@ -96,11 +111,16 @@ def test_reflexion_indicator_jamais_display_none_dans_le_html():
 
 
 def test_css_moves_list_hauteur_limitee_et_defilement():
+    """Issue #498, point 4 : hauteur FIXE (plus seulement max-height) — une
+    borne haute seule laissait la liste grandir de 0 jusqu'à elle à mesure
+    que la partie avance, ce qui poussait la carte "Aides" voisine vers le
+    bas à chaque coup joué (.finale-col-right, bug reproduit par
+    test_issue498_finale_layout_e2e.py)."""
     from pathlib import Path
     css = Path("nicsoft/web/static/css/main.css").read_text(encoding="utf-8")
     debut = css.index(".finale-moves-list")
     regle = css[debut:css.index("}", debut)]
-    assert "max-height" in regle
+    assert "height" in regle and "max-height" not in regle
     assert "overflow-y" in regle
 
 
