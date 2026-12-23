@@ -319,6 +319,28 @@ def _guard_no_real_syzygy_tables(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_finale_demos_dir(tmp_path, monkeypatch):
+    """Garde-fou global (issue #496, étape 4a) : depuis cette issue,
+    lancer N'IMPORTE QUELLE finale (launch_finale) cherche une recette de
+    démonstration (finale_demo_session.lignes_demo_disponibles ->
+    finale_demos.lister_lignes_demo), donc scanne désormais
+    `config.FINALE_DEMOS_DIR` à chaque test de câblage du mode Finales, pas
+    seulement ceux dédiés à finale_demos.py (qui redirigent déjà ce chemin
+    eux-mêmes, voir test_issue464_finale_demos.py et consorts — posés
+    APRÈS cette fixture, même `monkeypatch`, ils l'emportent sans conflit).
+    Sans ce garde, un test lancé en process depuis une vraie installation
+    (`cd ~/NicLink && python -m pytest ...`, voir CLAUDE.md) scannerait le
+    VRAI dossier de recettes d'Alain (`DATA_DIR/finales/demos`), puisque
+    DATA_DIR vaut alors ~/NicLink/data par défaut — même risque que
+    `_isolate_config_and_puzzle_history` ci-dessus, pour FINALE_DEMOS_DIR.
+    `finale_demos.py`/`finale_demo_session.py` font tous deux `from
+    nicsoft import config` (jamais `from nicsoft.config import
+    FINALE_DEMOS_DIR`) : un seul point à patcher, sur le module `config`
+    lui-même."""
+    monkeypatch.setattr(_config, "FINALE_DEMOS_DIR", tmp_path / "finale_demos_non_utilise")
+
+
+@pytest.fixture(autouse=True)
 def _reset_game_over_ack_pending():
     """Issue #395, point 1 : `_game_over_ack_pending` (game_manager_modes/
     state.py) est un drapeau GLOBAL au module, posé par LichessGame._finalize()
