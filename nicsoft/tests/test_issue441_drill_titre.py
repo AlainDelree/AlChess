@@ -103,26 +103,40 @@ class _FakeBoard:
         pass
 
 
-def _exercice_init_payload(monkeypatch, lignes):
-    """Lance _run_drill(...) jusqu'à l'émission de exercice_init (coupé
-    juste après par DrillSession qui lève _StopApresExerciceInit, avalée
-    par le except Exception générique de _run_drill) et retourne le payload
-    de l'évènement exercice_init capturé."""
+def _exercice_init_payload(monkeypatch, tmp_path, lignes):
+    """Lance _run_drill(...) jusqu'à l'émission de exercice_init et retourne
+    son payload. Depuis l'issue #499, _run_drill construit le vrai
+    DrillSession et tire sa 1re ligne (prime_first_line) AVANT d'émettre
+    "exercice_init" — le point de coupure (_StopApresExerciceInit) est donc
+    désormais DrillSession.run(), appelée APRÈS cet envoi, jamais le
+    constructeur lui-même. Stats et moteur isolés (tmp_path/moteur factice en
+    échec) pour qu'aucune trace ni aucun vrai process ne touche le dossier
+    réel d'Alain pendant ce tirage bien réel."""
     import nicsoft.core.game_manager_modes.exercices as drill_mod
     import nicsoft.modes.exercices.exercices as exercices_mod
+    import nicsoft.engine.engine_manager as engine_mgr_mod
+    from nicsoft.modes.exercices import stats as ex_stats
     from nicsoft.core import ihm_port
 
     monkeypatch.setattr(exercices_mod, "get_mes_lignes", lambda: lignes)
+    monkeypatch.setattr(ex_stats, "STATS_JSON", tmp_path / "mes_lignes_stats.json")
+    monkeypatch.setattr(drill_mod, "DATA_DIR", tmp_path)
+
+    def _pas_de_moteur_en_test(*a, **k):
+        raise RuntimeError("pas de moteur en test")
+
+    monkeypatch.setattr(engine_mgr_mod, "find_stockfish", lambda: None)
+    monkeypatch.setattr(engine_mgr_mod, "EngineManager", _pas_de_moteur_en_test)
 
     backend = _RecordingBackend()
     monkeypatch.setattr(ihm_port, "_backend", backend)
     monkeypatch.setattr(drill_mod, "create_board", lambda *a, **k: _FakeBoard())
     monkeypatch.setattr(drill_mod, "get_virtual_mode", lambda: True)
 
-    def _drill_session_stub(*a, **k):
+    def _raise_stop(self):
         raise _StopApresExerciceInit()
 
-    monkeypatch.setattr(exercices_mod, "DrillSession", _drill_session_stub)
+    monkeypatch.setattr(exercices_mod.DrillSession, "run", _raise_stop)
 
     drill_mod._exercice_running = False
     ligne_ids = [l["id"] for l in lignes]
@@ -134,25 +148,25 @@ def _exercice_init_payload(monkeypatch, lignes):
     return data
 
 
-def test_run_drill_envoie_drill_lignes_et_groupe_unique(monkeypatch):
+def test_run_drill_envoie_drill_lignes_et_groupe_unique(monkeypatch, tmp_path):
     """Groupe unique (une seule ouverture, plusieurs lignes) : l'évènement
     exercice_init envoyé au client porte drill_groupe = nom du groupe."""
     lignes = [
         {"id": "l1", "nom": "Slave prépa 4.e3", "init": [], "line": [], "camp_suggere": "black"},
         {"id": "l2", "nom": "Slave prépa 4.e3", "init": [], "line": [], "camp_suggere": "black"},
     ]
-    data = _exercice_init_payload(monkeypatch, lignes)
+    data = _exercice_init_payload(monkeypatch, tmp_path, lignes)
     assert data["ouverture"]["drill_lignes"] == 2
     assert data["ouverture"]["drill_groupe"] == "Slave prépa 4.e3"
 
 
-def test_run_drill_deux_groupes_drill_groupe_none(monkeypatch):
+def test_run_drill_deux_groupes_drill_groupe_none(monkeypatch, tmp_path):
     """Deux ouvertures différentes dans la sélection : drill_groupe = None,
     le client retombe alors sur le titre générique "Drill (N lignes)"."""
     lignes = [
         {"id": "l1", "nom": "Slave prépa 4.e3", "init": [], "line": [], "camp_suggere": "black"},
         {"id": "l2", "nom": "Caro-Kann attaque Panov", "init": [], "line": [], "camp_suggere": "black"},
     ]
-    data = _exercice_init_payload(monkeypatch, lignes)
+    data = _exercice_init_payload(monkeypatch, tmp_path, lignes)
     assert data["ouverture"]["drill_lignes"] == 2
     assert data["ouverture"]["drill_groupe"] is None

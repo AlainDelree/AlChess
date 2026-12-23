@@ -673,6 +673,16 @@ class ExerciceSession:
             except Exception as e:
                 logger.warning(f"__init__ : coup d'init invalide '{uci}' : {e}")
 
+    @property
+    def human_color_str(self) -> str:
+        """Camp du joueur humain POUR LE PASSAGE EN COURS, en chaîne
+        ("white"/"black") — seule forme transmise aux évènements envoyés au
+        navigateur (issue #499) : jamais recalculé côté client, qui n'a pas
+        accès à chess.WHITE/BLACK. Pour DrillSession, suit la ligne tirée
+        (voir DrillSession._apply_current_camp) ; constant pour une ligne
+        seule/le catalogue (ExerciceSession ne retire jamais de ligne)."""
+        return "white" if self.human_color == chess.WHITE else "black"
+
     # ── Statistiques d'essais/erreurs (issue #442) ────────────────────────────
 
     def _stats_possible_lines(self, played: list[str] | None = None) -> list[str]:
@@ -1247,9 +1257,13 @@ class ExerciceSession:
         # Envoyer la position de départ — juste l'afficher, pas vérifier
         self._send_position()
         send_event("exercice_wait_position", {
-            "fen":        self.board.board_fen(),
-            "nom":        self.ouverture["nom"],
-            "move_count": pgn_moves_played(len(self._init_moves)),
+            "fen":         self.board.board_fen(),
+            "nom":         self.ouverture["nom"],
+            "move_count":  pgn_moves_played(len(self._init_moves)),
+            # Issue #499 : le camp du passage à venir, pour que le client
+            # retourne l'échiquier et les noms AVANT le premier coup — jamais
+            # calculé en double côté navigateur.
+            "human_color": self.human_color_str,
         })
         # Attendre la synchro explicite du joueur avant de démarrer
         # (obligatoire si le premier tour est celui de l'adversaire)
@@ -1449,9 +1463,13 @@ class ExerciceSession:
         self.nl_inst.turn_off_all_leds()
         self._send_position()
         send_event("exercice_wait_position", {
-            "fen":        self.board.board_fen(),
-            "nom":        self.ouverture["nom"],
-            "move_count": pgn_moves_played(len(self._init_moves)),
+            "fen":         self.board.board_fen(),
+            "nom":         self.ouverture["nom"],
+            "move_count":  pgn_moves_played(len(self._init_moves)),
+            # Issue #499 : self._reset_stats_passage_state() ci-dessus a déjà
+            # tiré la nouvelle ligne (keep_line=False) et posé son camp AVANT
+            # cet envoi — jamais celui de la ligne précédente.
+            "human_color": self.human_color_str,
         })
         self._wait_initial_sync()
 
@@ -1717,18 +1735,67 @@ class DrillSession(ExerciceSession):
         # lignes qui se ramifient tôt/souvent, au lieu de donner la même
         # chance de base à chaque ligne entière du groupe.
         self._current_line_ligne: dict | None = None
+        # Issue #499 : camp par défaut d'une ligne sans "camp_suggere"
+        # enregistré — même valeur par défaut qu'avant cette issue (le
+        # paramètre human_color transmis au lancement du Drill, lui-même
+        # "white" si rien n'est envoyé), appliquée maintenant À CHAQUE
+        # ligne tirée plutôt qu'une seule fois pour toute la session (voir
+        # _apply_current_camp ci-dessous).
+        self._default_camp = human_color
+        # Consommé par le 1er appel de _reset_stats_passage_state(redraw=True)
+        # depuis run() — posé par prime_first_line() (appelée par _run_drill
+        # AVANT l'envoi de "exercice_init", pour que son camp corresponde
+        # déjà à la ligne réellement tirée, sans flash de l'ancien sens de
+        # l'échiquier) pour éviter un second tirage à la place de celui déjà
+        # fait.
+        self._primed = False
+
+    def _apply_current_camp(self) -> None:
+        """Pose self.human_color d'après `_current_line_ligne` (issue #499)
+        — seule source du camp du passage, relue à chaque tirage/maintien de
+        ligne (_reset_stats_passage_state, prime_first_line). Jamais
+        recalculé côté client : _send_position/exercice_wait_position
+        transmettent `self.human_color_str`, seule forme envoyée."""
+        ligne = self._current_line_ligne
+        camp = ligne.get("camp_suggere", self._default_camp) if ligne else self._default_camp
+        self.human_color = chess.WHITE if camp == "white" else chess.BLACK
+
+    def prime_first_line(self) -> None:
+        """Tire la toute première ligne du Drill et pose son camp
+        IMMÉDIATEMENT (issue #499) — appelée par _run_drill AVANT l'envoi de
+        "exercice_init", pour que son human_color corresponde déjà à cette
+        ligne (sinon "exercice_init" annoncerait le camp par défaut, corrigé
+        une fraction de seconde plus tard par "exercice_wait_position" :
+        l'ancien sens de l'échiquier apparaîtrait un instant). Charge les
+        statistiques en avance si besoin — le tirage pondéré (cases
+        "priorité", issues #443/#449) doit en disposer dès ce premier
+        tirage, comme avant cette issue."""
+        if self._stats is None:
+            self._stats = ex_stats.ExerciceStats.load()
+        self._current_line_ligne = self._pick_drill_line()
+        self._apply_current_camp()
+        self._primed = True
 
     def _reset_stats_passage_state(self, redraw: bool = True) -> None:
         """Comme la classe de base, en tirant EN PLUS la ligne qui sera
         suivie pour ce passage (issue #456) — un tirage par ligne
-        entière, jamais coup par coup (voir _pick_drill_line).
+        entière, jamais coup par coup (voir _pick_drill_line) — et en
+        posant le camp de CE passage d'après la ligne retenue (issue #499,
+        voir _apply_current_camp).
         `redraw=False` (bouton « Recommencer cette ligne (non comptée) »,
         issue #493) : garde `_current_line_ligne` tel quel, aucun nouveau
-        tirage — c'est tout l'intérêt de ce bouton par rapport à
-        « Recommencer l'exercice », qui tire toujours une nouvelle ligne."""
+        tirage ni changement de camp — c'est tout l'intérêt de ce bouton
+        par rapport à « Recommencer l'exercice », qui tire toujours une
+        nouvelle ligne (et prend son camp)."""
         super()._reset_stats_passage_state()
         if redraw:
-            self._current_line_ligne = self._pick_drill_line()
+            if self._primed:
+                # Déjà tirée par prime_first_line(), AVANT "exercice_init" —
+                # ne pas retirer une 2e ligne à la place de celle-ci.
+                self._primed = False
+            else:
+                self._current_line_ligne = self._pick_drill_line()
+            self._apply_current_camp()
 
     def _pick_drill_line(self) -> dict | None:
         """Tire UNE ligne entière parmi `self._lignes_for_stats`, à poids

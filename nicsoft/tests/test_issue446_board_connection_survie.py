@@ -84,10 +84,21 @@ class _FakeSession:
         self.board = chess.Board()
         self.ran = False
         self._engine = None
+        self.human_color = chess.WHITE
         _FakeSession.instances.append(self)
 
     def run(self):
         self.ran = True
+
+    def prime_first_line(self):
+        """Double de DrillSession.prime_first_line (issue #499) — appelée
+        par _run_drill AVANT l'envoi de "exercice_init" ; rien à tirer ici,
+        ce double n'a pas de ligne réelle."""
+        pass
+
+    @property
+    def human_color_str(self):
+        return "white" if self.human_color == chess.WHITE else "black"
 
 
 def _make_failing_create_board():

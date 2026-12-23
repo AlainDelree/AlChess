@@ -228,10 +228,18 @@ def _run_drill(config: dict) -> None:
 
         from nicsoft.modes.exercices.exercices import common_init_moves, drill_groupe_unique
         init = common_init_moves(lignes)
-        camp = lignes[0].get("camp_suggere", human_color)
+
+        session = DrillSession(nl_inst, lignes, human_color,
+                                prioritize_missed=prioritize_missed, prioritize_new=prioritize_new)
+        # Issue #499 : tire la toute première ligne et pose son camp
+        # MAINTENANT, AVANT "exercice_init" — sinon cet évènement annoncerait
+        # le camp par défaut, corrigé une fraction de seconde plus tard par
+        # "exercice_wait_position" (flash de l'ancien sens de l'échiquier).
+        session.prime_first_line()
+
         ouverture_synth = {
             "id": "drill_multi", "nom": f"Drill ({len(lignes)} lignes)",
-            "init": init, "camp_suggere": camp,
+            "init": init, "camp_suggere": session.human_color_str,
             # Issue #441 : champs structurés pour que le client construise un
             # titre traduit (fr/en/de) — jamais le français codé en dur ci-dessus.
             "drill_lignes": len(lignes), "drill_groupe": drill_groupe_unique(lignes),
@@ -239,12 +247,12 @@ def _run_drill(config: dict) -> None:
 
         send_event("exercice_init", {
             "ouverture":   ouverture_synth,
-            "human_color": human_color,
+            # Issue #499 : camp de la ligne tirée par prime_first_line()
+            # ci-dessus — plus le camp par défaut unique de toute la session
+            # (une sélection mixte Blancs/Noirs n'en a plus un seul).
+            "human_color": session.human_color_str,
             "variete":     len(lignes),
         })
-
-        session = DrillSession(nl_inst, lignes, human_color,
-                                prioritize_missed=prioritize_missed, prioritize_new=prioritize_new)
 
         try:
             from nicsoft.engine.engine_manager import EngineManager, find_stockfish

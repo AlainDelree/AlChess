@@ -798,6 +798,11 @@ function exLancerDrill() {
   if (!checks.length) return;
   const ids = Array.from(checks).map(c => c.dataset.id);
   const firstLigne = _exMesLignes.find(l => ids.includes(l.id));
+  // Issue #499 : simple repli par défaut côté serveur pour une ligne SANS
+  // camp_suggere enregistré (même défaut qu'avant cette issue) — le camp
+  // réellement joué à chaque passage suit désormais la ligne tirée, jamais
+  // ce seul camp pour toute la session ; jamais recalculé ici après le
+  // lancement (DrillSession, nicsoft/modes/exercices/exercices.py).
   const camp = firstLigne?.camp_suggere || "white";
   // État réel des 2 cases au moment du lancement (issue #478) — lu
   // directement dans le DOM plutôt que les variables mises en cache, qui
@@ -1226,12 +1231,27 @@ function exSetFeedback(msg, color, duration = 4000) {
 
 // ── Handlers socket exercices ─────────────────────────────────────────────────
 
-let _exHumanColor = "w";  // couleur du joueur humain en exercice
+let _exHumanColor = "w";  // couleur du joueur humain pour LE PASSAGE EN COURS
 // true pendant un Drill (exercice_init avec o.drill_lignes) — conditionne
 // l'affichage du nom de la ligne tirée en fin de ligne (issue #491) ; une
 // ligne seule ou une ouverture du catalogue affiche déjà son nom pendant
 // toute la session, rien à faire pour elles.
 let _exIsDrill = false;
+
+// Pose _exHumanColor/_exBoardFlipped/le nom "Vous (Blancs/Noirs)" d'après le
+// camp reçu du serveur (issue #499 : SEULE source, jamais recalculé ici à
+// partir d'une ligne mise en cache) — appelée par "exercice_init" (début de
+// session) ET "exercice_wait_position" (chaque passage, un Drill mélangeant
+// des lignes Blancs/Noirs changeant alors de camp d'un passage à l'autre).
+// `campStr` absent (évènement sans ce champ) : ne change rien, jamais de
+// remise à zéro implicite.
+function _exApplyHumanColor(campStr) {
+  if (campStr !== "white" && campStr !== "black") return;
+  _exHumanColor   = campStr === "black" ? "b" : "w";
+  _exBoardFlipped = campStr === "black";
+  const botEl = document.getElementById("ex-player-bottom");
+  if (botEl) botEl.textContent = campStr === "white" ? t("exercices.vous_blancs") : t("exercices.vous_noirs");
+}
 
 socket.on("exercice_init", (data) => {
   _exLaunching = false;
@@ -1242,10 +1262,10 @@ socket.on("exercice_init", (data) => {
   const fbReset = document.getElementById("ex-feedback");
   if (fbReset) { fbReset.style.display = "none"; fbReset.textContent = ""; }
   exHideLineDoneCheck();
-  _exHumanColor = data.human_color === "black" ? "b" : "w";
-  _exBoardFlipped = data.human_color === "black";
-  // Retourner l'échiquier selon la couleur du joueur
-  _exBoardFlipped = data.human_color === "black";
+  // Retourner l'échiquier selon le camp du 1er passage (issue #499 : celui
+  // de la ligne déjà tirée côté serveur pour un Drill — jamais un camp
+  // "par défaut" de toute la session qui mélangerait Blancs et Noirs).
+  _exApplyHumanColor(data.human_color);
   // Cacher spinner, montrer échiquier
   const spinner = document.getElementById("ex-spinner");
   const wrapper = document.getElementById("ex-board-wrapper");
@@ -1266,9 +1286,7 @@ socket.on("exercice_init", (data) => {
   const varEl = document.getElementById("ex-run-variete");
   if (varEl) varEl.textContent = t("exercices.variete_n", {n: data.variete});
   const topEl = document.getElementById("ex-player-top");
-  const botEl = document.getElementById("ex-player-bottom");
   if (topEl) topEl.textContent = t("exercices.adversaire_livre");
-  if (botEl) botEl.textContent = data.human_color === "white" ? t("exercices.vous_blancs") : t("exercices.vous_noirs");
   const statusEl = document.getElementById("ex-run-status");
   if (statusEl) { statusEl.textContent = t("exercices.placer_pieces"); statusEl.style.color = "#ff9800"; }
   const infoEl = document.getElementById("ex-run-info");
@@ -1351,6 +1369,11 @@ socket.on("exercice_wait_position", (data) => {
   }
   const btnContinuer = document.getElementById("ex-btn-continuer");
   if (btnContinuer) btnContinuer.style.display = "none";
+  // Issue #499 : le camp de CE passage (suit la ligne tirée côté serveur
+  // pour un Drill) — posé AVANT exRenderBoard ci-dessous, dans ce même
+  // gestionnaire synchrone, pour qu'aucun repaint intermédiaire ne montre
+  // encore l'ancien sens de l'échiquier.
+  _exApplyHumanColor(data.human_color);
   exRenderBoard(data.fen, null, null);
   const statusEl = document.getElementById("ex-run-status");
   if (statusEl) {

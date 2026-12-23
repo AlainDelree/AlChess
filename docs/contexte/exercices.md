@@ -153,3 +153,17 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes statisti
   reconstruction elle-même : un aller-retour par un Drill cache cet écran
   (`display:none`) le temps de la session, ce qui fait déjà redescendre
   `window.scrollY` bien avant le retour.
+- **Le camp du Drill suit la ligne tirée, pas la session** (issue #499) : un Drill
+  mélangeant des lignes Blancs/Noirs jouait tout avec le camp de la 1re ligne cochée
+  avant cette issue. `DrillSession._apply_current_camp()` repose désormais
+  `self.human_color` d'après `ligne["camp_suggere"]` à CHAQUE tirage
+  (`_reset_stats_passage_state`) — défaut (ligne sans `camp_suggere`) = camp transmis
+  au lancement, inchangé. `prime_first_line()` tire la 1re ligne et pose son camp AVANT
+  que `_run_drill` n'envoie "exercice_init" (sinon flash de l'ancien sens de
+  l'échiquier, corrigé une fraction de seconde plus tard) ; `run()` réutilise ce tirage
+  via `self._primed`, jamais un 2e. `exercice_wait_position` porte aussi `human_color`
+  (`ExerciceSession.human_color_str`) à chaque nouvelle ligne — "Recommencer cette
+  ligne (non comptée)" ne le change jamais. Client : `_exApplyHumanColor()`
+  (app_exercices.js), seul point posant `_exHumanColor`/`_exBoardFlipped`/le nom
+  "Vous (Blancs/Noirs)", appelé par "exercice_init" ET "exercice_wait_position" avant
+  tout rendu d'échiquier — aucun calcul de camp recopié côté navigateur.
