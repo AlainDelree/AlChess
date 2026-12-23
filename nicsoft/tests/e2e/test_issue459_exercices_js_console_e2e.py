@@ -702,7 +702,21 @@ def _open_finales_onglets(page):
     normalement (remplace l'ancien passage par _open_finales(page)/
     _go_menu). La garde de timing exacte (l'écran de choix n'apparaît pas
     AVANT la fin de la réflexion) est vérifiée séparément, de façon
-    déterministe, côté Python (test_issue482_finales_reflexion.py)."""
+    déterministe, côté Python (test_issue482_finales_reflexion.py).
+
+    Issue #490, partie B (complète #489 — case « Montrer le coup que
+    j'aurais dû jouer », jamais couverte en e2e jusqu'ici) :
+    `_FakeEngine.evaluate_move` (core/game_manager_modes/finales.py)
+    classe maintenant TOUJOURS "gaffe" le dernier coup d'Alain — vérifie,
+    sur le premier coup joué plus haut, l'apparition de la case rouge
+    (.finale-coup-du) et de la parenthèse dans la liste, leur masquage
+    immédiat (purement local, sans requête serveur) quand la case
+    #finale-playing-coup-du est décochée, et leur disparition après
+    « Reprendre mon coup ». Jamais de vraie table Syzygy ni de vrai appel
+    réseau Lichess ici (dossier isolé de ce test, branche "hors tables" de
+    finale_coup_du.py) — le repli/la vraie DTM (#490, point A) sont testés
+    séparément, de façon déterministe, côté Python
+    (test_issue489_finale_coup_du.py/test_issue458_finale_tablebase.py)."""
     # Choix direct d'une entrée — démarre la partie sans bouton « Démarrer ».
     page.locator("#finales-liste-finales > div").first.click()
     page.wait_for_selector("#screen-finale-playing", state="visible", timeout=10000)
@@ -848,6 +862,47 @@ def _open_finales_onglets(page):
         "() => document.getElementById('finale-moves-list').children.length"
     ) == coups_avant + 2
 
+    # Issue #490, partie B (complète #489) : « Montrer le coup que j'aurais
+    # dû jouer » — le faux moteur (_FakeEngine.evaluate_move,
+    # core/game_manager_modes/finales.py) classe maintenant TOUJOURS le
+    # dernier coup d'Alain "gaffe", avec un autre coup légal comme "bon
+    # coup" (dossier isolé de ce test : aucune vraie table Syzygy, branche
+    # "hors tables" de finale_coup_du.py, jamais de requête réseau). Le
+    # coup d'Alain (index coups_avant, juste avant la réponse du faux
+    # moteur à coups_avant+1) doit porter la parenthèse, et les deux cases
+    # du "bon coup" suggéré doivent être rouges sur l'échiquier
+    # (.finale-coup-du, main.css).
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-board .finale-coup-du').length"
+    ) == 2
+    texte_coup_alain = page.evaluate(
+        "(i) => document.getElementById('finale-moves-list').children[i].textContent",
+        coups_avant,
+    )
+    assert "(" in texte_coup_alain and ")" in texte_coup_alain, texte_coup_alain
+
+    # Case décochée (#finale-playing-coup-du) : masquage immédiat, purement
+    # local — la case rouge ET la parenthèse disparaissent SANS attendre le
+    # serveur (finaleToggleCoupDu, app_finales.js).
+    assert page.locator("#finale-playing-coup-du").is_checked()
+    page.locator("#finale-playing-coup-du").click()
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-board .finale-coup-du').length"
+    ) == 0
+    texte_apres_decoche = page.evaluate(
+        "(i) => document.getElementById('finale-moves-list').children[i].textContent",
+        coups_avant,
+    )
+    assert "(" not in texte_apres_decoche, texte_apres_decoche
+
+    # Recochée : le dernier jugement connu redevient visible tout de suite,
+    # sans nouveau coup (même mécanisme) — état de base restauré avant la
+    # suite du scénario.
+    page.locator("#finale-playing-coup-du").click()
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-board .finale-coup-du').length"
+    ) == 2
+
     # Issue #487, point B : « Indice » — décochée par défaut, effet
     # immédiat à la coche (le faux moteur, déterministe, répond après le
     # même délai que la réponse de l'adversaire) ; coup affiché en bleu
@@ -889,6 +944,14 @@ def _open_finales_onglets(page):
         "(n) => document.getElementById('finale-moves-list').children.length === n",
         arg=coups_avant, timeout=10000,
     )
+    # Issue #490, partie B : « Reprendre mon coup » efface aussi la trace
+    # ET l'affichage courant du coup dû (finale_partie.py, même
+    # comportement que ChessCoach — voir docs/contexte/finales.md, étape
+    # 3b) — la case rouge disparaît (le coup lui-même a disparu de la
+    # liste, voir l'assertion de longueur ci-dessus).
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-board .finale-coup-du').length"
+    ) == 0
 
     # #482, point B : message de coup illégal — déclenché directement (un
     # clic réel sur l'échiquier ne propose jamais une destination illégale),

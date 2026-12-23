@@ -8,9 +8,16 @@ Lichess est simulée via unittest.mock.patch sur
 finale_tablebase._requete_lichess — jamais un vrai urlopen ni un vrai
 jeton. Les tests de repli local simulent aussi syzygy_tables.probe_dtz,
 jamais une vraie table.
+
+Issue #490 : distances_dtm_coups (vraie distance au mat, service Lichess
+UNIQUEMENT — jamais les tables Syzygy locales, qui n'ont pas la DTM) et sa
+pause après un échec réseau (ft._dtm_panne_jusqua, état de PROCESS remis à
+zéro par la fixture _dtm_panne_isolee ci-dessous, jamais un vrai
+time.sleep).
 """
 
 import random
+import time
 from unittest.mock import patch
 
 import chess
@@ -390,3 +397,83 @@ def test_requete_lichess_refuse_une_adresse_non_https(monkeypatch):
     monkeypatch.setattr(ft.config, "FINALE_TABLEBASE_URL", "http://tablebase.lichess.ovh")
     with pytest.raises(ValueError):
         ft._requete_lichess("/standard", FEN_KR_VS_K)
+
+
+# ── distances_dtm_coups (issue #490) ────────────────────────────────────
+# Vraie distance au mat, via le service Lichess UNIQUEMENT — jamais un
+# vrai réseau (_requete_lichess patché, comme tout le reste du fichier) ni
+# une vraie pause réelle (ft._dtm_panne_jusqua manipulé directement, jamais
+# un vrai time.sleep).
+
+@pytest.fixture(autouse=True)
+def _dtm_panne_isolee():
+    """État de PROCESS (module-level) — jamais laissé fuiter d'un test à
+    l'autre, dans un sens ou dans l'autre."""
+    ft._dtm_panne_jusqua = 0.0
+    yield
+    ft._dtm_panne_jusqua = 0.0
+
+
+def _coup_dtm(uci, dtm=None, checkmate=False):
+    return {"uci": uci, "dtm": dtm, "checkmate": checkmate}
+
+
+def test_distances_dtm_coup_normal_est_un_plus_la_valeur_absolue_enfant():
+    with patch.object(ft, "_requete_lichess",
+                       return_value={"moves": [_coup_dtm("d7d8", dtm=-18)]}):
+        distances = ft.distances_dtm_coups(FEN_KR_VS_K)
+    assert distances == {"d7d8": 19}
+
+
+def test_distances_dtm_mat_immediat_vaut_un_meme_sans_champ_dtm():
+    with patch.object(ft, "_requete_lichess",
+                       return_value={"moves": [_coup_dtm("h1h8", dtm=None, checkmate=True)]}):
+        distances = ft.distances_dtm_coups(FEN_KR_VS_K)
+    assert distances == {"h1h8": 1}
+
+
+def test_distances_dtm_coup_sans_champ_dtm_exploitable_est_omis():
+    with patch.object(ft, "_requete_lichess", return_value={"moves": [
+        _coup_dtm("d7d8", dtm=-18), _coup_dtm("d7c8", dtm=None),
+    ]}):
+        distances = ft.distances_dtm_coups(FEN_KR_VS_K)
+    assert distances == {"d7d8": 19}
+
+
+def test_distances_dtm_aucune_dtm_exploitable_retourne_none_sans_pause():
+    with patch.object(ft, "_requete_lichess", return_value={"moves": [_coup_dtm("d7d8", dtm=None)]}):
+        distances = ft.distances_dtm_coups(FEN_KR_VS_K)
+    assert distances is None
+    # Réponse jointe mais inexploitable : jamais un problème de
+    # lenteur/jonction réseau -> aucune pause déclenchée (prochain appel
+    # retente tout de suite).
+    assert ft._dtm_panne_jusqua == 0.0
+
+
+def test_distances_dtm_echec_reseau_retourne_none_et_declenche_la_pause():
+    with patch.object(ft, "_requete_lichess", return_value=None) as mock_requete:
+        distances = ft.distances_dtm_coups(FEN_KR_VS_K)
+        assert distances is None
+        assert mock_requete.call_count == 1
+        # Pendant la pause (~1 minute) : aucune nouvelle tentative, même si
+        # le service redevenait joignable entre-temps.
+        mock_requete.return_value = {"moves": [_coup_dtm("d7d8", dtm=-18)]}
+        assert ft.distances_dtm_coups(FEN_KR_VS_K) is None
+        assert mock_requete.call_count == 1
+
+
+def test_distances_dtm_pause_expiree_retente_le_service():
+    ft._dtm_panne_jusqua = time.monotonic() - 1  # pause déjà expirée
+    with patch.object(ft, "_requete_lichess",
+                       return_value={"moves": [_coup_dtm("d7d8", dtm=-18)]}) as mock_requete:
+        distances = ft.distances_dtm_coups(FEN_KR_VS_K)
+    assert distances == {"d7d8": 19}
+    assert mock_requete.call_count == 1
+
+
+def test_distances_dtm_timeout_par_defaut_et_personnalise():
+    with patch.object(ft, "_requete_lichess", return_value={"moves": []}) as mock_requete:
+        ft.distances_dtm_coups(FEN_KR_VS_K)
+        assert mock_requete.call_args.kwargs["timeout"] == ft.config.FINALE_TABLEBASE_DTM_TIMEOUT_S
+        ft.distances_dtm_coups(FEN_KR_VS_K, timeout=0.25)
+        assert mock_requete.call_args.kwargs["timeout"] == 0.25

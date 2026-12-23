@@ -101,5 +101,29 @@ FINALE_REPETITION_MARGE_CP = 30
 # distance corrigée — ou, pour un coup de pion/une prise, la distance de la
 # phase suivante, voir syzygy_tables.distance_corrigee — dépasse celle du
 # meilleur coup de plus que ce seuil, en DEMI-COUPS). Même nom/valeur que
-# ChessCoach (FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS).
+# ChessCoach (FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS). Seuil de REPLI
+# UNIQUEMENT depuis l'issue #490 (voir les trois réglages suivants) : la DTZ
+# locale n'est plus la source principale pour ce verdict dès que le service
+# Lichess répond avec une vraie distance au mat.
 FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS = 6
+
+# Case "Montrer le coup que j'aurais dû jouer", verdict "gagnant mais
+# inutile" AVEC LA VRAIE DISTANCE AU MAT (issue #490) : la DTZ locale
+# (ci-dessus) mesure la distance jusqu'au prochain coup de pion/la prochaine
+# prise, pas jusqu'au mat — quasiment toujours petite dans une finale de
+# pions, ce qui laisse passer des coups qui perdent 2 coups entiers ou plus
+# (voir docs/contexte/finales.md). Quand le coup d'Alain garde le gain, dans
+# une position couverte par les tables Syzygy LOCALES (<=5 pièces, seule
+# condition d'entrée dans cette branche — voir finale_coup_du.py), le
+# service de tables Lichess est interrogé pour la VRAIE distance au mat
+# (DTM) de chaque coup candidat ; signalé si elle dépasse celle du meilleur
+# coup d'AU MOINS ce seuil (demi-coups, "au moins" — pas "dépasse
+# strictement" comme le seuil DTZ ci-dessus). Délai max par cette requête
+# PRÉCISE (secondes) et durée de la pause après un échec (secondes, ~1
+# minute — pour ne pas ralentir chaque coup d'une partie hors connexion) :
+# voir nicsoft/modes/finales/finale_tablebase.py::distances_dtm_coups.
+# Service absent/lent/sans DTM exploitable : repli silencieux sur le seuil
+# DTZ local ci-dessus, jamais de message d'erreur.
+FINALE_SEUIL_GAGNANT_INUTILE_DTM_DEMI_COUPS = 4
+FINALE_TABLEBASE_DTM_TIMEOUT_S = 1.0
+FINALE_TABLEBASE_DTM_PANNE_S = 60

@@ -30,7 +30,7 @@ from nicsoft.core.ihm_port import (
     app_state_proxy as web_server,
 )
 from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_nl_inst_ref
-from nicsoft.modes.finales import finale_coup_du, finale_indice
+from nicsoft.modes.finales import finale_coup_du, finale_indice, finale_tablebase
 from nicsoft.modes.finales.finale_adversaire_varie import choisir_coup_adversaire_varie
 from nicsoft.modes.finales.finales import get_finales, get_finale_by_id, fusionner_mats_fournis
 from nicsoft.modes.finales.finale_partie import nouvelle_partie
@@ -121,6 +121,21 @@ def _build_jouer_fn(engine_holder: list):
         class _FakeEngine:
             def quit(self):
                 pass
+
+            def evaluate_move(self, board, move, depth=8, n_lines=3):
+                """Faux `evaluate_move` (issue #490, e2e
+                test_issue459_exercices_js_console_e2e.py::
+                _open_finales_onglets) : classe TOUJOURS "blunder", avec
+                un AUTRE coup légal comme "bon coup" — seul moyen de
+                rendre « Montrer le coup que j'aurais dû jouer »
+                vérifiable en e2e sans dépendre de vraies tables Syzygy
+                (absentes du dossier isolé de ce test) ni d'un vrai
+                moteur. "bon"/None si `move` est le seul coup légal
+                (jamais un "bon coup" inventé)."""
+                for candidat in board.legal_moves:
+                    if candidat != move:
+                        return "blunder", 200, candidat.uci()
+                return "bon", 0, None
         engine_holder.append(_FakeEngine())
 
         def jouer_fn(board):
@@ -425,7 +440,16 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
                 return "bon", 0, None
             return engine.evaluate_move(board, mv, depth=8)
 
-        return finale_coup_du.juger_coup_alain(fen_avant, move, jouer_fn, _evaluer_coup_fn)
+        # Issue #490 : vraie distance au mat (service Lichess) pour le
+        # verdict "gagnant mais inutile" — finale_coup_du.py ne l'appelle
+        # QUE si le coup garde déjà un gain couvert par les tables locales
+        # (jamais pour une faute, jamais hors tables) ; absence/lenteur/
+        # DTM manquante -> repli silencieux sur la règle locale (#489),
+        # géré entièrement par finale_tablebase.distances_dtm_coups (délai
+        # et pause propres à cet appel, voir docs/contexte/finales.md).
+        return finale_coup_du.juger_coup_alain(
+            fen_avant, move, jouer_fn, _evaluer_coup_fn, dtm_fn=finale_tablebase.distances_dtm_coups,
+        )
 
     indice = _IndiceCoordinator(jouer_fn, indice_pref)
 

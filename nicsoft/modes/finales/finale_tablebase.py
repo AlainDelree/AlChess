@@ -38,6 +38,7 @@ ou monkeypatchés par les tests).
 import json
 import logging
 import random
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -404,6 +405,80 @@ def obtenir_mainline(fen: str) -> list[str] | None:
     if not data or not data.get("mainline"):
         return None
     return [m["uci"] for m in data["mainline"] if m.get("uci")]
+
+
+# État de PROCESS (issue #490) : horodatage (time.monotonic) jusqu'auquel
+# distances_dtm_coups ci-dessous refuse toute nouvelle requête, après un
+# échec RÉSEAU (service injoignable ou trop lent) — jamais remis à zéro par
+# position/partie, pour ne pas ralentir CHAQUE coup d'une partie jouée hors
+# connexion (voir config.FINALE_TABLEBASE_DTM_PANNE_S). Non protégé par un
+# verrou : au pire une requête de trop en cas de course entre deux fils
+# (jamais appelé par plus d'un fil à la fois en pratique, un seul jugement
+# de coup à la fois par partie), jamais une incohérence.
+_dtm_panne_jusqua = 0.0
+
+
+def distances_dtm_coups(fen: str, timeout: float | None = None) -> dict[str, int] | None:
+    """Distance RÉELLE au mat (DTM, EN DEMI-COUPS, CE COUP COMPRIS) de
+    chaque coup légal de la position `fen`, via le service Lichess
+    UNIQUEMENT (jamais les tables Syzygy locales : la DTM n'existe pas dans
+    ces fichiers hors ligne) — utilisée par finale_coup_du.py (case
+    « Montrer le coup que j'aurais dû jouer », issue #490) pour juger un
+    coup "gagnant mais inutile" avec la vraie distance au mat plutôt que
+    l'estimation DTZ locale (#488/#489), qui ne reflète que la distance
+    jusqu'au prochain coup de pion/la prochaine prise — presque toujours
+    petite dans une finale de pions, donc quasi inutilisable pour ce
+    verdict (voir docs/contexte/finales.md).
+
+    Chaque coup de la réponse /standard porte sa propre DTM DU POINT DE VUE
+    DE L'ENFANT (position après ce coup, point de vue de l'adversaire qui
+    doit alors jouer — même convention que les "moves" de
+    _info_depuis_lichess_json/_meilleur_coup_local, qui en prennent déjà la
+    valeur absolue). La distance retournée ICI, pour chaque coup, est
+    recomptée du point de vue d'AVANT ce coup, CE COUP COMPRIS : 1 +
+    |dtm_enfant| (un coup qui met échec et mat immédiatement vaut 1,
+    "dtm_enfant" valant alors 0 — pas de position enfant à sonder).
+
+    Coups omis du dict retourné : ceux sans DTM exploitable (champ "dtm"
+    absent/null, et pas un mat) — à l'appelant de constater qu'un candidat
+    qui l'intéresse manque et de se replier en conséquence (jamais une
+    liste partielle traitée comme complète).
+
+    Timeout borné à 1s par défaut (config.FINALE_TABLEBASE_DTM_TIMEOUT_S),
+    propre à CET appel — n'affecte aucun autre usage de _requete_lichess.
+    Après un échec RÉSEAU (service injoignable ou trop lent, `data is
+    None` ci-dessous), aucune nouvelle tentative n'est faite avant
+    config.FINALE_TABLEBASE_DTM_PANNE_S secondes (~1 minute). Une réponse
+    qui arrive mais sans aucune DTM exploitable (service joignable mais
+    incomplet pour cette position précise) retourne aussi None, mais SANS
+    déclencher cette pause (ce n'est pas un problème de lenteur/jonction
+    réseau, donc rien à ménager). Retourne None dans les deux cas —
+    jamais d'exception, jamais de message d'erreur : l'appelant doit se
+    comporter comme si la DTM était indisponible (repli silencieux sur la
+    règle locale, voir finale_coup_du.py)."""
+    global _dtm_panne_jusqua
+    now = time.monotonic()
+    if now < _dtm_panne_jusqua:
+        return None
+    if timeout is None:
+        timeout = config.FINALE_TABLEBASE_DTM_TIMEOUT_S
+    data = _requete_lichess("/standard", fen, timeout=timeout)
+    if data is None:
+        _dtm_panne_jusqua = now + config.FINALE_TABLEBASE_DTM_PANNE_S
+        return None
+    distances: dict[str, int] = {}
+    for m in data.get("moves") or []:
+        uci = m.get("uci")
+        if not uci:
+            continue
+        if m.get("checkmate"):
+            distances[uci] = 1
+            continue
+        dtm = m.get("dtm")
+        if dtm is None:
+            continue
+        distances[uci] = 1 + abs(dtm)
+    return distances or None
 
 
 # ── Tirage + filtrage ────────────────────────────────────────────────────

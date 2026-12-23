@@ -198,6 +198,176 @@ def test_gagnant_inutile_en_cas_de_doute_rien_signale():
     assert jugement is None
 
 
+# ── A2bis. Gagnant mais inutile AVEC LA VRAIE DISTANCE AU MAT (issue #490) ─
+# Position et distances du tableau de l'issue #490 (8/3K2k1/8/4P3/8/8/8/8 w,
+# juste avant 5. Kc8 du scénario rapporté par Alain) : e6 (meilleur)=19,
+# Kd6=21, Ke7/Ke8=23, Kc8/Kd8/Kc7/Kc6=23 — toutes des distances RÉELLES au
+# mat, en demi-coups, CE COUP COMPRIS (dtm_fn simulé : jamais un vrai appel
+# réseau, consigne de l'issue). Seuil par défaut
+# config.FINALE_SEUIL_GAGNANT_INUTILE_DTM_DEMI_COUPS = 4.
+
+_BOARD_ISSUE490 = "8/3K2k1/8/4P3/8/8/8/8 w - - 0 1"
+
+# distances_dtz_coups_preservant_resultat locale pour cette position : peu
+# importe les valeurs exactes (jamais consultées une fois dtm_fn complet et
+# disponible) — seul l'ENSEMBLE des clés de "distances" compte (détermine
+# quels coups sont candidats "gagnant mais inutile").
+_INFO_ISSUE490 = {
+    "resultat": 1,
+    "distances": {"e5e6": 1, "d7d6": 1, "d7e7": 1, "d7e8": 1, "d7c8": 1, "d7d8": 1, "d7c7": 1, "d7c6": 1},
+    "distances_phase_suivante": {"e5e6": 1},
+    "zeroing": {"e5e6"},
+    "mats": frozenset(),
+}
+
+# "Enfant" (point de vue de l'adversaire après le coup, voir
+# finale_tablebase.distances_dtm_coups) : dtm_enfant = distance_totale - 1,
+# signe quelconque (abs() pris par distances_dtm_coups) — valeurs choisies
+# ici déjà en magnitude "enfant" pour coller exactement au tableau de
+# l'issue (distance totale = 1 + |dtm_enfant|).
+def _dtm_fn_issue490(fen):
+    return {"e5e6": 18, "d7d6": 20, "d7e7": 22, "d7e8": 22, "d7c8": 22, "d7d8": 22, "d7c7": 22, "d7c6": 22}
+
+
+def test_dtm_e6_jamais_signale_est_le_meilleur():
+    with patch.object(syzygy_tables, "distances_dtz_coups_preservant_resultat", return_value=_INFO_ISSUE490):
+        jugement = finale_coup_du.juger_coup_alain(
+            _BOARD_ISSUE490, chess.Move.from_uci("e5e6"),
+            jouer_fn=lambda b: None, evaluer_coup_fn=_jouer_fn_jamais_appele,
+            dtm_fn=_dtm_fn_issue490,
+        )
+    assert jugement is None
+
+
+def test_dtm_kd6_ecart_deux_sous_le_seuil_pas_signale():
+    # Kd6 : 1 + |20| = 21, meilleure (e6) = 19 -> écart = 2, sous le seuil (4).
+    with patch.object(syzygy_tables, "distances_dtz_coups_preservant_resultat", return_value=_INFO_ISSUE490):
+        jugement = finale_coup_du.juger_coup_alain(
+            _BOARD_ISSUE490, chess.Move.from_uci("d7d6"),
+            jouer_fn=lambda b: None, evaluer_coup_fn=_jouer_fn_jamais_appele,
+            dtm_fn=_dtm_fn_issue490,
+        )
+    assert jugement is None
+
+
+def test_dtm_kc8_ecart_quatre_signale_bon_coup_est_e6():
+    # Kc8 : 1 + |22| = 23, meilleure (e6) = 19 -> écart = 4 (>= seuil 4).
+    with patch.object(syzygy_tables, "distances_dtz_coups_preservant_resultat", return_value=_INFO_ISSUE490):
+        jugement = finale_coup_du.juger_coup_alain(
+            _BOARD_ISSUE490, chess.Move.from_uci("d7c8"),
+            jouer_fn=lambda b: None, evaluer_coup_fn=_jouer_fn_jamais_appele,
+            dtm_fn=_dtm_fn_issue490,
+        )
+    assert jugement == {"coup_uci": "e5e6", "coup_san": "e6", "raison": "gagnant_mais_inutile"}
+
+
+def test_dtm_egalite_entre_deux_coups_preferee_celle_de_lindice():
+    """d7c7 et d7c8 sont à égalité de plus petite vraie distance au mat
+    (20) — l'indice (ici forcé via syzygy_tables.coup_le_plus_rapide,
+    consulté par finale_indice.meilleur_coup_alain) doit départager, PAS le
+    premier par ordre alphabétique UCI (qui aurait choisi "d7c7")."""
+    info = {
+        "resultat": 1,
+        "distances": {"d7c7": 1, "d7c8": 1, "d7d8": 1},
+        "distances_phase_suivante": {"d7c7": 1, "d7c8": 1, "d7d8": 1},
+        "zeroing": frozenset(),
+        "mats": frozenset(),
+    }
+    dtm_fn = lambda fen: {"d7c7": 19, "d7c8": 19, "d7d8": 30}  # d7c7/d7c8 à égalité (20), d7d8 nettement plus lent
+    with patch.object(
+        syzygy_tables, "distances_dtz_coups_preservant_resultat", return_value=info,
+    ), patch.object(syzygy_tables, "coup_le_plus_rapide", return_value=("d7c8", 1)):
+        jugement = finale_coup_du.juger_coup_alain(
+            _BOARD_PROMOTION, chess.Move.from_uci("d7d8"),
+            jouer_fn=lambda b: None, evaluer_coup_fn=_jouer_fn_jamais_appele,
+            dtm_fn=dtm_fn,
+        )
+    assert jugement == {"coup_uci": "d7c8", "coup_san": "Kc8", "raison": "gagnant_mais_inutile"}
+
+
+def test_dtm_seuil_personnalise():
+    # Kd6 (écart=2) signalé si le seuil est abaissé à 2.
+    with patch.object(syzygy_tables, "distances_dtz_coups_preservant_resultat", return_value=_INFO_ISSUE490):
+        jugement = finale_coup_du.juger_coup_alain(
+            _BOARD_ISSUE490, chess.Move.from_uci("d7d6"),
+            jouer_fn=lambda b: None, evaluer_coup_fn=_jouer_fn_jamais_appele,
+            dtm_fn=_dtm_fn_issue490, seuil_gagnant_inutile_dtm=2,
+        )
+    assert jugement == {"coup_uci": "e5e6", "coup_san": "e6", "raison": "gagnant_mais_inutile"}
+
+
+def test_dtm_absente_replie_sur_la_regle_locale_dtz():
+    """`dtm_fn` renvoie None (service absent/lent) : repli silencieux sur
+    la règle DTZ locale (#489) — même résultat qu'en l'absence totale de
+    dtm_fn (voir test_gagnant_inutile_juste_au_dessus_du_seuil_signale)."""
+    with patch.object(syzygy_tables, "distances_dtz_coups_preservant_resultat", return_value=_INFO_PROMOTION):
+        jugement = finale_coup_du.juger_coup_alain(
+            _BOARD_PROMOTION, chess.Move.from_uci("e7e8b"),
+            jouer_fn=lambda b: None, evaluer_coup_fn=_jouer_fn_jamais_appele,
+            dtm_fn=lambda fen: None, seuil_gagnant_inutile=6,
+        )
+    assert jugement == {"coup_uci": "e7e8q", "coup_san": "e8=Q", "raison": "gagnant_mais_inutile"}
+
+
+def test_dtm_incomplete_replie_sur_la_regle_locale_dtz():
+    """`dtm_fn` répond, mais sans distance pour au moins un coup candidat
+    (ex. position > 7 pièces pour le service, ou réponse inattendue) :
+    repli, jamais une comparaison partielle."""
+    with patch.object(syzygy_tables, "distances_dtz_coups_preservant_resultat", return_value=_INFO_PROMOTION):
+        jugement = finale_coup_du.juger_coup_alain(
+            _BOARD_PROMOTION, chess.Move.from_uci("e7e8b"),
+            jouer_fn=lambda b: None, evaluer_coup_fn=_jouer_fn_jamais_appele,
+            dtm_fn=lambda fen: {"e7e8q": 20, "e7e8r": 28},  # "e7e8b" manquant exprès
+            seuil_gagnant_inutile=6,
+        )
+    assert jugement == {"coup_uci": "e7e8q", "coup_san": "e8=Q", "raison": "gagnant_mais_inutile"}
+
+
+def test_dtm_jamais_consultee_pour_une_faute():
+    """`dtm_fn` n'est appelé QUE pour "gagnant mais inutile" — jamais pour
+    une faute (gagnant -> nulle/perte), jugée sans attendre le réseau."""
+    def _dtm_fn_jamais_appele(fen):
+        raise AssertionError("dtm_fn ne doit être appelé que pour un coup qui garde le gain")
+
+    distances_gagnantes = {
+        "e7e8q": 1, "e7e8r": 1, "e7e8b": 1, "e7e8n": 1,
+        "d7d8": 2, "d7c8": 2, "d7c7": 2, "d7e6": 2, "d7d6": 2, "d7c6": 2,
+    }
+    with patch.object(
+        syzygy_tables, "distances_dtz_coups_preservant_resultat",
+        return_value={
+            "resultat": 1, "distances": distances_gagnantes,
+            "distances_phase_suivante": {
+                "e7e8q": 14, "e7e8r": 24, "e7e8b": 30, "e7e8n": 40,
+                "d7d8": 2, "d7c8": 2, "d7c7": 2, "d7e6": 2, "d7d6": 2, "d7c6": 2,
+            },
+            "zeroing": {"e7e8q", "e7e8r", "e7e8b", "e7e8n"},
+            "mats": frozenset(),
+        },
+    ):
+        jugement = finale_coup_du.juger_coup_alain(
+            _BOARD_PROMOTION, chess.Move.from_uci("d7e8"),  # dégrade gagnant -> nulle/perte
+            jouer_fn=lambda b: None, evaluer_coup_fn=_jouer_fn_jamais_appele,
+            dtm_fn=_dtm_fn_jamais_appele,
+        )
+    assert jugement == {"coup_uci": "e7e8q", "coup_san": "e8=Q", "raison": "gaffe"}
+
+
+def test_dtm_jamais_consultee_hors_tables():
+    """`dtm_fn` n'est jamais appelé hors périmètre des tables locales."""
+    def _dtm_fn_jamais_appele(fen):
+        raise AssertionError("dtm_fn ne doit jamais être appelé hors tables")
+
+    with patch.object(syzygy_tables, "distances_dtz_coups_preservant_resultat", return_value=None):
+        jugement = finale_coup_du.juger_coup_alain(
+            _BOARD_PROMOTION, chess.Move.from_uci("d7c6"),
+            jouer_fn=lambda b: None,
+            evaluer_coup_fn=_evaluer_coup_fn_fixe("blunder", 999, "d7d8"),
+            dtm_fn=_dtm_fn_jamais_appele,
+        )
+    assert jugement == {"coup_uci": "d7d8", "coup_san": "Kd8", "raison": "gaffe"}
+
+
 # ── A3. Hors tables : classification existante d'AlChess ──────────────────
 
 def _evaluer_coup_fn_fixe(qualite, delta_cp, best_uci):
