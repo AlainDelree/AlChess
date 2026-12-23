@@ -149,9 +149,6 @@ document.addEventListener("click", (e) => {
     case "finale_np_trait":
       finaleNpSetTrait(el.dataset.trait);
       break;
-    case "finale_np_rouvrir_editeur":
-      finaleNpRouvrirEditeur();
-      break;
     case "finale_np_jouer_click":
       finaleNpJouerClick();
       break;

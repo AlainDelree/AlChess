@@ -50,17 +50,13 @@ function finaleNpRender(data) {
 // ── Accueil : choix de la source ─────────────────────────────────────────────
 
 // « Placer les pièces » (point 3) : repart de la position déjà posée s'il y
-// en a une (donc aussi utilisée par le bouton « Modifier la position »,
-// voir finaleNpRouvrirEditeur ci-dessous) — sinon position initiale
-// classique (peOpen sans fen, comportement inchangé pour Labo/
-// retranscription).
+// en a une — le même bouton, toujours visible en haut de l'écran, sert
+// donc aussi à rouvrir l'éditeur sur la position courante, sans bouton
+// dédié redondant — sinon position initiale classique (peOpen sans fen,
+// comportement inchangé pour Labo/retranscription).
 function finaleNpPlacerPieces() {
   const fenActuelle = (_npData && _npData.fen) || null;
   peOpen((fen) => sendAction({ type: "finale_np_poser_fen", fen: fen }), fenActuelle);
-}
-
-function finaleNpRouvrirEditeur() {
-  finaleNpPlacerPieces();
 }
 
 function finaleNpOuvrirImport() {
