@@ -755,20 +755,39 @@ def _open_finales_onglets(page):
     )
     assert premier_coup_affiche.startswith("1... "), premier_coup_affiche
 
-    # Issue #487, point A : disposition du panneau de haut en bas — titre,
-    # messages (réflexion, place réservée), boutons, coups, camps inversés
-    # seul, puis "Aides" (hachures/indice/adversaire varié) — vérifiée par
-    # la position RÉELLEMENT RENDUE (getBoundingClientRect), pas seulement
-    # l'ordre du code HTML (déjà couvert côté Python,
-    # test_issue487_finales_layout.py).
-    tops = page.evaluate(
+    # Issue #487, point A (retouché #498) : disposition du panneau de haut
+    # en bas — titre, messages (réflexion, place réservée), bouton
+    # Reprendre, coups, chacun dans la carte "jeu" (.finale-card-jeu, à
+    # DROITE de l'échiquier depuis #498) — vérifiée par la position
+    # RÉELLEMENT RENDUE (getBoundingClientRect), pas seulement l'ordre du
+    # code HTML (déjà couvert côté Python, test_issue487_finales_aides.py).
+    # "Camps inversés" vit désormais dans une colonne séparée À GAUCHE de
+    # l'échiquier (.finale-col-left) : comparer sa position verticale à
+    # celle des aides (toujours à droite, sous la carte "jeu") n'aurait
+    # plus de sens, ces deux blocs n'étant plus dans la même colonne.
+    tops_jeu = page.evaluate(
         """() => [
             'finale-playing-titre', 'finale-reflexion-indicator', 'finale-reprendre-btn',
-            'finale-moves-list', 'finale-playing-camps-inverses',
+            'finale-moves-list',
+        ].map(id => document.getElementById(id).getBoundingClientRect().top)"""
+    )
+    assert tops_jeu == sorted(tops_jeu), f"ordre de la carte jeu inattendu : {tops_jeu}"
+    tops_aides = page.evaluate(
+        """() => [
             'finale-playing-hachures', 'finale-playing-indice', 'finale-playing-adversaire-varie',
         ].map(id => document.getElementById(id).getBoundingClientRect().top)"""
     )
-    assert tops == sorted(tops), f"ordre du panneau Finales inattendu : {tops}"
+    assert tops_aides == sorted(tops_aides), f"ordre des aides inattendu : {tops_aides}"
+    left_x = page.evaluate(
+        "() => document.getElementById('finale-playing-camps-inverses').getBoundingClientRect().left"
+    )
+    right_x = page.evaluate(
+        "() => document.getElementById('finale-playing-hachures').getBoundingClientRect().left"
+    )
+    assert left_x < right_x, (
+        "« Camps inversés » (colonne de gauche) devrait être à gauche des aides "
+        f"(colonne de droite) : {left_x} >= {right_x}"
+    )
 
     # Issue #496, étape 4a : étape d'entraînement / démonstration — testée
     # ICI, AVANT le premier coup d'Alain (_coups_alain_joues encore à 0,
