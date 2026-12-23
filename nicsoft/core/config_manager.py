@@ -35,6 +35,7 @@ DEFAULT_CONFIG = {
     "lichess_puzzle_session_size": 25,  # nombre de problèmes d'une séance (issue #387) — 0 = sans limite
     "lichess_puzzle_series_mode": "mix",    # "mix" | "theme" | "phase" (issue #388, point 2)
     "lichess_puzzle_theme": "",              # dernier thème choisi (clé de puzzle_themes.PUZZLE_THEME_KEYS)
+    "lichess_puzzle_favorite_themes": [],    # thèmes favoris de l'écran de réglages (issue #504) — jamais localStorage
     "lichess_puzzle_phase": "middlegame",    # dernière phase choisie (puzzle_themes.PUZZLE_PHASE_KEYS)
     "lichess_puzzle_chain_enabled": False,   # enchaînement thème puis phase milieu de partie (issue #409)
     "lichess_puzzle_chain_theme_count": 10,  # nb de problèmes de la 1ère série de l'enchaînement (issue #409)
@@ -104,6 +105,26 @@ def normalize_player_names(names) -> list:
             continue
         seen.add(key)
         cleaned.append(n)
+    return cleaned
+
+
+def normalize_favorite_puzzle_themes(raw) -> list:
+    """Nettoie la liste des thèmes favoris des problèmes Lichess (issue
+    #504) : ne garde que les clés connues de
+    puzzle_themes.PUZZLE_THEME_KEYS, sans doublon, dans l'ordre reçu.
+    `raw` qui n'est pas une liste (valeur abîmée/absente dans config.json)
+    donne une liste vide, jamais une erreur — même esprit que
+    normalize_player_names ci-dessus."""
+    from nicsoft.modes.lichess.puzzle_themes import PUZZLE_THEME_KEYS
+    if not isinstance(raw, list):
+        return []
+    valid = set(PUZZLE_THEME_KEYS)
+    seen = set()
+    cleaned = []
+    for key in raw:
+        if key in valid and key not in seen:
+            seen.add(key)
+            cleaned.append(key)
     return cleaned
 
 

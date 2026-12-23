@@ -67,8 +67,13 @@ def at_config_lichess(at_menu):
 
 
 def _option_texts(page):
+    # Issue #504 : l'ancienne liste déroulante (<option>) est remplacée par
+    # une liste visible (<li class="lichess-puzzle-theme-row">) — le texte
+    # équivalent est porté par ".lichess-puzzle-theme-row-text" (le reste de
+    # la ligne, étoile/surlignage, n'a pas d'équivalent dans l'ancien texte
+    # d'<option> et ne doit donc pas être inclus ici).
     return page.eval_on_selector_all(
-        "#cfg-lichess-puzzle-theme option", "opts => opts.map(o => o.textContent)"
+        "#cfg-lichess-puzzle-theme-list .lichess-puzzle-theme-row-text", "els => els.map(el => el.textContent)"
     )
 
 
@@ -128,11 +133,15 @@ def test_indisponible_et_disponible_vide_donnent_des_libelles_differents(at_conf
 
 def test_theme_par_defaut_jamais_applique_si_indisponible(at_config_lichess):
     page = at_config_lichess
-    page.eval_on_selector("#cfg-lichess-puzzle-theme", "(sel) => { sel.value = ''; }")
+    # Issue #504 : plus de <select> — "aucun thème choisi pour l'instant"
+    # s'obtient en vidant la mémorisation/le drapeau "touché par
+    # l'utilisateur" directement (même état qu'avant toute réponse de
+    # config_data/dashboard).
+    page.evaluate("() => { _lichessPuzzleStoredTheme = ''; _lichessPuzzleThemeTouchedByUser = false; }")
     _declencher_evenement_socket_client(page, "lichess_puzzle_dashboard", {
         "available": False, "themes": {}, "default_theme": "fork",  # ne devrait jamais être calculé par le serveur
     })
-    selected = page.eval_on_selector("#cfg-lichess-puzzle-theme", "sel => sel.value")
+    selected = page.evaluate("() => _lichessPuzzleSelectedThemeKey")
     # Même si (par hypothèse d'école) un default_theme non-vide arrivait
     # avec available=false, _lichessPuzzleApplyThemeSelection ne doit pas
     # l'appliquer : seule une valeur déjà mémorisée compte.

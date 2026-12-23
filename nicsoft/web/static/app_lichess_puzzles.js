@@ -327,6 +327,21 @@ let _lichessPuzzleThemeTouchedByUser = false;
 // plus bas) ; null tant qu'il n'est pas encore arrivé ou si indisponible.
 let _lichessPuzzleDashboard = null;
 
+// Favoris (issue #504) — clés de LICHESS_PUZZLE_THEME_KEYS, mémorisées côté
+// serveur (config.json, lichess_puzzle_favorite_themes) comme le thème
+// choisi ci-dessus, jamais dans localStorage. Toujours une liste de clés
+// connues (filtrée/dédoublonnée par le serveur ET ici par sécurité, voir
+// _lichessPuzzleApplyFavoritesFromConfig) — une valeur absente/abîmée
+// retombe sur une liste vide, jamais une erreur.
+let _lichessPuzzleFavoriteThemes = [];
+// Thème actuellement "choisi" résolu par _lichessPuzzleApplyThemeSelection
+// ci-dessous (mémorisé OU défaut calculé) — distinct de
+// _lichessPuzzleStoredTheme (valeur mémorisée seule) : sert à la fois à
+// surligner la bonne ligne de la liste (même si elle est filtrée par la
+// recherche, donc absente du DOM à cet instant) et au texte toujours
+// visible au-dessus de la liste (issue #504, point 2).
+let _lichessPuzzleSelectedThemeKey = "";
+
 function _lichessPuzzleUpdateSeriesModeButtonsUI() {
   document.getElementById("cfg-lichess-puzzle-serie-mix")?.classList.toggle("selected", _lichessPuzzleSeriesMode === "mix");
   document.getElementById("cfg-lichess-puzzle-serie-theme")?.classList.toggle("selected", _lichessPuzzleSeriesMode === "theme");
@@ -416,87 +431,280 @@ function _lichessPuzzleThemeLabel(key) {
   return key;
 }
 
-// Construit (ou reconstruit, ex. à l'arrivée tardive du tableau de bord)
-// la liste déroulante des thèmes — TOUJOURS les 70 thèmes fixes, qu'ils
-// aient été joués ou non (issue #388, point 2), triés par
-// _lichessPuzzleSortThemeKeys ci-dessus (issue #389). Toute valeur venue de
-// Lichess (performance, nombre de parties) est insérée via les variables
-// d'interpolation de t() dans un textContent — jamais en HTML (règle de
-// sécurité AlChess).
+// Recherche (issue #504, point 3) — fonction PURE, insensible à la casse,
+// aux accents et au type d'apostrophe (droite ’/courbe `/typographique
+// standard, toutes ramenées à "'"). Réutilisée pour le texte de recherche
+// ET pour le libellé de chaque thème comparé — jamais une comparaison
+// brute des chaînes.
+function _lichessPuzzleNormalizeSearchText(s) {
+  return (s || "")
+    .toLowerCase()
+    .normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/[‘’ʼ`]/g, "'");
+}
+
+// Filtre + regroupe les clés déjà triées (_lichessPuzzleSortThemeKeys) en
+// deux groupes — favoris d'abord, les autres ensuite — chacun gardant
+// l'ordre de tri de l'issue #389 ; un favori n'apparaît jamais dans le
+// second groupe (issue #504, point 4). Fonction PURE (aucun DOM/socket),
+// testable isolément comme _lichessPuzzleSortThemeKeys ci-dessus.
+function _lichessPuzzleFilterAndGroupThemeKeys(orderedKeys, favoriteKeys, labelFn, searchText) {
+  const favSet = new Set(favoriteKeys || []);
+  const needle = _lichessPuzzleNormalizeSearchText(searchText);
+  const matches = (key) => !needle || _lichessPuzzleNormalizeSearchText(labelFn(key)).includes(needle);
+  return {
+    favorites: orderedKeys.filter((key) => favSet.has(key) && matches(key)),
+    others: orderedKeys.filter((key) => !favSet.has(key) && matches(key)),
+  };
+}
+
+// Texte d'une ligne (nom + même statistique qu'avant cette issue) — extrait
+// de l'ancienne construction des <option> (issue #389/#393), inchangé.
+function _lichessPuzzleThemeRowText(key, available, themes) {
+  const label = t(`lichess.puzzle_theme.${key}`);
+  const stats = themes[key];
+  if (!available) return label;
+  if (stats && typeof stats.nb === "number" && stats.nb >= LICHESS_PUZZLE_THEME_MIN_PLAYS) {
+    return t("lichess.puzzle.stat_normal", { label, performance: stats.performance, count: stats.nb });
+  }
+  if (stats && typeof stats.nb === "number" && stats.nb > 0) {
+    return t("lichess.puzzle.stat_peu_joue", { label, count: stats.nb });
+  }
+  return t("lichess.puzzle.stat_jamais_joue", { label });
+}
+
+// Une ligne de la liste (issue #504, point 1) : étoile (favori, ne change
+// jamais le thème choisi) + bouton de sélection (nom + statistique, même
+// texte qu'avant cette issue). `data-key` posé sur la <li> pour que
+// _lichessPuzzleApplyThemeSelection ci-dessous puisse retrouver/surligner
+// la ligne sans tout reconstruire.
+function _lichessPuzzleBuildThemeRow(key, text, isFavorite) {
+  const li = document.createElement("li");
+  li.className = "lichess-puzzle-theme-row";
+  li.dataset.key = key;
+
+  const star = document.createElement("button");
+  star.type = "button";
+  star.className = "lichess-puzzle-theme-star-btn";
+  star.setAttribute("aria-pressed", isFavorite ? "true" : "false");
+  const label = t(`lichess.puzzle_theme.${key}`);
+  const starTitle = t(isFavorite ? "config.lichess.probleme_theme_favori_retirer" : "config.lichess.probleme_theme_favori_ajouter", { label });
+  star.title = starTitle;
+  star.setAttribute("aria-label", starTitle);
+  star.textContent = isFavorite ? "★" : "☆";
+  star.addEventListener("click", (e) => {
+    e.stopPropagation();
+    _lichessPuzzleToggleFavoriteTheme(key);
+  });
+
+  const selectBtn = document.createElement("button");
+  selectBtn.type = "button";
+  selectBtn.className = "lichess-puzzle-theme-select-btn";
+  const mark = document.createElement("span");
+  mark.className = "lichess-puzzle-theme-row-mark";
+  mark.setAttribute("aria-hidden", "true");
+  const textSpan = document.createElement("span");
+  textSpan.className = "lichess-puzzle-theme-row-text";
+  textSpan.textContent = text;
+  selectBtn.appendChild(mark);
+  selectBtn.appendChild(textSpan);
+  selectBtn.addEventListener("click", () => lichessSavePuzzleTheme(key));
+
+  li.appendChild(star);
+  li.appendChild(selectBtn);
+  return li;
+}
+
+// Construit (ou reconstruit, ex. à l'arrivée tardive du tableau de bord, un
+// changement de langue, ou un clic sur une étoile) la liste visible des
+// thèmes — TOUJOURS les 70 thèmes fixes, qu'ils aient été joués ou non
+// (issue #388, point 2), triés par _lichessPuzzleSortThemeKeys ci-dessus
+// (issue #389), puis filtrés par la recherche et regroupés favoris
+// d'abord (issue #504). Toute valeur venue de Lichess (performance, nombre
+// de parties) est insérée via textContent uniquement — jamais en HTML
+// (règle de sécurité AlChess).
 //
-// Issue #393, point 1 : établi par l'étude #391 — le tableau de bord
-// INDISPONIBLE (jeton absent, réseau coupé, droit manquant,
-// `_lichessPuzzleDashboard` encore `null` avant sa première arrivée) et le
-// tableau de bord disponible mais vraiment VIDE (thème jamais joué sur la
-// période) sont deux situations différentes, jamais confondues : seul le
-// second cas affiche "jamais joué" par thème. Le premier affiche une
-// mention neutre UNIQUE en tête de la liste (jamais répétée sur chaque
-// thème) et chaque option reste un simple libellé, sans annotation ni
-// statistique inventée.
+// Issue #393, point 1 (inchangé) : tableau de bord INDISPONIBLE (jeton
+// absent, réseau coupé, droit manquant) et DISPONIBLE MAIS VIDE restent
+// deux situations distinctes, jamais confondues.
+//
+// Issue #504 : jamais de remise à zéro de la recherche ni du défilement ici
+// (recherche lue directement dans le champ, qui n'est pas reconstruit ;
+// position de défilement de la liste restaurée après reconstruction) — seule
+// une vraie ouverture de l'écran vide la recherche, voir
+// _lichessPuzzleResetThemeSearch.
 function _lichessPuzzleRenderThemeOptions() {
-  const sel = document.getElementById("cfg-lichess-puzzle-theme");
-  if (!sel) return;
+  const list = document.getElementById("cfg-lichess-puzzle-theme-list");
+  if (!list) return;
   const available = !!(_lichessPuzzleDashboard && _lichessPuzzleDashboard.available === true);
   const hint = document.getElementById("cfg-lichess-puzzle-stats-indisponibles");
   if (hint) hint.classList.toggle("hidden", available);
-  sel.textContent = "";
+
   const themes = available ? (_lichessPuzzleDashboard.themes || {}) : {};
   const labelFn = (key) => t(`lichess.puzzle_theme.${key}`);
   const orderedKeys = _lichessPuzzleSortThemeKeys(LICHESS_PUZZLE_THEME_KEYS, themes, labelFn);
-  orderedKeys.forEach((key) => {
-    const label = labelFn(key);
-    const stats = themes[key];
-    let text;
-    if (!available) {
-      text = label;
-    } else if (stats && typeof stats.nb === "number" && stats.nb >= LICHESS_PUZZLE_THEME_MIN_PLAYS) {
-      text = t("lichess.puzzle.stat_normal", { label, performance: stats.performance, count: stats.nb });
-    } else if (stats && typeof stats.nb === "number" && stats.nb > 0) {
-      text = t("lichess.puzzle.stat_peu_joue", { label, count: stats.nb });
-    } else {
-      text = t("lichess.puzzle.stat_jamais_joue", { label });
-    }
-    const opt = document.createElement("option");
-    opt.value = key;
-    opt.textContent = text;
-    sel.appendChild(opt);
+
+  const searchEl = document.getElementById("cfg-lichess-puzzle-theme-search");
+  const searchText = searchEl ? searchEl.value : "";
+  const { favorites, others } = _lichessPuzzleFilterAndGroupThemeKeys(
+    orderedKeys, _lichessPuzzleFavoriteThemes, labelFn, searchText,
+  );
+
+  const previousScrollTop = list.scrollTop;
+  list.textContent = "";
+  if (favorites.length) {
+    const title = document.createElement("li");
+    title.className = "lichess-puzzle-theme-group-title";
+    title.textContent = t("config.lichess.probleme_theme_favoris_titre");
+    list.appendChild(title);
+  }
+  favorites.forEach((key) => {
+    list.appendChild(_lichessPuzzleBuildThemeRow(key, _lichessPuzzleThemeRowText(key, available, themes), true));
   });
+  others.forEach((key) => {
+    list.appendChild(_lichessPuzzleBuildThemeRow(key, _lichessPuzzleThemeRowText(key, available, themes), false));
+  });
+  list.scrollTop = previousScrollTop;
+
+  const noMatch = document.getElementById("cfg-lichess-puzzle-theme-no-match");
+  if (noMatch) noMatch.classList.toggle("hidden", favorites.length + others.length > 0);
+
   _lichessPuzzleApplyThemeSelection();
 }
 
-// Valeur sélectionnée dans la liste des thèmes : le réglage mémorisé s'il
-// existe, sinon le thème par défaut calculé par le serveur (point faible,
-// voir puzzle_themes.compute_default_theme) dès qu'il est connu — jamais ce
-// thème par défaut si l'utilisateur a entre-temps modifié lui-même la liste
-// (_lichessPuzzleThemeTouchedByUser), même par une réponse de tableau de
-// bord arrivée en retard. Issue #389 : appelée après CHAQUE reconstruction
-// complète des <option> (tri inclus) — `sel.textContent = ""` détruit
-// l'option précédemment sélectionnée, ce qui réinitialiserait silencieusement
-// `sel.value` sur le premier <option> du nouvel ordre si cette fonction se
-// contentait de ne rien faire une fois "touché par l'utilisateur" ; elle
-// réapplique donc toujours `_lichessPuzzleStoredTheme` (mémorisé par
-// lichessSavePuzzleTheme dès le premier choix explicite), jamais le thème
-// par défaut calculé dans ce cas.
+// Thème actuellement "choisi" : le réglage mémorisé s'il existe, sinon le
+// thème par défaut calculé par le serveur (point faible, voir
+// puzzle_themes.compute_default_theme) dès qu'il est connu — jamais ce
+// thème par défaut si l'utilisateur a entre-temps modifié lui-même son
+// choix (_lichessPuzzleThemeTouchedByUser), même par une réponse de tableau
+// de bord arrivée en retard (issue #389, inchangé). Issue #504 : met à jour
+// le texte TOUJOURS visible au-dessus de la liste (même si la ligne
+// choisie est filtrée par la recherche ou simplement défilée hors champ) et
+// surligne la ligne correspondante si elle est actuellement rendue.
 function _lichessPuzzleApplyThemeSelection() {
-  const sel = document.getElementById("cfg-lichess-puzzle-theme");
-  if (!sel) return;
+  const list = document.getElementById("cfg-lichess-puzzle-theme-list");
+  if (!list) return;
   // Issue #393, point 1 : jamais de thème par défaut appliqué si le
-  // tableau de bord est indisponible — le serveur n'en calcule déjà
-  // jamais dans ce cas (voir check_lichess_puzzle_dashboard), mais cette
-  // vérification locale garde ce comportement correct même si `available`
-  // devenait faux pour une autre raison future.
+  // tableau de bord est indisponible.
   const available = !!(_lichessPuzzleDashboard && _lichessPuzzleDashboard.available === true);
   const defaultTheme = available && _lichessPuzzleDashboard.default_theme;
   const desired = _lichessPuzzleStoredTheme || (_lichessPuzzleThemeTouchedByUser ? "" : defaultTheme) || "";
-  if (desired && LICHESS_PUZZLE_THEME_KEYS.includes(desired)) sel.value = desired;
+  _lichessPuzzleSelectedThemeKey = (desired && LICHESS_PUZZLE_THEME_KEYS.includes(desired)) ? desired : "";
+
+  const currentEl = document.getElementById("cfg-lichess-puzzle-theme-current");
+  if (currentEl) {
+    currentEl.textContent = _lichessPuzzleSelectedThemeKey
+      ? t("config.lichess.probleme_theme_choisi", { label: _lichessPuzzleThemeLabel(_lichessPuzzleSelectedThemeKey) })
+      : t("config.lichess.probleme_theme_aucun_choisi");
+  }
+
+  const selectedSuffix = t("config.lichess.probleme_theme_etat_selectionne");
+  list.querySelectorAll(".lichess-puzzle-theme-row").forEach((row) => {
+    const isSelected = row.dataset.key === _lichessPuzzleSelectedThemeKey;
+    row.classList.toggle("selected", isSelected);
+    const selectBtn = row.querySelector(".lichess-puzzle-theme-select-btn");
+    const textSpan = row.querySelector(".lichess-puzzle-theme-row-text");
+    const mark = row.querySelector(".lichess-puzzle-theme-row-mark");
+    if (selectBtn) {
+      selectBtn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+      const baseText = textSpan ? textSpan.textContent : "";
+      selectBtn.setAttribute("aria-label", isSelected ? `${baseText}, ${selectedSuffix}` : baseText);
+    }
+    if (mark) mark.textContent = isSelected ? "✓" : "";
+  });
 }
 
-function lichessSavePuzzleTheme() {
-  const sel = document.getElementById("cfg-lichess-puzzle-theme");
-  if (!sel) return;
+// Choix explicite d'un thème (clic sur une ligne) OU mémorisation du thème
+// actuellement résolu avant le lancement d'une séance (issue #388, point 2,
+// appel sans argument — voir startLichessPuzzle ci-dessous, comportement
+// inchangé) : `key` manquant retombe sur _lichessPuzzleSelectedThemeKey
+// (déjà résolu par _lichessPuzzleApplyThemeSelection, mémorisé OU défaut
+// calculé). Ne reconstruit jamais toute la liste (recherche/défilement
+// inchangés) — seul le surlignage/le texte au-dessus sont mis à jour.
+function lichessSavePuzzleTheme(key) {
+  const themeKey = (typeof key === "string" && key) ? key : _lichessPuzzleSelectedThemeKey;
   _lichessPuzzleThemeTouchedByUser = true;
-  _lichessPuzzleStoredTheme = sel.value || "";
+  _lichessPuzzleStoredTheme = themeKey || "";
   socket.emit("config_save", { lichess_puzzle_theme: _lichessPuzzleStoredTheme });
+  _lichessPuzzleApplyThemeSelection();
+}
+
+// Favoris (issue #504, point 4) — un clic sur l'étoile ajoute/retire le
+// thème des favoris SANS jamais le choisir (_lichessPuzzleStoredTheme
+// inchangé) ; mémorisé côté serveur (config.json, même mécanisme que
+// lichess_puzzle_theme), jamais dans localStorage. Reconstruit la liste
+// (les groupes changent) — recherche et défilement préservés, voir
+// _lichessPuzzleRenderThemeOptions.
+function _lichessPuzzleIsFavoriteTheme(key) {
+  return _lichessPuzzleFavoriteThemes.includes(key);
+}
+
+function _lichessPuzzleToggleFavoriteTheme(key) {
+  if (!LICHESS_PUZZLE_THEME_KEYS.includes(key)) return;
+  const idx = _lichessPuzzleFavoriteThemes.indexOf(key);
+  if (idx >= 0) {
+    _lichessPuzzleFavoriteThemes.splice(idx, 1);
+  } else {
+    _lichessPuzzleFavoriteThemes.push(key);
+  }
+  socket.emit("config_save", { lichess_puzzle_favorite_themes: _lichessPuzzleFavoriteThemes.slice() });
+  _lichessPuzzleRenderThemeOptions();
+}
+
+// Restaure les favoris reçus de config.json (issue #504, point 5) — appelée
+// depuis le handler socket.on("config_data") d'app.js (branchement minimal,
+// voir CLAUDE.md : le gros de la logique reste ici). Une valeur
+// absente/abîmée (pas un tableau, clé inconnue) donne une liste vide,
+// jamais une erreur — le serveur filtre déjà, cette vérification locale est
+// une seconde défense.
+function _lichessPuzzleApplyFavoritesFromConfig(data) {
+  const raw = Array.isArray(data.lichess_puzzle_favorite_themes) ? data.lichess_puzzle_favorite_themes : [];
+  const seen = new Set();
+  _lichessPuzzleFavoriteThemes = raw.filter((key) => {
+    if (!LICHESS_PUZZLE_THEME_KEYS.includes(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// Recherche (issue #504, point 3) — filtre pendant la frappe (re-rendu
+// complet, recherche/défilement gérés par _lichessPuzzleRenderThemeOptions),
+// efface sans toucher au thème choisi, Entrée choisit le thème s'il n'en
+// reste qu'un (jamais de lancement de séance).
+function _lichessPuzzleOnThemeSearchInput() {
+  _lichessPuzzleRenderThemeOptions();
+}
+
+function _lichessPuzzleClearThemeSearch() {
+  const searchEl = document.getElementById("cfg-lichess-puzzle-theme-search");
+  if (!searchEl) return;
+  searchEl.value = "";
+  searchEl.focus();
+  _lichessPuzzleRenderThemeOptions();
+}
+
+function _lichessPuzzleOnThemeSearchKeydown(event) {
+  if (event.key !== "Enter") return;
+  event.preventDefault();  // jamais de lancement de séance depuis ce champ
+  const themes = (_lichessPuzzleDashboard && _lichessPuzzleDashboard.available) ? (_lichessPuzzleDashboard.themes || {}) : {};
+  const labelFn = (key) => t(`lichess.puzzle_theme.${key}`);
+  const orderedKeys = _lichessPuzzleSortThemeKeys(LICHESS_PUZZLE_THEME_KEYS, themes, labelFn);
+  const { favorites, others } = _lichessPuzzleFilterAndGroupThemeKeys(
+    orderedKeys, _lichessPuzzleFavoriteThemes, labelFn, event.target.value,
+  );
+  const remaining = favorites.concat(others);
+  if (remaining.length === 1) lichessSavePuzzleTheme(remaining[0]);
+}
+
+// Vidée à chaque ouverture réelle de l'écran config_lichess (issue #504,
+// point 3 — jamais à une simple reconstruction de la liste, voir
+// socket.on("app_state"), app.js). Le re-rendu qui suit immédiatement
+// (config_get/lichess_puzzle_dashboard, déjà déclenchés à cette même
+// ouverture) repart donc toujours sans filtre actif.
+function _lichessPuzzleResetThemeSearch() {
+  const searchEl = document.getElementById("cfg-lichess-puzzle-theme-search");
+  if (searchEl) searchEl.value = "";
+  _lichessPuzzleRenderThemeOptions();
 }
 
 function _lichessPuzzleRenderPhaseOptions() {

@@ -1908,6 +1908,11 @@ socket.on("app_state", (data) => {
   }
   if (data.state === "config_lichess") {
     socket.emit("config_get", {});
+    // Issue #504, point 3 : la recherche de thème est toujours vide à une
+    // vraie ouverture de cet écran — jamais à une simple reconstruction de
+    // la liste (tableau de bord tardif, changement de langue, favori
+    // cliqué), voir _lichessPuzzleResetThemeSearch (app_lichess_puzzles.js).
+    _lichessPuzzleResetThemeSearch();
     // Issue #344, point 1 : « Contre un humain » présélectionné et
     // « Partie classée » cochée par défaut à CHAQUE ouverture de cet écran
     // (pas seulement au premier chargement de la page).
@@ -4330,6 +4335,9 @@ socket.on("config_data", (data) => {
   _lichessPuzzleStoredPhase = LICHESS_PUZZLE_PHASE_KEYS.includes(data.lichess_puzzle_phase)
     ? data.lichess_puzzle_phase : "middlegame";
   _lichessPuzzleThemeTouchedByUser = false;
+  // Favoris des thèmes (issue #504) — restaurés depuis config.json comme le
+  // reste des réglages ci-dessus (voir app_lichess_puzzles.js).
+  _lichessPuzzleApplyFavoritesFromConfig(data);
   // Enchaînement Thème puis Phase (milieu de partie) — issue #409, même
   // mécanisme de mémorisation que la série ci-dessus.
   _lichessPuzzleChainEnabled = !!data.lichess_puzzle_chain_enabled;

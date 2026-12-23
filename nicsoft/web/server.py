@@ -1472,7 +1472,7 @@ def on_config_get(_data):
     API ni le jeton Lichess eux-mêmes (issues #304/#306) : seulement un
     indicateur de présence et, si la valeur fait au moins 12 caractères,
     ses 4 derniers caractères comme indice."""
-    from nicsoft.core.config_manager import load_config
+    from nicsoft.core.config_manager import load_config, normalize_favorite_puzzle_themes
     cfg = dict(load_config())
     api_key = cfg.pop("llm_api_key", "")
     cfg["has_llm_api_key"] = bool(api_key)
@@ -1480,6 +1480,10 @@ def on_config_get(_data):
     token = cfg.pop("lichess_token", "")
     cfg["has_lichess_token"] = bool(token)
     cfg["lichess_token_hint"] = token[-4:] if len(token) >= 12 else ""
+    # Issue #504 : une valeur abîmée dans config.json (pas une liste, clé
+    # inconnue) ne doit jamais être renvoyée telle quelle au navigateur —
+    # même garde-fou qu'à l'écriture (on_config_save ci-dessous).
+    cfg["lichess_puzzle_favorite_themes"] = normalize_favorite_puzzle_themes(cfg.get("lichess_puzzle_favorite_themes"))
     emit("config_data", cfg)
 
 
@@ -1493,7 +1497,9 @@ def on_config_save(data):
     "Supprimer") l'efface ; sinon une valeur non vide la remplace (jeton
     Lichess : espaces autour retirés avant comparaison/remplacement).
     """
-    from nicsoft.core.config_manager import parse_player_names_input, normalize_player_names, save_config
+    from nicsoft.core.config_manager import (
+        parse_player_names_input, normalize_player_names, normalize_favorite_puzzle_themes, save_config,
+    )
     try:
         data = dict(data or {})
         if data.pop("llm_api_key_delete", False):
@@ -1515,6 +1521,13 @@ def on_config_save(data):
             raw = data["player_names"]
             data["player_names"] = parse_player_names_input(raw) if isinstance(raw, str) \
                 else normalize_player_names(raw if isinstance(raw, list) else [])
+        # Issue #504 : favoris des thèmes de problèmes — le serveur ne garde
+        # que des clés connues de puzzle_themes.PUZZLE_THEME_KEYS, sans
+        # doublon (même mécanisme que player_names ci-dessus).
+        if "lichess_puzzle_favorite_themes" in data:
+            data["lichess_puzzle_favorite_themes"] = normalize_favorite_puzzle_themes(
+                data["lichess_puzzle_favorite_themes"]
+            )
         save_config(data)
         emit("config_saved", {"ok": True})
     except Exception as e:

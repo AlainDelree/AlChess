@@ -205,9 +205,13 @@ def test_cle_inconnue_affichee_telle_quelle_sans_erreur(page):
 #    sélection utilisateur jamais perdue à la reconstruction de la liste.
 # ═══════════════════════════════════════════════════════════════════════
 
-def _option_values(page):
+# Issue #504 : l'ancienne liste déroulante (<option>) est remplacée par une
+# liste visible (<li class="lichess-puzzle-theme-row" data-key="...">,
+# #cfg-lichess-puzzle-theme-list) — mêmes vérifications qu'avant cette
+# issue (ordre, persistance de la sélection), sur la nouvelle structure.
+def _row_keys(page):
     return page.eval_on_selector_all(
-        "#cfg-lichess-puzzle-theme option", "opts => opts.map(o => o.value)"
+        "#cfg-lichess-puzzle-theme-list .lichess-puzzle-theme-row", "rows => rows.map(r => r.dataset.key)"
     )
 
 
@@ -221,7 +225,7 @@ def test_ordre_reel_des_options_reflete_le_tri(at_config_lichess):
         },
         "default_theme": "pin",
     })
-    values = _option_values(page)
+    values = _row_keys(page)
     assert values[0] not in ("fork", "pin")  # un thème jamais joué d'abord
     assert values.index("pin") < values.index("fork")  # performance croissante
 
@@ -231,9 +235,13 @@ def test_selection_utilisateur_survit_a_la_reconstruction_de_la_liste(at_config_
     _declencher_evenement_socket_client(page, "lichess_puzzle_dashboard", {
         "available": True, "themes": {}, "default_theme": "",
     })
-    page.eval_on_selector("#cfg-lichess-puzzle-theme", "(sel) => { sel.value = 'skewer'; }")
-    page.evaluate("() => lichessSavePuzzleTheme()")
-    assert page.eval_on_selector("#cfg-lichess-puzzle-theme", "sel => sel.value") == "skewer"
+    # Choix programmatique (comme l'ancien `sel.value = 'skewer'`) — la
+    # série "Mélange" reste sélectionnée dans cette fixture (comme avant
+    # cette issue), donc la ligne n'est pas forcément visible à l'écran ;
+    # un vrai clic Playwright n'est pas nécessaire ici (déjà couvert par
+    # test_issue504_lichess_puzzle_theme_search_favoris_e2e.py).
+    page.evaluate("() => lichessSavePuzzleTheme('skewer')")
+    assert page.evaluate("() => _lichessPuzzleSelectedThemeKey") == "skewer"
     # Arrivée tardive d'un nouveau tableau de bord — la liste est
     # entièrement reconstruite (issue #389) : la sélection de l'utilisateur
     # ne doit jamais être écrasée.
@@ -242,4 +250,7 @@ def test_selection_utilisateur_survit_a_la_reconstruction_de_la_liste(at_config_
         "themes": {"fork": {"nb": 50, "performance": 1200, "first_wins": 1}},
         "default_theme": "fork",
     })
-    assert page.eval_on_selector("#cfg-lichess-puzzle-theme", "sel => sel.value") == "skewer"
+    assert page.evaluate("() => _lichessPuzzleSelectedThemeKey") == "skewer"
+    assert page.eval_on_selector(
+        '#cfg-lichess-puzzle-theme-list li[data-key="skewer"]', "(li) => li.classList.contains('selected')"
+    )
