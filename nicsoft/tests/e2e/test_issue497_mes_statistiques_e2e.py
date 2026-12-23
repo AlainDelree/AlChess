@@ -253,6 +253,12 @@ def test_defilement_de_la_page_conserve_apres_un_aller_retour_drill(mes_lignes_s
     scroll_avant = page.evaluate("() => window.scrollY")
     assert scroll_avant > 0, "le test suppose une liste assez longue pour défiler"
 
+    # _exSavedScrollY n'est mis à jour qu'au signal "scroll" du navigateur,
+    # un court instant après scrollTo (jamais synchrone) : attendre cette
+    # mémorisation avant de masquer l'écran, sinon ce masquage arrive avant
+    # le signal et rien n'est mémorisé (défaut du test, pas de l'appli).
+    page.wait_for_function("(y) => _exSavedScrollY === y", arg=scroll_avant, timeout=5000)
+
     _declencher_evenement_socket_client(page, "app_state", {"state": "exercice_running"})
     page.wait_for_selector("#screen-exercices", state="hidden", timeout=5000)
     scroll_pendant_drill = page.evaluate("() => window.scrollY")
