@@ -290,13 +290,27 @@ function finaleInitPlaying(data) {
   finaleBuildBoard();
 }
 
-function finaleRenderFin(fin) {
+// Issue #492 : fin "promotion" — un pion vient d'être promu et les tables
+// Syzygy locales confirment le gain du camp qui a promu, sans réponse de
+// l'ordinateur ; "gagnée"/"perdue" du point de vue d'Alain (camp_alain,
+// data.camp_alain, "blancs"/"noirs") et nom de la pièce réellement promue
+// (jamais "dame" en dur, voir finale_partie.py).
+function _finaleTexteFinPromotion(fin, campAlain) {
+  const piece = t("finales.fin.piece." + fin.piece_promue);
+  const cle = fin.gagnant === campAlain ? "finales.fin.raison.promotion_gagnee" : "finales.fin.raison.promotion_perdue";
+  return t(cle, { piece: piece });
+}
+
+function finaleRenderFin(fin, campAlain) {
   const panel = document.getElementById("finale-fin-panel");
   if (!panel) return;
   if (!fin) { panel.style.display = "none"; return; }
   panel.style.display = "block";
   const raisonEl = document.getElementById("finale-fin-raison");
-  if (raisonEl) raisonEl.textContent = t("finales.fin.raison." + fin.raison);
+  if (!raisonEl) return;
+  raisonEl.textContent = fin.raison === "promotion"
+    ? _finaleTexteFinPromotion(fin, campAlain)
+    : t("finales.fin.raison." + fin.raison);
 }
 
 // Règle des 50 coups (#481) : jamais automatique ni réclamable par Alain —
@@ -459,7 +473,7 @@ socket.on("finale_etat", (data) => {
   // calculé, voir core/game_manager_modes/finales.py::_run_finale).
   finaleMarkCoupDu(data.dernier_coup_du);
   finaleRenderMoves(data.coups || [], data.camp_depart, data.fullmove_depart, data.coup_du || []);
-  finaleRenderFin(data.fin);
+  finaleRenderFin(data.fin, data.camp_alain);
   finaleRenderCinquanteCoups(data.cinquante_coups);
   if (_virtualMode) _virtSyncChess(data.fen);
 
