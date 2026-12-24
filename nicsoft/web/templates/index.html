@@ -2487,6 +2487,7 @@
 
   <div class="ouvertures-header">
     <h2 class="ouvertures-h2" data-i18n="finales.titre">🏁 Finales</h2>
+    <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="send_mode" data-mode="finale_np" data-i18n="finales.btn.nouvelle_position">➕ Nouvelle position</button>
     <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
   </div>
 
@@ -2495,6 +2496,99 @@
     <div id="finales-liste-finales"></div>
     <h3 style="color:#e94560; font-size:0.9rem; margin:0.5rem 0;" data-i18n="finales.h2.mats">— Mats —</h3>
     <div id="finales-liste-mats"></div>
+  </div>
+
+</div>
+
+<!-- ── Écran « Nouvelle position » (issue #505, étape 5a) ── -->
+<div id="screen-finale-np">
+
+  <div class="ouvertures-header">
+    <h2 class="ouvertures-h2" data-i18n="finales.np.titre">➕ Nouvelle position</h2>
+    <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="finale_np_retour" data-i18n="common.retour">← Retour</button>
+  </div>
+
+  <!-- 1. Accueil : choix de la source — affiché tant qu'aucune position
+       n'est posée/choisie. -->
+  <div id="finale-np-accueil" class="finale-np-accueil">
+    <button class="btn" style="width:auto; padding:1rem 1.5rem;" data-action="finale_np_placer_pieces" data-i18n="finales.np.btn.placer_pieces">✏️ Placer les pièces</button>
+    <button class="btn" style="width:auto; padding:1rem 1.5rem;" data-action="finale_np_ouvrir_import" data-i18n="finales.np.btn.importer_pgn">📄 Importer un PGN</button>
+  </div>
+
+  <!-- 2. Import PGN : fichier ou texte collé, puis liste des parties. -->
+  <div id="finale-np-import-panel" class="card finale-np-import-panel" style="display:none;">
+    <h3 data-i18n="finales.np.import.titre">Importer un PGN</h3>
+    <p class="finale-aide-desc" id="finale-np-import-limites" data-i18n="finales.np.import.limites">Texte ou fichier .pgn — 1 Mo et 200 parties au maximum.</p>
+    <input type="file" id="finale-np-import-file" accept=".pgn,.txt" class="finale-np-import-file" onchange="finaleNpImportFileSelected(event)">
+    <textarea id="finale-np-import-textarea" class="finale-np-import-textarea" data-i18n-placeholder="finales.np.import.placeholder" placeholder="Collez un PGN ici…"></textarea>
+    <div class="finale-np-import-actions">
+      <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="finale_np_analyser_texte" data-i18n="finales.np.btn.analyser">Analyser</button>
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="finale_np_annuler_import" data-i18n="common.annuler">✖ Annuler</button>
+    </div>
+    <div id="finale-np-parties-liste" class="finale-np-parties-liste"></div>
+  </div>
+
+  <!-- 3. Position posée/importée : échiquier + réglages/verdict/actions. -->
+  <div id="finale-np-position-panel" class="finale-np-position-panel" style="display:none;">
+    <div class="pos-init-board-col">
+      <div class="pos-init-board-row">
+        <div class="coord-rank" id="finale-np-coord-rank"></div>
+        <div id="finale-np-board"></div>
+      </div>
+      <div class="coord-file" id="finale-np-coord-file"></div>
+    </div>
+
+    <div class="pos-init-panel card">
+      <!-- Navigation dans la partie importée (point 5) -->
+      <div id="finale-np-nav" class="finale-np-nav" style="display:none;">
+        <h3 data-i18n="finales.np.import.navigation_titre">Position de départ</h3>
+        <div class="finale-np-nav-btns">
+          <button id="finale-np-nav-debut" class="btn btn-continuer finale-demo-nav-btn" data-action="finale_np_nav_debut" data-i18n="finales.btn.demo_debut">⏮ Début</button>
+          <button id="finale-np-nav-reculer" class="btn btn-continuer finale-demo-nav-btn" data-action="finale_np_nav_reculer" data-i18n="finales.btn.demo_reculer">← Reculer</button>
+          <button id="finale-np-nav-avancer" class="btn btn-continuer finale-demo-nav-btn" data-action="finale_np_nav_avancer" data-i18n="finales.btn.demo_avancer">Avancer →</button>
+          <button id="finale-np-nav-fin" class="btn btn-continuer finale-demo-nav-btn" data-action="finale_np_nav_fin" data-i18n="finales.np.btn.fin">Fin ⏭</button>
+        </div>
+        <div id="finale-np-moves-list" class="finale-moves-list finale-np-moves-list"></div>
+      </div>
+
+      <!-- Réglages : « Je joue » / « Trait » -->
+      <div class="pe-section-label" data-i18n="finales.np.je_joue">Je joue</div>
+      <div class="pe-turn-row">
+        <button class="btn color-btn" id="finale-np-camp-blancs" data-action="finale_np_camp" data-camp="blancs" data-i18n="config.color.blancs">♔ Blancs</button>
+        <button class="btn color-btn" id="finale-np-camp-noirs" data-action="finale_np_camp" data-camp="noirs" data-i18n="config.color.noirs">♚ Noirs</button>
+      </div>
+      <div class="pe-section-label" data-i18n="finales.np.trait">Trait</div>
+      <div class="pe-turn-row">
+        <button class="btn color-btn" id="finale-np-trait-blancs" data-action="finale_np_trait" data-trait="blancs" data-i18n="config.color.blancs">♔ Blancs</button>
+        <button class="btn color-btn" id="finale-np-trait-noirs" data-action="finale_np_trait" data-trait="noirs" data-i18n="config.color.noirs">♚ Noirs</button>
+      </div>
+
+      <!-- Verdict / problème de position -->
+      <div id="finale-np-probleme" class="lichess-info-banner lichess-banner-warning" style="display:none;"></div>
+      <div id="finale-np-verdict" class="finale-np-verdict"></div>
+
+      <div class="finale-np-actions">
+        <button id="finale-np-jouer-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="finale_np_jouer_click" data-i18n="finales.np.btn.jouer">▶ Jouer cette position</button>
+        <button id="finale-np-enregistrer-btn" class="btn" style="flex:0 0 auto; width:auto;" data-action="finale_np_ouvrir_enregistrer" data-i18n="finales.np.btn.enregistrer">💾 Enregistrer</button>
+      </div>
+
+      <!-- 4. Formulaire d'enregistrement dans une liste (point 13) -->
+      <div id="finale-np-save-panel" class="finale-np-save-panel" style="display:none;">
+        <div class="pe-section-label" data-i18n="finales.np.save.nom">Nom</div>
+        <input type="text" id="finale-np-save-nom" class="cfg-input">
+        <div class="pe-section-label" data-i18n="finales.np.save.description">Description (facultative)</div>
+        <input type="text" id="finale-np-save-description" class="cfg-input">
+        <div class="pe-section-label" data-i18n="finales.np.save.liste">Liste</div>
+        <div class="pe-turn-row">
+          <button class="btn color-btn selected" id="finale-np-save-liste-finales" data-action="finale_np_save_liste" data-liste="finales" data-i18n="finales.h2.finales">Finales</button>
+          <button class="btn color-btn" id="finale-np-save-liste-mats" data-action="finale_np_save_liste" data-liste="mats" data-i18n="finales.h2.mats">Mats</button>
+        </div>
+        <div class="finale-np-actions">
+          <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="finale_np_save_confirmer" data-i18n="finales.np.btn.enregistrer">💾 Enregistrer</button>
+          <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="finale_np_save_annuler" data-i18n="common.annuler">✖ Annuler</button>
+        </div>
+      </div>
+    </div>
   </div>
 
 </div>
@@ -3054,6 +3148,7 @@
 <script src="/static/app_lichess.js?v={{ app_lichess_js_version }}"></script>
 <script src="/static/app_lichess_puzzles.js?v={{ app_lichess_puzzles_js_version }}"></script>
 <script src="/static/app_finales.js?v={{ app_finales_js_version }}"></script>
+<script src="/static/app_finale_np.js?v={{ app_finale_np_js_version }}"></script>
 
 <!-- Overlay de démarrage -->
 <div id="startup-overlay" style="

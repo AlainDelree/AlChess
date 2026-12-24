@@ -113,6 +113,57 @@ document.addEventListener("click", (e) => {
     case "send_mode":
       sendAction({ type: "mode", value: el.dataset.mode });
       break;
+    // ── Écran « Nouvelle position » (issue #505) — fonctions dans
+    // app_finale_np.js, jamais ici (découpage par écran, voir
+    // architecture.md) ; ce commutateur ne fait que relayer le clic.
+    case "finale_np_retour":
+      sendAction({ type: "finale_np_retour" });
+      break;
+    case "finale_np_placer_pieces":
+      finaleNpPlacerPieces();
+      break;
+    case "finale_np_ouvrir_import":
+      finaleNpOuvrirImport();
+      break;
+    case "finale_np_analyser_texte":
+      finaleNpAnalyserTexte();
+      break;
+    case "finale_np_annuler_import":
+      finaleNpAnnulerImport();
+      break;
+    case "finale_np_nav_debut":
+      finaleNpNaviguer("debut");
+      break;
+    case "finale_np_nav_reculer":
+      finaleNpNaviguer("reculer");
+      break;
+    case "finale_np_nav_avancer":
+      finaleNpNaviguer("avancer");
+      break;
+    case "finale_np_nav_fin":
+      finaleNpNaviguer("fin");
+      break;
+    case "finale_np_camp":
+      finaleNpSetCampAlain(el.dataset.camp);
+      break;
+    case "finale_np_trait":
+      finaleNpSetTrait(el.dataset.trait);
+      break;
+    case "finale_np_jouer_click":
+      finaleNpJouerClick();
+      break;
+    case "finale_np_ouvrir_enregistrer":
+      finaleNpOuvrirEnregistrer();
+      break;
+    case "finale_np_save_liste":
+      finaleNpSetSaveListe(el.dataset.liste);
+      break;
+    case "finale_np_save_confirmer":
+      finaleNpSaveConfirmer();
+      break;
+    case "finale_np_save_annuler":
+      finaleNpSaveAnnuler();
+      break;
     case "back_menu":
       sendAction({ type: "back_menu" });
       break;
@@ -1666,8 +1717,11 @@ socket.on("app_state", (data) => {
   if (finalesEl) finalesEl.style.display = data.state === "finales" ? "flex" : "none";
   const finalePlayingEl = document.getElementById("screen-finale-playing");
   if (finalePlayingEl) finalePlayingEl.style.display = data.state === "finale_playing" ? "flex" : "none";
+  const finaleNpEl = document.getElementById("screen-finale-np");
+  if (finaleNpEl) finaleNpEl.style.display = data.state === "finale_np" ? "flex" : "none";
   if (data.state === "finales") finaleRenderListes(data);
   if (data.state === "finale_playing") finaleInitPlaying(data);
+  if (data.state === "finale_np") finaleNpRender(data);
 
   // Écran "Mes statistiques" (issue #442) : purement client, jamais
   // piloté par app_state — on le referme dès qu'on quitte Exercices pour

@@ -200,6 +200,56 @@ def _build_jouer_fn(engine_holder: list):
     return jouer_fn
 
 
+def _demarrer_session_finale(entree: dict, camps_inverses: bool, nom_key: str | None = None) -> None:
+    """Partie commune à launch_finale()/launch_finale_posee() ci-dessous
+    (issue #505) — appelée avec _finale_launch_lock déjà tenu par
+    l'appelant : vide l'action_queue d'une précédente session, joint
+    l'éventuel fil encore actif, bascule la génération, lit les réglages
+    d'aide FRAIS depuis config.json (jamais `camps_inverses`, toujours
+    résolu par l'appelant — voir launch_finale_posee, point 11) et
+    démarre le fil de jeu. `nom_key` : clé i18n du nom affiché à la place
+    de `entree["nom"]` — vide pour une position posée/importée, qui n'est
+    jamais dans la bibliothèque (voir core/game_manager_modes/
+    finale_np.py)."""
+    global _finale_thread
+    from nicsoft.core.config_manager import load_config
+
+    while True:
+        try:
+            web_server.action_queue.get_nowait()
+        except _queue.Empty:
+            break  # queue vidée — fin normale du drain avant de démarrer la session
+
+    if _finale_thread is not None and _finale_thread.is_alive():
+        _finale_thread.join(timeout=3.0)
+
+    generation = _bump_finale_generation()
+    logger.info("[FINALES] Démarrage demandé (id=%s, génération=%d)", entree.get("id"), generation)
+
+    cfg = load_config()
+    hachures_pref = bool(cfg.get("finales_hachures", True))
+    indice_pref = bool(cfg.get("finales_indice", False))
+    coup_du_pref = bool(cfg.get("finales_coup_du", True))
+    adversaire_varie_pref = bool(cfg.get("finales_adversaire_varie", True))
+    payload = {
+        "nom":                    "" if nom_key else entree.get("nom", ""),
+        "categorie":              entree.get("categorie", "finale"),
+        "hachures_pref":          hachures_pref,
+        "indice_pref":            indice_pref,
+        "coup_du_pref":           coup_du_pref,
+        "adversaire_varie_pref":  adversaire_varie_pref,
+    }
+    if nom_key:
+        payload["nom_key"] = nom_key
+    set_app_state("finale_playing", payload)
+    _finale_thread = threading.Thread(
+        target=_run_finale,
+        args=(entree, camps_inverses, generation, indice_pref),
+        daemon=True, name="finale_session",
+    )
+    _finale_thread.start()
+
+
 def launch_finale(action: dict) -> None:
     """Démarre une partie de finale — action = {"id": ...}. « Camps inversés »
     (issue #484) n'est plus transmis par le navigateur : lu dans config.json
@@ -216,8 +266,6 @@ def launch_finale(action: dict) -> None:
     ultérieur explicite de l'étape "partie_libre" relit ce réglage FRAIS
     depuis config.json (point 15, voir _lancer_etape), jamais la valeur
     capturée ici."""
-    from nicsoft.core.config_manager import load_config
-
     global _finale_thread
     with _finale_launch_lock:
         if not get_virtual_mode():
@@ -233,38 +281,34 @@ def launch_finale(action: dict) -> None:
             send_event("finale_erreur", {"message_key": "finales.erreur.introuvable"})
             return
 
-        while True:
-            try:
-                web_server.action_queue.get_nowait()
-            except _queue.Empty:
-                break  # queue vidée — fin normale du drain avant de démarrer la session
+        from nicsoft.core.config_manager import load_config
+        camps_inverses = bool(load_config().get("finales_camps_inverses", False))
+        _demarrer_session_finale(entree, camps_inverses)
 
-        if _finale_thread is not None and _finale_thread.is_alive():
-            _finale_thread.join(timeout=3.0)
 
-        generation = _bump_finale_generation()
-        logger.info("[FINALES] Démarrage demandé (id=%s, génération=%d)", entree.get("id"), generation)
-
-        cfg = load_config()
-        hachures_pref = bool(cfg.get("finales_hachures", True))
-        camps_inverses = bool(cfg.get("finales_camps_inverses", False))
-        indice_pref = bool(cfg.get("finales_indice", False))
-        coup_du_pref = bool(cfg.get("finales_coup_du", True))
-        adversaire_varie_pref = bool(cfg.get("finales_adversaire_varie", True))
-        set_app_state("finale_playing", {
-            "nom":                    entree.get("nom", ""),
-            "categorie":              entree.get("categorie", "finale"),
-            "hachures_pref":          hachures_pref,
-            "indice_pref":            indice_pref,
-            "coup_du_pref":           coup_du_pref,
-            "adversaire_varie_pref":  adversaire_varie_pref,
-        })
-        _finale_thread = threading.Thread(
-            target=_run_finale,
-            args=(entree, camps_inverses, generation, indice_pref),
-            daemon=True, name="finale_session",
-        )
-        _finale_thread.start()
+def launch_finale_posee(fen: str, camp_alain: str, nom_key: str) -> None:
+    """Lance directement une partie de finale depuis une position POSÉE ou
+    IMPORTÉE (écran « Nouvelle position », issue #505, point 10) — entrée
+    ad hoc sans "id" (jamais dans la bibliothèque) : les éventuelles
+    recettes de démonstration associées à cette position sont malgré tout
+    trouvées normalement, l'association se faisant par disposition des
+    pièces + trait (voir finale_demos.py), jamais par id. Point 11 :
+    `camps_inverses` TOUJOURS False ici — jamais le réglage mémorisé dans
+    config.json, dont la valeur n'est ni lue ni modifiée par ce
+    lancement : Alain joue exactement la couleur qu'il vient de choisir
+    sur l'écran « Nouvelle position ». Même garde-fou mode virtuel que
+    launch_finale() ci-dessus."""
+    global _finale_thread
+    with _finale_launch_lock:
+        if not get_virtual_mode():
+            logger.warning(
+                "[FINALES] Lancement (position posée/importée) refusé : mode "
+                "virtuel requis (échiquier physique pas encore pris en charge)."
+            )
+            send_event("finale_erreur", {"message_key": "finales.erreur.echiquier_physique"})
+            return
+        entree = {"fen": fen, "camp_alain": camp_alain, "categorie": "finale"}
+        _demarrer_session_finale(entree, camps_inverses=False, nom_key=nom_key)
 
 
 class _IndiceCoordinator:

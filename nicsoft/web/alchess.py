@@ -705,6 +705,32 @@ def _handle_menu_action(action):
         gm.launch_finales_menu()
     elif atype == "start_finale":
         gm.launch_finale(action)
+    elif atype == "mode" and action.get("value") == "finale_np":
+        # Garde-fou serveur (#400) : même principe que pour "finales" —
+        # le lancement RÉEL d'une partie (finale_np_jouer) revérifie lui
+        # aussi le mode virtuel (voir finales.py::launch_finale_posee),
+        # mais la simple ouverture de l'écran n'en a pas besoin.
+        virtual = action.get("virtual", False) or (web_server._board_status != "ok")
+        gm.set_virtual_mode(virtual)
+        gm.launch_finale_np()
+    elif atype == "finale_np_retour":
+        gm.launch_finales_menu()
+    elif atype == "finale_np_poser_fen":
+        gm.finale_np_poser_fen(action)
+    elif atype == "finale_np_set_camp_alain":
+        gm.finale_np_set_camp_alain(action)
+    elif atype == "finale_np_set_trait":
+        gm.finale_np_set_trait(action)
+    elif atype == "finale_np_import_texte":
+        gm.finale_np_import_texte(action)
+    elif atype == "finale_np_choisir_partie":
+        gm.finale_np_choisir_partie(action)
+    elif atype == "finale_np_naviguer":
+        gm.finale_np_naviguer(action)
+    elif atype == "finale_np_jouer":
+        gm.finale_np_jouer(action)
+    elif atype == "finale_np_enregistrer":
+        gm.finale_np_enregistrer(action)
     elif atype == "start_exercice":
         gm.start_exercice(action)
     elif atype == "start_drill":

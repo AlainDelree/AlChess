@@ -204,12 +204,23 @@ function peCopyFen() {
   }
 }
 
-function peOpen(onApply) {
+// `initialFen` (issue #505, point 3) : position de départ de l'éditeur à
+// l'ouverture — absent/null (TOUS les appels d'avant cette issue : labo,
+// retranscription) : comportement inchangé, position initiale classique
+// (peReset()). Fourni (écran « Nouvelle position », « Modifier la
+// position ») : l'éditeur repart de cette position exacte plutôt que de la
+// position initiale — fen déjà validée par l'appelant (aucune nouvelle
+// validation ici, _peLoadFullFen ne valide jamais elle-même).
+function peOpen(onApply, initialFen) {
   _peOnApply = onApply;
   _peBuildPalette();
   _peBuildBoard();
   _peTool = null;
-  peReset();
+  if (initialFen) {
+    _peLoadFullFen(initialFen);
+  } else {
+    peReset();
+  }
   document.getElementById("pe-overlay")?.classList.add("open");
 }
 
