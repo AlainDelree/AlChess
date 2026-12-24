@@ -1394,6 +1394,104 @@ def _open_finale_np_onglets(page):
     assert page.evaluate("() => document.getElementById('screen-finale-np').style.display") != "none"
 
 
+def _open_finale_np_tirage_onglets(page):
+    """Parcourt « Tirer au hasard » (issue #508, étape 5b 2/2) : panneau de
+    réglages (méthode, matériel, « Je joue »/« Trait »/« Équilibre voulu »,
+    filtres propres aux tables), puis lancement — avec Stockfish
+    uniquement (`ALCHESS_FINALES_FAKE_ENGINE=1`, posé par server_url pour
+    toute la session e2e) : jamais la méthode « tables », qui interrogerait
+    de vraies tables Syzygy locales. Puis les actions en partie : « Autre
+    position », « Réglages du tirage », « Enregistrer »."""
+    # 1. Panneau fermé par défaut, ouvert par le bouton dédié.
+    assert page.evaluate(
+        "() => document.getElementById('finale-np-tirage-panel').style.display"
+    ) == "none"
+    page.locator('[data-action="finale_np_ouvrir_tirage"]').click()
+    page.wait_for_selector("#finale-np-tirage-panel", state="visible", timeout=5000)
+
+    # 2. Méthode Stockfish — matériel par défaut (une tour blanche) adapté
+    #    au passage, « Je joue »/« Trait »/« Équilibre voulu ».
+    page.locator('[data-action="finale_np_tirage_methode"][data-methode="stockfish"]').click()
+    page.wait_for_function(
+        "() => _npData && _npData.tirage && _npData.tirage.methode === 'stockfish'", timeout=5000,
+    )
+    page.locator(
+        '[data-action="finale_np_tirage_materiel"][data-piece="dame"]'
+        '[data-camp="blancs"][data-delta="1"]'
+    ).click()
+    page.wait_for_function(
+        "() => _npData.tirage.stockfish.materiel.dame.blancs === 1", timeout=5000,
+    )
+    page.locator('[data-action="finale_np_tirage_camp"][data-camp="noirs"]').click()
+    page.wait_for_function(
+        "() => _npData.tirage.stockfish.camp_alain_pref === 'noirs'", timeout=5000,
+    )
+    page.locator('[data-action="finale_np_tirage_trait"][data-trait="blancs"]').click()
+    page.wait_for_function(
+        "() => _npData.tirage.stockfish.trait_pref === 'blancs'", timeout=5000,
+    )
+    page.locator('[data-action="finale_np_tirage_resultat"][data-resultat="equilibre"]').click()
+    page.wait_for_function(
+        "() => _npData.tirage.stockfish.resultat_voulu === 'equilibre'", timeout=5000,
+    )
+
+    # 3. Méthode tables — réglages/filtres propres (point 2), jamais
+    #    lancée ici (voir docstring ci-dessus).
+    page.locator('[data-action="finale_np_tirage_methode"][data-methode="tables"]').click()
+    page.wait_for_function(
+        "() => _npData.tirage.methode === 'tables'", timeout=5000,
+    )
+    page.locator("#finale-np-tirage-un-seul-coup").check()
+    page.wait_for_function(
+        "() => _npData.tirage.tables.un_seul_coup === true", timeout=5000,
+    )
+    page.fill("#finale-np-tirage-mat-pas-avant", "6")
+    page.locator("#finale-np-tirage-mat-pas-avant").dispatch_event("change")
+    page.wait_for_function(
+        "() => _npData.tirage.tables.mat_pas_avant_coups === 6", timeout=5000,
+    )
+
+    # 4. Retour à Stockfish (seule méthode lancée dans ce scénario) puis
+    #    tirage — WDL fixe du faux moteur (voir finale_np.py,
+    #    _FakeTirageEngine) : réussite déterministe dès le premier essai.
+    page.locator('[data-action="finale_np_tirage_methode"][data-methode="stockfish"]').click()
+    page.wait_for_function(
+        "() => _npData.tirage.methode === 'stockfish'", timeout=5000,
+    )
+    page.locator('[data-action="finale_np_tirage_lancer"]').click()
+    page.wait_for_selector("#screen-finale-playing", state="visible", timeout=10000)
+    assert page.evaluate("() => document.getElementById('finale-tirage-btns').style.display") != "none"
+    titre = page.evaluate("() => document.getElementById('finale-playing-titre').textContent")
+    assert "Stockfish" in titre, titre
+
+    # 5. « Autre position » : nouveau tirage SANS perdre l'écran (même
+    #    réussite déterministe, point 14).
+    page.locator('#finale-tirage-autre-btn').click()
+    page.wait_for_function(
+        "() => !document.getElementById('finale-tirage-autre-btn').disabled", timeout=10000,
+    )
+    assert page.evaluate("() => document.getElementById('screen-finale-playing').style.display") != "none"
+
+    # 6. « Enregistrer » : la position de DÉPART, partie inchangée ensuite.
+    page.locator('#finale-tirage-enregistrer-btn').click()
+    page.wait_for_selector("#finale-tirage-save-panel", state="visible", timeout=5000)
+    page.fill("#finale-tirage-save-nom", "Test e2e #508 tirage")
+    page.locator('button[onclick="finaleTirageSaveConfirmer()"]').click()
+    page.wait_for_function(
+        "() => document.getElementById('toast').classList.contains('show') "
+        "&& document.getElementById('toast').textContent.includes('Test e2e #508 tirage')",
+        timeout=5000,
+    )
+
+    # 7. « Réglages du tirage » : retour à l'écran « Nouvelle position »,
+    #    panneau de tirage encore ouvert (réglages conservés, point 6).
+    page.locator('#finale-tirage-reglages-btn').click()
+    page.wait_for_selector("#screen-finale-np", state="visible", timeout=5000)
+    assert page.evaluate(
+        "() => document.getElementById('finale-np-tirage-panel').style.display"
+    ) != "none"
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
@@ -1410,6 +1508,7 @@ SCENARIOS = [
     ("lichess_game", _open_lichess, _open_lichess_game_onglets),
     ("finales", _open_finales, _open_finales_onglets),
     ("finale_np", _open_finale_np, _open_finale_np_onglets),
+    ("finale_np_tirage", _open_finale_np, _open_finale_np_tirage_onglets),
 ]
 
 
