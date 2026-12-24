@@ -53,11 +53,11 @@ from nicsoft.core.ihm_port import (
 from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_nl_inst_ref
 from nicsoft.engine.board_utils import san_ep
 from nicsoft.modes.finales import (
-    finale_coup_du, finale_demo_session, finale_demos, finale_hasard, finale_indice, finale_repetition,
-    finale_stockfish_hasard, finale_tablebase, syzygy_tables,
+    finale_coup_du, finale_demo_session, finale_demos, finale_hasard, finale_indice, finale_pgn_import,
+    finale_repetition, finale_stockfish_hasard, finale_tablebase, syzygy_tables,
 )
 from nicsoft.modes.finales.finale_adversaire_varie import choisir_coup_adversaire_varie
-from nicsoft.modes.finales.finales import get_finales, get_finale_by_id, fusionner_mats_fournis
+from nicsoft.modes.finales.finales import add_finale, get_finales, get_finale_by_id, fusionner_mats_fournis
 from nicsoft.modes.finales.finale_partie import PartieFinale, etat_fin_partie, nouvelle_partie
 from nicsoft.niclink.nl_exceptions import ExitNicLink
 
@@ -310,6 +310,20 @@ def _demarrer_session_finale(entree: dict, camps_inverses: bool, nom_key: str | 
         # volée) — jamais pour un mat ni une position posée/importée.
         "hasard_dispo":           _hasard_disponible(entree),
         "hasard_raison":          _hasard_raison(entree),
+        # Issue #508, point 15 : une position TIRÉE au hasard (écran
+        # « Nouvelle position ») — "origine"/"tirage_methode"/
+        # "tirage_resultat" permettent à l'écran de montrer le bon titre et
+        # les bons boutons (point 14), et à cette fonction (voir
+        # jouer_fn_adversaire ci-dessous) de reconnaître une position tirée
+        # avec les TABLES, seul cas où l'adversaire doit jouer le meilleur
+        # coup des tables plutôt que l'adversaire normal (point 12).
+        "origine":                entree.get("origine"),
+        "tirage_methode":         entree.get("tirage_methode"),
+        "tirage_resultat":        entree.get("tirage_resultat"),
+        # Point 12 : grisée (sans modifier le réglage mémorisé) pour une
+        # position tirée avec les tables — l'adversaire y joue TOUJOURS le
+        # meilleur coup des tables, jamais une défense variée.
+        "adversaire_varie_dispo": not (entree.get("origine") == "tirage" and entree.get("tirage_methode") == "tables"),
     }
     if nom_key:
         payload["nom_key"] = nom_key
@@ -380,6 +394,37 @@ def launch_finale_posee(fen: str, camp_alain: str, nom_key: str) -> None:
             send_event("finale_erreur", {"message_key": "finales.erreur.echiquier_physique"})
             return
         entree = {"fen": fen, "camp_alain": camp_alain, "categorie": "finale"}
+        _demarrer_session_finale(entree, camps_inverses=False, nom_key=nom_key)
+
+
+def launch_finale_tirage(resultat: dict, methode: str, reglages: dict) -> None:
+    """Lance directement une partie depuis une position TIRÉE au hasard
+    (écran « Nouvelle position », « Tirer au hasard » — issue #508) —
+    entrée ad hoc sans "id" (jamais dans la bibliothèque, mêmes garanties
+    que launch_finale_posee : « Camps inversés »/« Position au hasard »
+    toujours indisponibles, point 15, puisque `_hasard_disponible`/le
+    garde-fou `finale_camps_inverses` ne regardent que `"id" in entree`).
+    `methode` ("tables"/"stockfish") conditionne le comportement de
+    l'adversaire (point 12/13, voir jouer_fn_adversaire dans _run_finale) ;
+    `reglages` (mêmes clés que core/game_manager_modes/finale_np.py::
+    _tirage[methode]) sont conservés pour « Autre position » (point 14,
+    voir finale_tirage_autre dans _handle_finale_action). Même garde-fou
+    mode virtuel que launch_finale()/launch_finale_posee."""
+    global _finale_thread
+    with _finale_launch_lock:
+        if not get_virtual_mode():
+            logger.warning(
+                "[FINALES] Lancement (position tirée au hasard) refusé : mode "
+                "virtuel requis (échiquier physique pas encore pris en charge)."
+            )
+            send_event("finale_erreur", {"message_key": "finales.erreur.echiquier_physique"})
+            return
+        entree = {
+            "fen": resultat["fen"], "camp_alain": resultat["camp_alain"], "categorie": "finale",
+            "origine": "tirage", "tirage_methode": methode, "tirage_resultat": resultat.get("resultat"),
+            "tirage_reglages": reglages,
+        }
+        nom_key = "finales.np.tirage.nom_tables" if methode == "tables" else "finales.np.tirage.nom_stockfish"
         _demarrer_session_finale(entree, camps_inverses=False, nom_key=nom_key)
 
 
@@ -950,6 +995,118 @@ def _demarrer_tirage_hasard(ctx: dict, jeton: int, fen_rejouee: str | None) -> N
     threading.Thread(target=_calculer, daemon=True, name="finale_hasard_worker").start()
 
 
+def _lancer_tirage_autre(ctx: dict) -> None:
+    """« Autre position » (issue #508, point 14) : nouveau tirage, avec les
+    MÊMES réglages que celui qui a lancé la session (`entree["tirage_methode"]`/
+    `["tirage_reglages"]`, voir finale_np.py) — en ARRIÈRE-PLAN (l'ancienne
+    position reste affichée pendant la recherche, jamais d'écran
+    intermédiaire, point 14) ; un seul tirage à la fois (ignoré si déjà en
+    cours, point 7). Annulé (`should_continue`) si Alain joue un coup
+    pendant la recherche (le nombre de coups de `session["partie"]` a
+    changé) ou si la session se termine (retour au menu/autre finale) — la
+    partie en cours n'est JAMAIS perdue si le tirage échoue."""
+    session = ctx["session"]
+    partie_lock = ctx["partie_lock"]
+    entree = ctx["entree"]
+    jouer_fn_adv = ctx["jouer_fn_adversaire"]
+    juger_coup_fn = ctx["juger_coup_fn"]
+    lignes_demo = ctx["lignes_demo"]
+    ligne_pref = ctx["ligne_pref"]
+    indice = ctx["indice"]
+    back_requested = ctx["back_requested"]
+    vb = ctx["vb"]
+
+    with partie_lock:
+        if session.get("tirage_en_cours"):
+            return
+        session["tirage_jeton"] = session.get("tirage_jeton", 0) + 1
+        jeton = session["tirage_jeton"]
+        session["tirage_en_cours"] = True
+        partie_avant = session.get("partie")
+        nb_coups_avant = len(partie_avant.board.move_stack) if partie_avant else 0
+        etat_en_cours = _etat_unifie(session, lignes_demo, ligne_pref)
+    send_event("finale_etat", {**etat_en_cours, "reflexion": False, "tirage_en_cours": True})
+
+    methode = entree.get("tirage_methode")
+    reglages = entree.get("tirage_reglages") or {}
+
+    def should_continue() -> bool:
+        with partie_lock:
+            if session.get("tirage_jeton") != jeton or back_requested.is_set():
+                return False
+            partie = session.get("partie")
+            return partie is not None and len(partie.board.move_stack) == nb_coups_avant
+
+    def _calculer():
+        engine = None
+        resultat = None
+        try:
+            if methode == "tables":
+                resultat = finale_tablebase.generer_position(
+                    reglages.get("materiel") or {}, reglages.get("camp_alain_pref", "blancs"),
+                    reglages.get("resultat_voulu", "hasard"), reglages.get("mat_pas_avant_coups", 0),
+                    bool(reglages.get("un_seul_coup")), trait_pref=reglages.get("trait_pref", "camp"),
+                    should_continue=should_continue,
+                )
+            else:
+                from nicsoft.core.game_manager_modes.finale_np import _build_tirage_engine
+                engine = _build_tirage_engine()
+
+                def evaluer_fn(board):
+                    if not hasattr(engine, "evaluate"):
+                        return None
+                    info = engine.evaluate(board, movetime=config.FINALE_STOCKFISH_GENERATION_TEMPS_S)
+                    return info.get("wdl") if info else None
+
+                def jouer_fn_tirage(board):
+                    if not hasattr(engine, "get_move_full_strength"):
+                        return None
+                    return engine.get_move_full_strength(board)
+
+                resultat = finale_stockfish_hasard.generer_position(
+                    reglages.get("materiel") or {}, reglages.get("camp_alain_pref", "blancs"),
+                    reglages.get("resultat_voulu", "hasard"), reglages.get("trait_pref", "camp"),
+                    evaluer_fn, jouer_fn_tirage, should_continue=should_continue,
+                )
+        except Exception:
+            logger.warning("[FINALES] « Autre position » interrompu par une exception", exc_info=True)
+            resultat = {"erreur": "impossible"}
+        finally:
+            if engine is not None:
+                try:
+                    engine.quit()
+                except Exception:
+                    pass
+
+        with partie_lock:
+            valide = session.get("tirage_jeton") == jeton and not back_requested.is_set()
+            if not valide:
+                return  # périmé (nouvelle demande/coup joué entre-temps/fin de session)
+            session["tirage_en_cours"] = False
+            if resultat is None or "erreur" in resultat:
+                etat_err = _etat_unifie(session, lignes_demo, ligne_pref)
+                send_event("finale_etat", {**etat_err, "reflexion": False, "tirage_en_cours": False})
+                send_event("finale_erreur", {"message_key": "finales.erreur.tirage_echec"})
+                return
+            entree["fen"] = resultat["fen"]
+            entree["camp_alain"] = resultat["camp_alain"]
+            entree["tirage_resultat"] = resultat.get("resultat")
+            session["partie"] = PartieFinale(
+                resultat["fen"], resultat["camp_alain"], False, jouer_fn_adv, juger_coup_fn,
+                categorie=entree.get("categorie", "finale"),
+            )
+            session["demo"] = None
+            session["repetition"] = None
+            session["etape"] = ETAPE_PARTIE_LIBRE
+            etat = _etat_unifie(session, lignes_demo, ligne_pref)
+        send_event("finale_etat", {**etat, "reflexion": False, "tirage_en_cours": False})
+        indice.notifier(session["partie"], partie_lock)
+        vb.discard_pending_moves()
+        vb.kill_switch.set()
+
+    threading.Thread(target=_calculer, daemon=True, name="finale_tirage_worker").start()
+
+
 def _handle_finale_action(
     ctx: dict, action: dict, back_requested: threading.Event,
     en_reflexion: threading.Event, autre_finale_requested: threading.Event,
@@ -1159,6 +1316,50 @@ def _handle_finale_action(
         # bloque, comme les autres changements d'étape.
         if not en_reflexion.is_set() and _hasard_disponible(entree):
             _lancer_hasard(ctx, rejouer=(atype == "finale_hasard_rejouer"))
+    elif atype == "finale_tirage_autre":
+        # Issue #508, point 14 : nouveau tirage, mêmes réglages — seulement
+        # pour une partie issue d'un tirage (bouton absent côté écran sinon).
+        if not en_reflexion.is_set() and entree.get("origine") == "tirage":
+            _lancer_tirage_autre(ctx)
+    elif atype == "finale_tirage_reglages":
+        # « Réglages du tirage » (point 14) : retour à l'écran « Nouvelle
+        # position », réglages laissés tels qu'Alain les a laissés (jamais
+        # modifiés par la partie — voir core/game_manager_modes/
+        # finale_np.py::_tirage) — la confirmation (coup déjà joué ou non)
+        # est entièrement côté client, le serveur exécute la demande telle
+        # quelle, comme "back_menu"/"finale_autre_finale".
+        if entree.get("origine") == "tirage":
+            back_requested.set()
+            ctx["tirage_reglages_requested"].set()
+    elif atype == "finale_tirage_enregistrer":
+        # « Enregistrer » (point 14) : la position de DÉPART tirée
+        # (entree["fen"]/["camp_alain"] — JAMAIS la position atteinte),
+        # même contrôle de doublon que l'écran « Nouvelle position »
+        # (finale_pgn_import.trouver_doublon) — la partie en cours continue
+        # ensuite, inchangée.
+        if entree.get("origine") == "tirage":
+            nom = (action.get("nom") or "").strip()
+            if not nom:
+                send_event("finale_np_erreur", {"message_key": "finales.np.erreur.nom_requis"})
+            else:
+                description = (action.get("description") or "").strip()
+                categorie = "mat" if action.get("liste") == "mats" else "finale"
+                doublon = None
+                if not action.get("force"):
+                    doublon = finale_pgn_import.trouver_doublon(entree["fen"], categorie, get_finales())
+                if doublon is not None:
+                    send_event("finale_np_doublon", {"nom": doublon.get("nom", "")})
+                else:
+                    entree_sauvee = add_finale(
+                        entree["fen"], entree["camp_alain"], nom, description, categorie=categorie,
+                    )
+                    if entree_sauvee is None:
+                        send_event("finale_np_erreur", {"message_key": "finales.np.erreur.enregistrement_echec"})
+                    else:
+                        send_event(
+                            "finale_np_enregistre",
+                            {"id": entree_sauvee["id"], "categorie": categorie, "nom": entree_sauvee["nom"]},
+                        )
     elif atype == "finale_demo_avancer":
         if not en_reflexion.is_set() and session["etape"] == "demonstration":
             with partie_lock:
@@ -1251,7 +1452,24 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         d'ouverture, cette fonction étant déjà le jouer_fn passé à
         nouvelle_partie() ci-dessous. Case décochée, ou module sans
         réponse (choisir_coup_adversaire_varie retourne None) : repli sur
-        `jouer_fn` tel quel, comme avant cette issue."""
+        `jouer_fn` tel quel, comme avant cette issue.
+
+        Issue #508, point 12 : une position tirée avec les TABLES joue
+        TOUJOURS le meilleur coup des tables (jamais une défense variée,
+        case grisée côté écran sans modifier le réglage mémorisé — voir
+        "adversaire_varie_dispo" dans _demarrer_session_finale) — repli sur
+        l'adversaire normal à pleine force si aucune table ne répond,
+        SANS jamais bloquer la partie."""
+        if entree.get("origine") == "tirage" and entree.get("tirage_methode") == "tables":
+            coup_uci = finale_tablebase.meilleur_coup_pour_adversaire(board.fen())
+            if coup_uci:
+                try:
+                    mv = chess.Move.from_uci(coup_uci)
+                except ValueError:
+                    mv = None
+                if mv is not None and mv in board.legal_moves:
+                    return mv
+            return jouer_fn(board)
         from nicsoft.core.config_manager import load_config
         if load_config().get("finales_adversaire_varie", True):
             def _top_coups_moteur():
@@ -1315,6 +1533,11 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         # calcul propres à l'étape « Position au hasard » — voir
         # _lancer_hasard/_demarrer_tirage_hasard ci-dessus.
         "hasard_jeton": 0, "hasard_fen": None, "hasard_en_cours": False,
+        # Issue #508, point 14 : jeton/indicateur propres à « Autre
+        # position » d'une partie issue d'un tirage (écran « Nouvelle
+        # position ») — voir _lancer_tirage_autre ci-dessous. Non
+        # pertinent (jamais lus) pour une finale de la bibliothèque.
+        "tirage_jeton": 0, "tirage_en_cours": False,
     }
     if any(l["valide"] for l in lignes_demo):
         session["demo"] = finale_demo_session.demarrer_demo(
@@ -1366,6 +1589,11 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
     # choix plutôt que le menu principal (jamais les deux à la fois,
     # back_requested suffit à sortir de la boucle ci-dessous).
     autre_finale_requested = threading.Event()
+    # Issue #508, point 14 : « Réglages du tirage » (position issue d'un
+    # tirage uniquement) — même rôle qu'autre_finale_requested ci-dessus,
+    # affiche l'écran « Nouvelle position » plutôt que le menu/l'écran de
+    # choix à la toute fin de cette fonction.
+    tirage_reglages_requested = threading.Event()
 
     ctx = {
         "session": session, "partie_lock": partie_lock, "vb": vb, "indice": indice,
@@ -1380,6 +1608,7 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         # session déjà abandonnée (retour au menu/autre finale) AVANT de
         # l'appliquer.
         "engine": engine, "back_requested": back_requested,
+        "tirage_reglages_requested": tirage_reglages_requested,
     }
 
     def _actions_watcher():
@@ -1537,7 +1766,18 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
     set_nl_inst_ref(None)
 
     if generation == _current_finale_generation():
-        if autre_finale_requested.is_set():
+        if tirage_reglages_requested.is_set():
+            # « Réglages du tirage » (issue #508, point 14) : affiche
+            # l'écran « Nouvelle position » directement — jamais
+            # launch_finale_np() en l'important ici au sommet du fichier
+            # (import circulaire, finale_np.py important déjà ce module) ;
+            # même raison que pour "autre_finale_requested" ci-dessous de
+            # ne jamais joindre CE thread lui-même.
+            from nicsoft.core.game_manager_modes.finale_np import launch_finale_np
+            web_server._app_state = "finale_np"
+            launch_finale_np()
+            logger.info("[FINALES] Session terminée -> réglages du tirage (génération=%d)", generation)
+        elif autre_finale_requested.is_set():
             # "Choisir une autre finale" (issue #484) : affiche l'écran de
             # choix directement, sans passage visible par le menu principal
             # — jamais launch_finales_menu() ici, qui ferait un join() sur

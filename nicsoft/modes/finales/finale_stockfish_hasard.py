@@ -71,6 +71,11 @@ def valider_materiel(materiel: dict) -> tuple[bool, str | None]:
     if not isinstance(materiel, dict):
         return False, "Matériel invalide."
     for champ, maxi in MAX_PAR_CAMP.items():
+        valeur_champ = materiel.get(champ)
+        if valeur_champ is not None and not isinstance(valeur_champ, dict):
+            # Issue #508, point 11 : voir le même correctif dans
+            # finale_tablebase.valider_materiel.
+            return False, "Nombre de pièces invalide."
         for camp in ("blancs", "noirs"):
             try:
                 n = int(ft._materiel_camp_valeur(materiel, champ, camp) or 0)

@@ -113,6 +113,14 @@ def valider_materiel(materiel: dict) -> tuple[bool, str | None]:
         return False, "Matériel invalide."
     total = 2  # les deux rois, toujours présents
     for champ, _ in _PIECE_CHAMPS:
+        valeur_champ = materiel.get(champ)
+        if valeur_champ is not None and not isinstance(valeur_champ, dict):
+            # Issue #508, point 11 : un nombre (ou toute autre valeur) à la
+            # place du détail par camp — signalé explicitement, jamais
+            # silencieusement traité comme 0 pièce (contrairement à
+            # _materiel_camp_valeur, utilisée APRÈS cette validation par
+            # _pieces_liste, qui doit elle rester tolérante).
+            return False, "Nombre de pièces invalide."
         for camp in ("blancs", "noirs"):
             try:
                 n = int(_materiel_camp_valeur(materiel, champ, camp) or 0)

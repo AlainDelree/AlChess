@@ -29,9 +29,10 @@ import threading
 
 import chess
 
-from nicsoft.core.ihm_port import send_event, set_app_state
+from nicsoft import config
+from nicsoft.core.ihm_port import get_app_state, send_event, set_app_state
 from nicsoft.core.game_manager_modes.finales import launch_finale_posee
-from nicsoft.modes.finales import finale_pgn_import, finale_verdict_estime
+from nicsoft.modes.finales import finale_pgn_import, finale_stockfish_hasard, finale_tablebase, finale_verdict_estime
 from nicsoft.modes.finales.finales import add_finale, get_finales
 
 logger = logging.getLogger("FinaleNouvellePosition")
@@ -56,6 +57,234 @@ def _etat_initial() -> dict:
 # mono-utilisateur).
 _np: dict = _etat_initial()
 _np_lock = threading.Lock()
+
+
+# ── Issue #508, étape 5b (2/2) : « Tirer au hasard » ────────────────────
+#
+# Troisième source de l'écran « Nouvelle position » (point 1), en plus de
+# « Placer les pièces »/« Importer un PGN » — ne touche JAMAIS à `_np`
+# ci-dessus (point 6 : un tirage n'efface pas la position posée/importée
+# que l'écran avait en mémoire) : état de PROCESS À PART, mémorisé tant que
+# le programme tourne, y compris après un rechargement de page (même
+# principe que `_np`). Chaque méthode (tables/stockfish) garde son propre
+# matériel/réglages (point 2) ; `_tirage["jeton"]` + la vérification de
+# `_app_state` (voir `_tirage_valide` ci-dessous) garantissent qu'un
+# résultat arrivé après qu'Alain a quitté l'écran, placé des pièces ou
+# importé un PGN est ignoré (point 7).
+_MATERIEL_DEFAUT = {"tour": {"blancs": 1, "noirs": 0}}  # point 2 : une tour pour les Blancs
+_CAMP_PREF = ("blancs", "noirs", "hasard")
+_TRAIT_PREF = ("camp", "blancs", "noirs", "hasard")
+_RESULTAT_VOULU = {"tables": ("gagnant", "nulle", "hasard"), "stockfish": ("avantage", "equilibre", "hasard")}
+_TIRAGE_ERREUR_CODES = (
+    "materiel_invalide", "materiel_insuffisant", "impossible",
+    "hors_connexion_trop_de_pieces", "service_indisponible",
+    "temps_depasse", "annule", "stockfish_indisponible",
+)
+
+
+def _tirage_reglages_defaut(methode: str) -> dict:
+    return {
+        "materiel": {k: dict(v) for k, v in _MATERIEL_DEFAUT.items()},
+        "camp_alain_pref": "blancs",
+        "trait_pref": "camp",
+        "resultat_voulu": "hasard",
+        "un_seul_coup": False,
+        "mat_pas_avant_coups": config.FINALE_TABLEBASE_MAT_PAS_AVANT_DEFAUT if methode == "tables" else 0,
+    }
+
+
+def _tirage_etat_initial() -> dict:
+    return {
+        "methode": "tables",
+        "tables": _tirage_reglages_defaut("tables"),
+        "stockfish": _tirage_reglages_defaut("stockfish"),
+        "en_cours": False,
+        "jeton": 0,
+    }
+
+
+_tirage: dict = _tirage_etat_initial()
+
+
+def _valider_reglages_tirage(methode: str, data: dict) -> tuple[dict | None, str | None]:
+    """Revérifie tout ce qui vient du navigateur (issue #508, point 11) —
+    jamais d'exception même sur des données mal formées (ex. un nombre à
+    la place du détail de matériel par camp, déjà couvert par
+    `valider_materiel`). Retourne (réglages normalisés, None) si valide,
+    (None, clé i18n du message d'erreur) sinon."""
+    if not isinstance(data, dict):
+        return None, "finales.np.tirage.erreur.reglages_invalides"
+    materiel = data.get("materiel")
+    mod = finale_tablebase if methode == "tables" else finale_stockfish_hasard
+    ok, _msg = mod.valider_materiel(materiel if isinstance(materiel, dict) else None)
+    if not ok:
+        return None, "finales.np.tirage.erreur.materiel_invalide"
+    camp_alain_pref = data.get("camp_alain_pref")
+    trait_pref = data.get("trait_pref")
+    resultat_voulu = data.get("resultat_voulu")
+    if camp_alain_pref not in _CAMP_PREF or trait_pref not in _TRAIT_PREF:
+        return None, "finales.np.tirage.erreur.reglages_invalides"
+    if resultat_voulu not in _RESULTAT_VOULU[methode]:
+        return None, "finales.np.tirage.erreur.reglages_invalides"
+    reglages = {
+        "materiel": materiel, "camp_alain_pref": camp_alain_pref,
+        "trait_pref": trait_pref, "resultat_voulu": resultat_voulu,
+    }
+    if methode == "tables":
+        reglages["un_seul_coup"] = bool(data.get("un_seul_coup"))
+        try:
+            mat_pas_avant = int(data.get("mat_pas_avant_coups") or 0)
+        except (TypeError, ValueError):
+            return None, "finales.np.tirage.erreur.reglages_invalides"
+        reglages["mat_pas_avant_coups"] = max(0, mat_pas_avant)
+    return reglages, None
+
+
+def _tirage_annuler_locked() -> None:
+    """Invalide tout tirage en vol (appelant déjà sous `_np_lock`) — point 7 :
+    placer une pièce ou importer un PGN pendant un tirage le rend périmé,
+    jamais appliqué/affiché ensuite."""
+    _tirage["jeton"] += 1
+
+
+def tirage_etat() -> dict:
+    with _np_lock:
+        return {
+            "methode": _tirage["methode"],
+            "tables": dict(_tirage["tables"]),
+            "stockfish": dict(_tirage["stockfish"]),
+            "en_cours": _tirage["en_cours"],
+        }
+
+
+def finale_np_tirage_maj(action: dict) -> None:
+    """Change la méthode active et/ou les réglages de tirage de CETTE
+    méthode (point 1/2/4) — chaque méthode garde les siens. Mémorisé tant
+    que le programme tourne (même état de PROCESS que `_np`, point 6) ;
+    sans aucun effet sur la position posée/importée en mémoire."""
+    methode = action.get("methode")
+    if methode not in ("tables", "stockfish"):
+        send_event("finale_np_erreur", {"message_key": "finales.np.tirage.erreur.reglages_invalides"})
+        return
+    reglages, erreur = _valider_reglages_tirage(methode, action)
+    if erreur:
+        send_event("finale_np_erreur", {"message_key": erreur})
+        return
+    with _np_lock:
+        _tirage["methode"] = methode
+        _tirage[methode] = reglages
+    set_app_state("finale_np", etat_ecran())
+
+
+def _build_tirage_engine():
+    """Un seul moteur pleine force pour tout un tirage Stockfish (points
+    10/16) — fermé par l'appelant dans tous les cas (`finally`), jamais un
+    second moteur. `ALCHESS_FINALES_FAKE_ENGINE=1` : même garde de test que
+    core/game_manager_modes/finales.py::_build_jouer_fn (jamais positionnée
+    hors tests)."""
+    import os
+    if os.environ.get("ALCHESS_FINALES_FAKE_ENGINE") == "1":
+        class _FakeTirageEngine:
+            def quit(self):
+                pass
+
+            def evaluate(self, board, depth=8, movetime=None):
+                # Point de vue du camp au trait, délibérément équilibré —
+                # suffisant pour que les tests exercent "hasard"/"equilibre"
+                # sans dépendre d'un vrai moteur.
+                return {"wdl": (350, 300, 350)}
+
+            def get_move_full_strength(self, board, think_time=1.0):
+                moves = list(board.legal_moves)
+                return moves[0] if moves else None
+        return _FakeTirageEngine()
+
+    from nicsoft.engine.engine_manager import EngineManager, find_stockfish
+    from nicsoft.core.config_manager import validated_engine_path, load_config
+
+    engine_path = validated_engine_path(load_config()) or find_stockfish() or "stockfish"
+    return EngineManager(engine_path, analyse_active=True)
+
+
+def finale_np_tirage_lancer(action: dict | None = None) -> None:
+    """« Tirer au hasard » (points 1/5/7) : lance un tirage en ARRIÈRE-PLAN
+    avec les réglages actuellement mémorisés pour la méthode active — un
+    seul tirage à la fois (ignoré en silence si déjà en cours, point 7).
+    Succès : la partie démarre directement (point 5, voir
+    finales.py::launch_finale_tirage) — aucun second calcul de verdict, le
+    résultat du tirage est réutilisé tel quel. Échec : message clair,
+    écran « Nouvelle position » laissé inchangé."""
+    with _np_lock:
+        if _tirage["en_cours"]:
+            return
+        methode = _tirage["methode"]
+        reglages = dict(_tirage[methode])
+        _tirage["jeton"] += 1
+        jeton = _tirage["jeton"]
+        _tirage["en_cours"] = True
+    set_app_state("finale_np", etat_ecran())
+
+    def _calculer():
+        def should_continue():
+            with _np_lock:
+                return _tirage["jeton"] == jeton
+
+        resultat = None
+        engine = None
+        try:
+            if methode == "tables":
+                resultat = finale_tablebase.generer_position(
+                    reglages["materiel"], reglages["camp_alain_pref"], reglages["resultat_voulu"],
+                    reglages["mat_pas_avant_coups"], reglages["un_seul_coup"],
+                    trait_pref=reglages["trait_pref"], should_continue=should_continue,
+                )
+            else:
+                engine = _build_tirage_engine()
+
+                def evaluer_fn(board):
+                    if not hasattr(engine, "evaluate"):
+                        return None
+                    info = engine.evaluate(board, movetime=config.FINALE_STOCKFISH_GENERATION_TEMPS_S)
+                    return info.get("wdl") if info else None
+
+                def jouer_fn(board):
+                    if not hasattr(engine, "get_move_full_strength"):
+                        return None
+                    return engine.get_move_full_strength(board)
+
+                resultat = finale_stockfish_hasard.generer_position(
+                    reglages["materiel"], reglages["camp_alain_pref"], reglages["resultat_voulu"],
+                    reglages["trait_pref"], evaluer_fn, jouer_fn, should_continue=should_continue,
+                )
+        except Exception:
+            logger.warning("[FINALES-NP] Tirage « %s » interrompu par une exception", methode, exc_info=True)
+            resultat = {"erreur": "impossible"}
+        finally:
+            if engine is not None:
+                try:
+                    engine.quit()
+                except Exception:
+                    pass
+
+        with _np_lock:
+            if _tirage["jeton"] != jeton:
+                return  # périmé (point 7 : nouveau tirage/position posée/importée entre-temps)
+            _tirage["en_cours"] = False
+        if get_app_state() != "finale_np":
+            return  # périmé (point 7 : Alain a quitté l'écran pendant le calcul)
+
+        if resultat is None or "erreur" in resultat:
+            set_app_state("finale_np", etat_ecran())
+            code = (resultat or {}).get("erreur") or "impossible"
+            if code not in _TIRAGE_ERREUR_CODES:
+                code = "impossible"
+            send_event("finale_np_erreur", {"message_key": f"finales.np.tirage.erreur.{code}"})
+            return
+
+        from nicsoft.core.game_manager_modes.finales import launch_finale_tirage
+        launch_finale_tirage(resultat, methode, reglages)
+
+    threading.Thread(target=_calculer, daemon=True, name="finale_np_tirage_worker").start()
 
 
 def _set_fen_trait_locked(trait_blancs: bool) -> None:
@@ -174,6 +403,12 @@ def etat_ecran() -> dict:
         ply          = _np.get("ply", 0)
         tronque      = _np.get("tronque", False)
         partie = _partie_courante_locked()
+        tirage_snapshot = {
+            "methode": _tirage["methode"],
+            "tables": dict(_tirage["tables"]),
+            "stockfish": dict(_tirage["stockfish"]),
+            "en_cours": _tirage["en_cours"],
+        }
 
     trait = None
     if fen:
@@ -202,6 +437,7 @@ def etat_ecran() -> dict:
         "sans":            sans,
         "tronque":         tronque,
         "probleme":        probleme,
+        "tirage":          tirage_snapshot,
     }
 
 
@@ -217,7 +453,12 @@ def launch_finale_np() -> None:
     """Ouvre l'écran « Nouvelle position » — jamais de garde de mode
     virtuel ici (simple consultation/préparation, comme
     launch_finales_menu() ; la garde s'applique seulement au lancement
-    réel d'une partie, voir finale_np_jouer ci-dessous)."""
+    réel d'une partie, voir finale_np_jouer ci-dessous). Issue #508, point
+    7 : (ré)entrer sur cet écran invalide tout tirage resté en vol d'une
+    visite précédente (ex. retour sur cet écran après « Retour » puis de
+    nouveau « Nouvelle position »)."""
+    with _np_lock:
+        _tirage_annuler_locked()
     _apres_changement_position()
 
 
@@ -237,6 +478,7 @@ def finale_np_poser_fen(action: dict) -> None:
         send_event("finale_np_erreur", {"message_key": "finales.np.erreur.fen_invalide"})
         return
     with _np_lock:
+        _tirage_annuler_locked()  # issue #508, point 7
         _np["source"]       = "placee"
         _np["fen"]          = fen
         _np["trait_touche"] = False
@@ -300,6 +542,7 @@ def finale_np_import_texte(action: dict) -> None:
         send_event("finale_np_erreur", {"message_key": "finales.np.erreur.pgn_aucune_partie"})
         return
     with _np_lock:
+        _tirage_annuler_locked()  # issue #508, point 7
         _np["source"]       = None
         _np["fen"]          = None
         _np["pgn_texte"]    = texte
