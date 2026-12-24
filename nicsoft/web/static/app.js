@@ -164,6 +164,31 @@ document.addEventListener("click", (e) => {
     case "finale_np_save_annuler":
       finaleNpSaveAnnuler();
       break;
+    // « Tirer au hasard » (issue #508) — fonctions dans app_finale_np.js.
+    case "finale_np_ouvrir_tirage":
+      finaleNpOuvrirTirage();
+      break;
+    case "finale_np_annuler_tirage":
+      finaleNpAnnulerTirage();
+      break;
+    case "finale_np_tirage_methode":
+      finaleNpTirageSetMethode(el.dataset.methode);
+      break;
+    case "finale_np_tirage_materiel":
+      finaleNpTirageAdjustMateriel(el.dataset.piece, el.dataset.camp, parseInt(el.dataset.delta, 10));
+      break;
+    case "finale_np_tirage_camp":
+      finaleNpTirageSetCamp(el.dataset.camp);
+      break;
+    case "finale_np_tirage_trait":
+      finaleNpTirageSetTrait(el.dataset.trait);
+      break;
+    case "finale_np_tirage_resultat":
+      finaleNpTirageSetResultat(el.dataset.resultat);
+      break;
+    case "finale_np_tirage_lancer":
+      finaleNpTirageLancer();
+      break;
     case "back_menu":
       sendAction({ type: "back_menu" });
       break;

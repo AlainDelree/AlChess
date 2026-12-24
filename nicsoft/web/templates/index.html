@@ -2513,6 +2513,60 @@
   <div id="finale-np-accueil" class="finale-np-accueil">
     <button class="btn" style="width:auto; padding:1rem 1.5rem;" data-action="finale_np_placer_pieces" data-i18n="finales.np.btn.placer_pieces">✏️ Placer les pièces</button>
     <button class="btn" style="width:auto; padding:1rem 1.5rem;" data-action="finale_np_ouvrir_import" data-i18n="finales.np.btn.importer_pgn">📄 Importer un PGN</button>
+    <button class="btn" style="width:auto; padding:1rem 1.5rem;" data-action="finale_np_ouvrir_tirage" data-i18n="finales.np.btn.tirer_au_hasard">🎲 Tirer au hasard</button>
+  </div>
+
+  <!-- 2bis. « Tirer au hasard » (issue #508) : méthode, matériel, camp/
+       trait, équilibre voulu — réglages propres à chaque méthode,
+       mémorisés tant que le programme tourne (point 6). -->
+  <div id="finale-np-tirage-panel" class="card finale-np-tirage-panel" style="display:none;">
+    <div class="ouvertures-header">
+      <h3 data-i18n="finales.np.tirage.titre">Tirer au hasard</h3>
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="finale_np_annuler_tirage" data-i18n="common.annuler">✖ Annuler</button>
+    </div>
+
+    <div class="pe-turn-row">
+      <button class="btn color-btn" id="finale-np-tirage-methode-tables" data-action="finale_np_tirage_methode" data-methode="tables" data-i18n="finales.np.tirage.methode_tables">Avec les tables (résultat certain)</button>
+      <button class="btn color-btn" id="finale-np-tirage-methode-stockfish" data-action="finale_np_tirage_methode" data-methode="stockfish" data-i18n="finales.np.tirage.methode_stockfish">Avec Stockfish (estimation)</button>
+    </div>
+
+    <div class="pe-section-label" data-i18n="finales.np.tirage.materiel_titre">Matériel</div>
+    <div id="finale-np-tirage-materiel-limite" class="finale-aide-desc"></div>
+    <div id="finale-np-tirage-materiel"></div>
+
+    <div class="pe-section-label" data-i18n="finales.np.je_joue">Je joue</div>
+    <div class="pe-turn-row">
+      <button class="btn color-btn" id="finale-np-tirage-camp-blancs" data-action="finale_np_tirage_camp" data-camp="blancs" data-i18n="config.color.blancs">♔ Blancs</button>
+      <button class="btn color-btn" id="finale-np-tirage-camp-noirs" data-action="finale_np_tirage_camp" data-camp="noirs" data-i18n="config.color.noirs">♚ Noirs</button>
+      <button class="btn color-btn" id="finale-np-tirage-camp-hasard" data-action="finale_np_tirage_camp" data-camp="hasard" data-i18n="finales.np.tirage.au_hasard">Au hasard</button>
+    </div>
+    <div class="pe-section-label" data-i18n="finales.np.trait">Trait</div>
+    <div class="pe-turn-row">
+      <button class="btn color-btn" id="finale-np-tirage-trait-blancs" data-action="finale_np_tirage_trait" data-trait="blancs" data-i18n="config.color.blancs">♔ Blancs</button>
+      <button class="btn color-btn" id="finale-np-tirage-trait-noirs" data-action="finale_np_tirage_trait" data-trait="noirs" data-i18n="config.color.noirs">♚ Noirs</button>
+      <button class="btn color-btn" id="finale-np-tirage-trait-hasard" data-action="finale_np_tirage_trait" data-trait="hasard" data-i18n="finales.np.tirage.au_hasard">Au hasard</button>
+    </div>
+
+    <div class="pe-section-label" data-i18n="finales.np.tirage.equilibre_titre">Équilibre voulu</div>
+    <div class="pe-turn-row">
+      <button class="btn color-btn" id="finale-np-tirage-resultat-1" data-action="finale_np_tirage_resultat" data-resultat="gagnant"></button>
+      <button class="btn color-btn" id="finale-np-tirage-resultat-2" data-action="finale_np_tirage_resultat" data-resultat="nulle"></button>
+      <button class="btn color-btn" id="finale-np-tirage-resultat-hasard" data-action="finale_np_tirage_resultat" data-resultat="hasard" data-i18n="finales.np.tirage.au_hasard">Au hasard</button>
+    </div>
+
+    <div id="finale-np-tirage-filtres-tables">
+      <label class="menu-card-chk-label">
+        <input type="checkbox" id="finale-np-tirage-un-seul-coup" onchange="finaleNpTirageSetUnSeulCoup(this.checked)">
+        <span data-i18n="finales.np.tirage.filtre_un_seul_coup">Un seul bon coup</span>
+      </label>
+      <div class="pe-section-label" data-i18n="finales.np.tirage.filtre_mat_pas_avant">Mat pas avant (coups complets, 0 = aucun)</div>
+      <input type="number" id="finale-np-tirage-mat-pas-avant" class="cfg-input" min="0" max="50" style="width:5rem;" onchange="finaleNpTirageSetMatPasAvant(this.value)">
+    </div>
+
+    <div class="finale-np-actions">
+      <button id="finale-np-tirage-lancer-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="finale_np_tirage_lancer" data-i18n="finales.np.tirage.btn.lancer">🎲 Tirer au hasard</button>
+    </div>
+    <div id="finale-np-tirage-en-cours" class="finale-reflexion" style="visibility:hidden;" data-i18n="finales.tirage.en_cours">Tirage en cours…</div>
   </div>
 
   <!-- 2. Import PGN : fichier ou texte collé, puis liste des parties. -->
@@ -2689,6 +2743,31 @@
       <button id="finale-hasard-autre-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleHasardAutre()" data-i18n="finales.btn.hasard_autre">🎲 Autre position au hasard</button>
       <button id="finale-hasard-rejouer-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleHasardRejouer()" data-i18n="finales.btn.hasard_rejouer">↺ Rejouer cette position</button>
     </div>
+
+    <!-- Position issue d'un tirage (écran « Nouvelle position », issue
+         #508, point 14) : s'ajoutent à « Recommencer l'étape » (inchangé,
+         rejoue la MÊME position) — jamais affichés pour une finale de la
+         bibliothèque ou une position posée/importée. -->
+    <div id="finale-tirage-btns" class="finale-etape-item" style="display:none; flex-wrap:wrap; gap:0.4rem;">
+      <button id="finale-tirage-autre-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleTirageAutre()" data-i18n="finales.btn.tirage_autre">🎲 Autre position</button>
+      <button id="finale-tirage-reglages-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleTirageReglages()" data-i18n="finales.btn.tirage_reglages">⚙ Réglages du tirage</button>
+      <button id="finale-tirage-enregistrer-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleTirageOuvrirEnregistrer()" data-i18n="finales.np.btn.enregistrer">💾 Enregistrer</button>
+    </div>
+    <div id="finale-tirage-save-panel" class="finale-np-save-panel" style="display:none;">
+      <div class="pe-section-label" data-i18n="finales.np.save.nom">Nom</div>
+      <input type="text" id="finale-tirage-save-nom" class="cfg-input">
+      <div class="pe-section-label" data-i18n="finales.np.save.description">Description (facultative)</div>
+      <input type="text" id="finale-tirage-save-description" class="cfg-input">
+      <div class="pe-section-label" data-i18n="finales.np.save.liste">Liste</div>
+      <div class="pe-turn-row">
+        <button class="btn color-btn selected" id="finale-tirage-save-liste-finales" onclick="finaleTirageSetSaveListe('finales')" data-i18n="finales.h2.finales">Finales</button>
+        <button class="btn color-btn" id="finale-tirage-save-liste-mats" onclick="finaleTirageSetSaveListe('mats')" data-i18n="finales.h2.mats">Mats</button>
+      </div>
+      <div class="finale-np-actions">
+        <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="finaleTirageSaveConfirmer()" data-i18n="finales.np.btn.enregistrer">💾 Enregistrer</button>
+        <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleTirageSaveAnnuler()" data-i18n="common.annuler">✖ Annuler</button>
+      </div>
+    </div>
   </div>
 
   <div class="finale-col-center">
@@ -2733,6 +2812,10 @@
              jamais déplacer ce qui suit) — visible pendant un tirage, qui
              peut prendre quelques instants. -->
         <div id="finale-hasard-tirage-indicator" class="finale-reflexion" style="visibility:hidden;" data-i18n="finales.hasard.tirage_en_cours">Tirage en cours…</div>
+        <!-- « Autre position » pour une position tirée (issue #508, point
+             14) : même motif, même clé partagée que l'écran « Nouvelle
+             position » (finales.tirage.en_cours). -->
+        <div id="finale-tirage-en-cours-indicator" class="finale-reflexion" style="visibility:hidden;" data-i18n="finales.tirage.en_cours">Tirage en cours…</div>
         <div id="finale-cinquante-banner" class="lichess-info-banner" style="display:none;"></div>
         <div id="finale-fin-panel" style="display:none;">
           <h3 id="finale-fin-titre" data-i18n="finales.fin.titre">Partie terminée</h3>

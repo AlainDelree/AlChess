@@ -22,7 +22,9 @@ let _npVerdict         = undefined; // undefined = en attente, null = aucun (pos
 let _npImportOverride = null;   // null = suit les données serveur ; true/false = forcé par un clic local (voir finaleNpRender)
 let _npBoardBuilt     = null;   // dernière orientation construite (voir _npBuildBoard)
 let _npPendingSave    = null;   // {nom, description, liste} en attente de confirmation de doublon
+let _npPendingSaveAction = "finale_np_enregistrer"; // type d'action à renvoyer en cas de doublon confirmé — issue #508 : aussi "finale_tirage_enregistrer" (écran finale-playing, voir app_finales.js::finaleTirageSaveConfirmer)
 let _npSaveListe      = "finales";
+let _npTirageOuvert   = false;  // panneau « Tirer au hasard » (issue #508) — local, jamais transmis au serveur
 
 // ── Rendu principal (socket.on("app_state"), app.js) ────────────────────────
 
@@ -45,6 +47,13 @@ function finaleNpRender(data) {
   } else {
     _npCloseSavePanel();
   }
+
+  // « Tirer au hasard » (issue #508) : panneau local, affiché/masqué sans
+  // rapport avec la position posée/importée (point 7 : n'efface jamais
+  // cette dernière) — rendu à chaque "app_state" tant qu'il est ouvert.
+  const tirageEl = document.getElementById("finale-np-tirage-panel");
+  if (tirageEl) tirageEl.style.display = _npTirageOuvert ? "block" : "none";
+  if (_npTirageOuvert) _npRenderTirage(_npData);
 }
 
 // ── Accueil : choix de la source ─────────────────────────────────────────────
@@ -78,6 +87,217 @@ function finaleNpAnnulerImport() {
   const fileInput = document.getElementById("finale-np-import-file");
   if (fileInput) fileInput.value = "";
   finaleNpRender(_npData);
+}
+
+// ── « Tirer au hasard » (issue #508) ─────────────────────────────────────
+// Réglages mémorisés côté serveur par méthode (data.tirage, voir
+// core/game_manager_modes/finale_np.py::etat_ecran) — jamais recalculés ou
+// dupliqués ici, cet écran ne fait que les afficher/les modifier via
+// "finale_np_tirage_maj" et lancer le tirage via "finale_np_tirage_lancer".
+
+const FINALE_TIRAGE_PIECES = ["dame", "tour", "fou", "cavalier", "pion"];
+const FINALE_TIRAGE_MAX_PAR_CAMP_STOCKFISH = { dame: 1, tour: 2, fou: 2, cavalier: 2, pion: 8 };
+const FINALE_TIRAGE_MAX_TOTAL_TABLES = 7;   // rois compris
+const FINALE_TIRAGE_MAX_PIONS_TABLES = 8;   // par camp
+
+function finaleNpOuvrirTirage() {
+  _npTirageOuvert = true;
+  finaleNpRender(_npData);
+}
+
+function finaleNpAnnulerTirage() {
+  _npTirageOuvert = false;
+  finaleNpRender(_npData);
+}
+
+function _npTirageCourant() {
+  const tirage = (_npData && _npData.tirage) || {};
+  const methode = tirage.methode === "stockfish" ? "stockfish" : "tables";
+  return { methode: methode, reglages: tirage[methode] || {} };
+}
+
+// Renvoie TOUJOURS les réglages complets de la méthode visée (le serveur
+// remplace entièrement `_tirage[methode]`, jamais une fusion partielle —
+// voir finale_np_tirage_maj) — `partiel` ne porte que le ou les champs
+// changés par l'appelant.
+function _npTirageEnvoyerMaj(partiel, methodeForcee) {
+  const { methode: methodeActuelle, reglages } = _npTirageCourant();
+  const methode = methodeForcee || methodeActuelle;
+  const base = methodeForcee ? ((_npData && _npData.tirage && _npData.tirage[methode]) || {}) : reglages;
+  const r = Object.assign({}, base, partiel);
+  const payload = {
+    type: "finale_np_tirage_maj", methode: methode,
+    materiel: r.materiel || {}, camp_alain_pref: r.camp_alain_pref || "blancs",
+    trait_pref: r.trait_pref || "camp", resultat_voulu: r.resultat_voulu || "hasard",
+  };
+  if (methode === "tables") {
+    payload.un_seul_coup = !!r.un_seul_coup;
+    payload.mat_pas_avant_coups = r.mat_pas_avant_coups || 0;
+  }
+  sendAction(payload);
+}
+
+function finaleNpTirageSetMethode(methode) {
+  if (methode !== "tables" && methode !== "stockfish") return;
+  _npTirageEnvoyerMaj({}, methode);
+}
+
+function finaleNpTirageAdjustMateriel(piece, camp, delta) {
+  if (!FINALE_TIRAGE_PIECES.includes(piece) || (camp !== "blancs" && camp !== "noirs")) return;
+  const { reglages } = _npTirageCourant();
+  const materiel = {};
+  FINALE_TIRAGE_PIECES.forEach((p) => {
+    const v = (reglages.materiel && reglages.materiel[p]) || {};
+    materiel[p] = { blancs: v.blancs || 0, noirs: v.noirs || 0 };
+  });
+  materiel[piece][camp] = Math.max(0, materiel[piece][camp] + delta);
+  _npTirageEnvoyerMaj({ materiel: materiel });
+}
+
+function finaleNpTirageSetCamp(camp) {
+  _npTirageEnvoyerMaj({ camp_alain_pref: camp });
+}
+
+// Point 3 : le trait suit « Je joue » tant qu'Alain ne l'a jamais changé
+// lui-même (trait_pref === "camp", réglage par défaut) — un clic ici fixe
+// une valeur explicite, définitivement découplée (voir
+// core/game_manager_modes/finale_np.py, _TRAIT_PREF).
+function finaleNpTirageSetTrait(trait) {
+  _npTirageEnvoyerMaj({ trait_pref: trait });
+}
+
+function finaleNpTirageSetResultat(resultat) {
+  _npTirageEnvoyerMaj({ resultat_voulu: resultat });
+}
+
+function finaleNpTirageSetUnSeulCoup(checked) {
+  _npTirageEnvoyerMaj({ un_seul_coup: !!checked });
+}
+
+function finaleNpTirageSetMatPasAvant(valeur) {
+  const n = Math.max(0, parseInt(valeur, 10) || 0);
+  _npTirageEnvoyerMaj({ mat_pas_avant_coups: n });
+}
+
+function finaleNpTirageLancer() {
+  sendAction({ type: "finale_np_tirage_lancer" });
+}
+
+function _npTirageMaterielRow(piece, materiel, methode) {
+  const v = materiel[piece] || { blancs: 0, noirs: 0 };
+  const total = FINALE_TIRAGE_PIECES.reduce((acc, p) => {
+    const vp = materiel[p] || {};
+    return acc + (vp.blancs || 0) + (vp.noirs || 0);
+  }, 0);
+  const row = document.createElement("div");
+  row.className = "finale-tirage-materiel-row";
+  const label = document.createElement("span");
+  label.className = "finale-tirage-materiel-label";
+  label.textContent = t("finales.np.tirage.piece_" + piece);
+  row.appendChild(label);
+  ["blancs", "noirs"].forEach((camp) => {
+    const n = v[camp] || 0;
+    let max;
+    if (methode === "stockfish") {
+      max = FINALE_TIRAGE_MAX_PAR_CAMP_STOCKFISH[piece];
+    } else {
+      max = piece === "pion" ? FINALE_TIRAGE_MAX_PIONS_TABLES : Infinity;
+    }
+    const plafondTotalAtteint = methode === "tables" && total >= FINALE_TIRAGE_MAX_TOTAL_TABLES;
+    const group = document.createElement("div");
+    group.className = "cfg-elo-row finale-tirage-materiel-group";
+    const icone = document.createElement("span");
+    icone.className = "finale-tirage-materiel-camp";
+    icone.textContent = camp === "blancs" ? "♔" : "♚";
+    group.appendChild(icone);
+    const moins = document.createElement("button");
+    moins.className = "cfg-elo-btn";
+    moins.textContent = "−";
+    moins.disabled = n <= 0;
+    moins.dataset.action = "finale_np_tirage_materiel";
+    moins.dataset.piece = piece; moins.dataset.camp = camp; moins.dataset.delta = "-1";
+    group.appendChild(moins);
+    const compte = document.createElement("span");
+    compte.className = "cfg-elo-input finale-tirage-materiel-compte";
+    compte.textContent = String(n);
+    group.appendChild(compte);
+    const plus = document.createElement("button");
+    plus.className = "cfg-elo-btn";
+    plus.textContent = "+";
+    plus.disabled = n >= max || plafondTotalAtteint;
+    plus.dataset.action = "finale_np_tirage_materiel";
+    plus.dataset.piece = piece; plus.dataset.camp = camp; plus.dataset.delta = "1";
+    group.appendChild(plus);
+    row.appendChild(group);
+  });
+  return row;
+}
+
+function _npRenderTirage(data) {
+  const tirage = data.tirage || {};
+  const methode = tirage.methode === "stockfish" ? "stockfish" : "tables";
+  const reglages = tirage[methode] || {};
+  const materiel = reglages.materiel || {};
+
+  document.getElementById("finale-np-tirage-methode-tables")?.classList.toggle("selected", methode === "tables");
+  document.getElementById("finale-np-tirage-methode-stockfish")?.classList.toggle("selected", methode === "stockfish");
+
+  const limiteEl = document.getElementById("finale-np-tirage-materiel-limite");
+  if (limiteEl) {
+    if (methode === "tables") {
+      const total = FINALE_TIRAGE_PIECES.reduce((acc, p) => {
+        const vp = materiel[p] || {};
+        return acc + (vp.blancs || 0) + (vp.noirs || 0);
+      }, 0) + 2;
+      limiteEl.textContent = t("finales.np.tirage.materiel_total_tables", { total: total });
+    } else {
+      limiteEl.textContent = t("finales.np.tirage.materiel_total_stockfish");
+    }
+  }
+  const materielEl = document.getElementById("finale-np-tirage-materiel");
+  if (materielEl) {
+    materielEl.innerHTML = "";
+    FINALE_TIRAGE_PIECES.forEach((piece) => materielEl.appendChild(_npTirageMaterielRow(piece, materiel, methode)));
+  }
+
+  ["blancs", "noirs", "hasard"].forEach((camp) => {
+    document.getElementById("finale-np-tirage-camp-" + camp)?.classList.toggle("selected", reglages.camp_alain_pref === camp);
+  });
+  ["blancs", "noirs", "hasard"].forEach((trait) => {
+    document.getElementById("finale-np-tirage-trait-" + trait)?.classList.toggle("selected", reglages.trait_pref === trait);
+  });
+
+  // Point 2 : libellés différents selon la méthode — mêmes boutons,
+  // jamais "gagnant"/"nulle" affichés pour Stockfish (simple estimation).
+  const estTables = methode === "tables";
+  const res1 = document.getElementById("finale-np-tirage-resultat-1");
+  const res2 = document.getElementById("finale-np-tirage-resultat-2");
+  if (res1) {
+    res1.textContent = t(estTables ? "finales.np.tirage.equilibre_gagnant" : "finales.np.tirage.equilibre_avantage");
+    res1.dataset.resultat = estTables ? "gagnant" : "avantage";
+    res1.classList.toggle("selected", reglages.resultat_voulu === res1.dataset.resultat);
+  }
+  if (res2) {
+    res2.textContent = t(estTables ? "finales.np.tirage.equilibre_nulle" : "finales.np.tirage.equilibre_equilibre");
+    res2.dataset.resultat = estTables ? "nulle" : "equilibre";
+    res2.classList.toggle("selected", reglages.resultat_voulu === res2.dataset.resultat);
+  }
+  document.getElementById("finale-np-tirage-resultat-hasard")?.classList.toggle("selected", reglages.resultat_voulu === "hasard");
+
+  const filtresEl = document.getElementById("finale-np-tirage-filtres-tables");
+  if (filtresEl) filtresEl.style.display = estTables ? "block" : "none";
+  if (estTables) {
+    const chk = document.getElementById("finale-np-tirage-un-seul-coup");
+    if (chk) chk.checked = !!reglages.un_seul_coup;
+    const matPasAvant = document.getElementById("finale-np-tirage-mat-pas-avant");
+    if (matPasAvant) matPasAvant.value = reglages.mat_pas_avant_coups || 0;
+  }
+
+  const enCours = !!tirage.en_cours;
+  const lancerBtn = document.getElementById("finale-np-tirage-lancer-btn");
+  if (lancerBtn) lancerBtn.disabled = enCours;
+  const enCoursEl = document.getElementById("finale-np-tirage-en-cours");
+  if (enCoursEl) enCoursEl.style.visibility = enCours ? "visible" : "hidden";
 }
 
 // Fichier choisi (issue #505, point 4) : lu CÔTÉ NAVIGATEUR (FileReader) —
@@ -351,6 +571,12 @@ function finaleNpOuvrirEnregistrer() {
 function _npCloseSavePanel() {
   const panel = document.getElementById("finale-np-save-panel");
   if (panel) panel.style.display = "none";
+  // Issue #508 : les deux panneaux d'enregistrement (écran « Nouvelle
+  // position » et « Autre position » en partie tirée) ne sont jamais
+  // affichés en même temps (écrans mutuellement exclusifs) — les fermer
+  // tous les deux ici évite une fonction dédiée redondante.
+  const tiragePanel = document.getElementById("finale-tirage-save-panel");
+  if (tiragePanel) tiragePanel.style.display = "none";
 }
 
 function finaleNpSetSaveListe(liste) {
@@ -374,17 +600,22 @@ function finaleNpSaveConfirmer() {
   if (!_npConfirmer()) return;
   const payload = { nom: nom, description: (descEl && descEl.value) || "", liste: _npSaveListe };
   _npPendingSave = payload;
+  _npPendingSaveAction = "finale_np_enregistrer";
   sendAction({ type: "finale_np_enregistrer", ...payload });
 }
 
 // Doublon détecté (point 13) : Alain est prévenu et choisit — une
 // confirmation renvoie la MÊME demande avec force=true (jamais un
-// écrasement : add_finale() ajoute toujours une nouvelle entrée).
+// écrasement : add_finale() ajoute toujours une nouvelle entrée). Issue
+// #508 : _npPendingSaveAction distingue l'écran d'origine (« Nouvelle
+// position » ou « Autre position » en partie tirée, voir
+// finaleTirageSaveConfirmer dans app_finales.js) — jamais les deux à la
+// fois, ces écrans étant mutuellement exclusifs.
 socket.on("finale_np_doublon", (data) => {
   if (!_npPendingSave) return;
   const nomExistant = (data && data.nom) || "";
   if (confirm(t("finales.np.confirm.doublon", { nom: nomExistant }))) {
-    sendAction({ type: "finale_np_enregistrer", ..._npPendingSave, force: true });
+    sendAction({ type: _npPendingSaveAction, ..._npPendingSave, force: true });
   } else {
     _npPendingSave = null;
   }
@@ -400,6 +631,10 @@ socket.on("finale_np_enregistre", (data) => {
   const descEl = document.getElementById("finale-np-save-description");
   if (nomEl) nomEl.value = "";
   if (descEl) descEl.value = "";
+  const tirageNomEl = document.getElementById("finale-tirage-save-nom");
+  const tirageDescEl = document.getElementById("finale-tirage-save-description");
+  if (tirageNomEl) tirageNomEl.value = "";
+  if (tirageDescEl) tirageDescEl.value = "";
   afficherToast(t("finales.np.toast.enregistre", { nom: (data && data.nom) || "" }), "success");
 });
 

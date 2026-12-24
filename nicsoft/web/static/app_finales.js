@@ -29,6 +29,12 @@ let _finaleNomOrigine         = "";    // nom (ou nom_key traduit) de la finale 
 let _finaleCampsInversesDispo = true;  // point 1 : jamais pour une position posée/importée
 let _finaleHasardDispo        = false; // point 9 : jamais pour un mat ni une position posée/importée
 let _finaleHasardRaison       = null;  // "mat"/"posee" si indisponible, sinon null
+// Issue #508 : position tirée depuis l'écran « Nouvelle position » (jamais
+// transmis par "finale_etat", figés au lancement de la session comme les
+// champs ci-dessus).
+let _finaleOrigine               = null;  // "tirage" seulement pour une position tirée
+let _finaleTirageMethode         = null;  // "tables"/"stockfish"
+let _finaleAdversaireVarieDispo  = true;  // point 12 : toujours false pour une position tirée avec les tables
 
 // ── Réglage « Hachures » (config.json, jamais localStorage — #478/#481/#484) ─
 // Case désormais dans l'écran de la partie seulement (#finale-playing-hachures,
@@ -285,6 +291,19 @@ function finaleInitPlaying(data) {
   // plutôt qu'un texte en dur, jamais traduit pour une finale de la
   // bibliothèque (data.nom, texte libre d'Alain, inchangé).
   _finaleNomOrigine = data.nom_key ? t(data.nom_key) : (data.nom || "");
+  // Issue #508, point 14 : le titre d'une position tirée annonce aussi
+  // l'objectif — repris du verdict du TIRAGE lui-même (data.tirage_resultat,
+  // "gagnant"/"nulle" dans les deux méthodes), jamais recalculé ici.
+  _finaleOrigine = data.origine || null;
+  _finaleTirageMethode = data.tirage_methode || null;
+  if (_finaleOrigine === "tirage") {
+    const estTables = _finaleTirageMethode === "tables";
+    const objKey = data.tirage_resultat === "nulle"
+      ? (estTables ? "finales.playing.tirage_obj_nulle" : "finales.playing.tirage_obj_equilibre")
+      : (estTables ? "finales.playing.tirage_obj_gagnante" : "finales.playing.tirage_obj_avantage");
+    const titreKey = estTables ? "finales.playing.tirage_titre_tables" : "finales.playing.tirage_titre_stockfish";
+    _finaleNomOrigine = t(titreKey, { objectif: t(objKey) });
+  }
   if (titre) titre.textContent = _finaleNomOrigine;
   // Issue #507 : figés pour toute la session (jamais transmis par
   // "finale_etat", voir core/game_manager_modes/finales.py::
@@ -292,6 +311,10 @@ function finaleInitPlaying(data) {
   _finaleCampsInversesDispo = data.camps_inverses_dispo !== false;
   _finaleHasardDispo = !!data.hasard_dispo;
   _finaleHasardRaison = data.hasard_raison || null;
+  // Issue #508, point 12 : l'adversaire joue toujours le meilleur coup des
+  // tables pour une position tirée avec les tables — « Défenses variées »
+  // grisée (réglage lui-même inchangé, voir chkAdvVarie ci-dessous).
+  _finaleAdversaireVarieDispo = data.adversaire_varie_dispo !== false;
   const finPanel = document.getElementById("finale-fin-panel");
   if (finPanel) finPanel.style.display = "none";
   const banner = document.getElementById("finale-cinquante-banner");
@@ -468,6 +491,56 @@ function finaleHasardRejouer() {
   sendAction({ type: "finale_hasard_rejouer" });
 }
 
+// « Autre position »/« Réglages du tirage »/« Enregistrer » (issue #508,
+// point 14) : propres à une position tirée — jamais affichés sinon (voir
+// finaleRenderEtape ci-dessus). Même règle de confirmation qu'un
+// changement d'étape ; un tirage manqué ne touche jamais la partie en
+// cours (géré côté serveur, _lancer_tirage_autre).
+function finaleTirageAutre() {
+  if (_finaleEtapeEnCoursNonTerminee() && !confirm(t("finales.confirm.changer_etape"))) return;
+  sendAction({ type: "finale_tirage_autre" });
+}
+
+function finaleTirageReglages() {
+  if (_finaleEtapeEnCoursNonTerminee() && !confirm(t("finales.confirm.changer_etape"))) return;
+  sendAction({ type: "finale_tirage_reglages" });
+}
+
+function finaleTirageOuvrirEnregistrer() {
+  const panel = document.getElementById("finale-tirage-save-panel");
+  if (panel) panel.style.display = panel.style.display === "none" ? "block" : "none";
+}
+
+function finaleTirageSetSaveListe(liste) {
+  _npSaveListe = liste === "mats" ? "mats" : "finales";
+  document.getElementById("finale-tirage-save-liste-finales")?.classList.toggle("selected", _npSaveListe === "finales");
+  document.getElementById("finale-tirage-save-liste-mats")?.classList.toggle("selected", _npSaveListe === "mats");
+}
+
+function finaleTirageSaveAnnuler() {
+  _npCloseSavePanel();
+}
+
+// Enregistre la position de DÉPART tirée (jamais la position courante de
+// la partie, voir core/game_manager_modes/finales.py::_handle_finale_action
+// — branche "finale_tirage_enregistrer") — la partie continue ensuite,
+// inchangée. Même formulaire/contrôle de doublon que l'écran « Nouvelle
+// position », _npPendingSaveAction (app_finale_np.js) distinguant les deux
+// écrans pour la confirmation de doublon.
+function finaleTirageSaveConfirmer() {
+  const nomEl = document.getElementById("finale-tirage-save-nom");
+  const descEl = document.getElementById("finale-tirage-save-description");
+  const nom = (nomEl && nomEl.value || "").trim();
+  if (!nom) {
+    afficherToast(t("finales.np.erreur.nom_requis"), "warning");
+    return;
+  }
+  const payload = { nom: nom, description: (descEl && descEl.value) || "", liste: _npSaveListe };
+  _npPendingSave = payload;
+  _npPendingSaveAction = "finale_tirage_enregistrer";
+  sendAction({ type: "finale_tirage_enregistrer", ...payload });
+}
+
 // Menu « Ligne » (point 4/13) : ne relance l'étape active (démonstration
 // OU l'une des deux répétitions, voir core/game_manager_modes/
 // finales.py::_handle_finale_action) qu'avec une ligne déjà dans la liste
@@ -587,6 +660,23 @@ function finaleRenderEtape(data) {
   if (hasardRejouerBtn) hasardRejouerBtn.disabled = _finaleEnReflexion || hasardEnCours;
   const tirageIndicator = document.getElementById("finale-hasard-tirage-indicator");
   if (tirageIndicator) tirageIndicator.style.visibility = hasardEnCours ? "visible" : "hidden";
+
+  // Issue #508, point 14 : boutons propres à une position tirée — s'AJOUTENT
+  // à « Recommencer l'étape » ci-dessus (jamais masqué, rejoue la même
+  // position), jamais affichés pour une finale de la bibliothèque ou une
+  // position posée/importée (_finaleOrigine, figé au lancement).
+  const enTirage = _finaleOrigine === "tirage";
+  const tirageEnCours = !!data.tirage_en_cours;
+  const tirageBtns = document.getElementById("finale-tirage-btns");
+  if (tirageBtns) tirageBtns.style.display = enTirage ? "flex" : "none";
+  if (enTirage) {
+    ["finale-tirage-autre-btn", "finale-tirage-reglages-btn", "finale-tirage-enregistrer-btn"].forEach(id => {
+      const btn = document.getElementById(id);
+      if (btn) btn.disabled = _finaleEnReflexion || tirageEnCours;
+    });
+  }
+  const tirageEnCoursIndicator = document.getElementById("finale-tirage-en-cours-indicator");
+  if (tirageEnCoursIndicator) tirageEnCoursIndicator.style.visibility = tirageEnCours ? "visible" : "hidden";
 
   const navWrap = document.getElementById("finale-demo-nav");
   if (navWrap) navWrap.style.display = data.etape === "demonstration" ? "block" : "none";
@@ -900,7 +990,7 @@ socket.on("finale_etat", (data) => {
   const chkAdvVarie = document.getElementById("finale-playing-adversaire-varie");
   if (chkIndice)   chkIndice.disabled   = !aidesLibres;
   if (chkCoupDu)    chkCoupDu.disabled    = !aidesLibres;
-  if (chkAdvVarie) chkAdvVarie.disabled = !aidesLibres;
+  if (chkAdvVarie) chkAdvVarie.disabled = !aidesLibres || !_finaleAdversaireVarieDispo;
 
   finaleRenderEtape(data);
   finaleRenderDemoNav(data);
