@@ -1350,5 +1350,15 @@
   "finales.np.erreur.nom_requis": "The name is required.",
   "finales.np.erreur.enregistrement_echec": "Could not save — invalid position or name.",
   "finales.np.nom_posee": "Placed position",
-  "finales.np.nom_importee": "Imported position"
+  "finales.np.nom_importee": "Imported position",
+  "finales.etape.position_hasard_label": "Random position",
+  "finales.etape.position_hasard_desc": "The same material is placed at random, with the same theoretical result — you then play as in free play.",
+  "finales.etape.hasard_raison_mat": "Not available for a mate.",
+  "finales.etape.hasard_raison_posee": "Not available for a placed or imported position.",
+  "finales.btn.hasard_autre": "🎲 Another random position",
+  "finales.btn.hasard_rejouer": "↺ Replay this position",
+  "finales.hasard.tirage_en_cours": "Drawing a position…",
+  "finales.erreur.hasard_echec": "Could not draw a random position for this ending — try again.",
+  "finales.erreur.hasard_indisponible": "“Random position” is not available for this ending.",
+  "finales.playing.hasard_titre": "{nom} — random position"
 }

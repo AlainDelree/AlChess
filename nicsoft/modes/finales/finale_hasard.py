@@ -35,11 +35,25 @@ Contraintes appliquées à chaque tirage :
     une estimation Stockfish, qui ne fournit aucune distance fiable),
     distance DTZ (voir syzygy_tables.py) au mat ou à la prochaine capture/
     poussée de pion d'au moins config.FINALE_HASARD_DISTANCE_MIN_DEMI_COUPS
-    demi-coups — sinon le tirage est écarté et recommencé.
+    demi-coups de préférence — sinon (issue #507, point 15 : certains
+    matériels, ex. roi + 2 tours contre roi, ne dépassent JAMAIS cette
+    distance minimale) le tirage valable le plus ÉLOIGNÉ du gain rencontré
+    au fil des essais est gardé en repli, plutôt que d'échouer — l'échec
+    n'est retourné que si AUCUN tirage, même proche du gain, ne préserve le
+    résultat voulu.
+
+    Nom de la source d'un verdict sûr par tables (voir "verdict_source"
+    ci-dessous) : "local" — SEUL nom utilisé par le verifier_position
+    injecté (core/game_manager_modes/finales.py, jamais le service Lichess
+    ici, un tirage pouvant faire jusqu'à config.FINALE_HASARD_MAX_ESSAIS
+    essais) ; comparé tel quel par ce module (issue #507, point 14 : un nom
+    "syzygy" différent du nom RÉELLEMENT produit par l'appelant désactiverait
+    ce filtre de distance sans la moindre erreur).
 
 Tiré jusqu'à config.FINALE_HASARD_MAX_ESSAIS essais ; au-delà, retourne un
 échec clair ({"erreur": "impossible", ...}) plutôt qu'une exception ou une
-boucle infinie.
+boucle infinie — sauf repli de distance ci-dessus, qui évite cet échec tant
+qu'au moins un tirage valable a été rencontré.
 
 Aléatoire : `rng` (par défaut le module `random`, son état global) — mêmes
 conventions que finale_adversaire_varie.py : les tests fixent la graine via
@@ -116,7 +130,8 @@ def generer_position_hasard(
 
     Retourne {"fen": str, "essais": int, "verdict": str|None,
     "verdict_source": str} en cas de succès, ou {"erreur": "impossible",
-    "essais": int} après max_essais tirages sans position acceptable."""
+    "essais": int} après max_essais tirages sans AUCUNE position valable
+    (résultat préservé, voir point 15 ci-dessus)."""
     if max_essais is None:
         max_essais = config.FINALE_HASARD_MAX_ESSAIS
     if distance_min is None:
@@ -128,6 +143,13 @@ def generer_position_hasard(
     camp_alain_color = chess.WHITE if camp_alain == "blancs" else chess.BLACK
 
     verdict_origine = verifier_position(board_origine, camp_alain).get("verdict")
+
+    # Issue #507, point 15 : repli si AUCUN tirage n'atteint distance_min —
+    # le tirage valable (résultat préservé) le plus ÉLOIGNÉ du gain rencontré
+    # au fil des essais, jamais le premier venu (jamais retenu tant qu'un
+    # tirage atteint distance_min, voir le "return" immédiat ci-dessous).
+    repli: dict | None = None
+    repli_distance = -1
 
     for essai in range(1, max_essais + 1):
         board = _tirer_position(pieces, trait, rng)
@@ -142,16 +164,25 @@ def generer_position_hasard(
         if verdict_origine is not None and verdict != verdict_origine:
             continue
 
-        if verdict == "gagnant" and verif.get("verdict_source") == "syzygy":
-            distance = _distance_dtz_camp_alain(board, camp_alain_color)
-            if distance is None or distance < distance_min:
-                continue
-
-        return {
+        resultat = {
             "fen": board.fen(),
             "essais": essai,
             "verdict": verdict,
             "verdict_source": verif.get("verdict_source"),
         }
 
+        if verdict == "gagnant" and verif.get("verdict_source") == "local":
+            distance = _distance_dtz_camp_alain(board, camp_alain_color)
+            if distance is None:
+                continue
+            if distance < distance_min:
+                if distance > repli_distance:
+                    repli_distance = distance
+                    repli = resultat
+                continue
+
+        return resultat
+
+    if repli is not None:
+        return repli
     return {"erreur": "impossible", "essais": max_essais}

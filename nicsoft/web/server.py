@@ -622,25 +622,40 @@ def on_connect():
     if _app_state == "finale_playing":
         from nicsoft.core.config_manager import load_config
         cfg = load_config()
-        emit("app_state", {
+        # Issue #507, point 6 : "finale_init_payload" (nom/nom_key/
+        # catégorie/disponibilités, mémorisé par set_app_state() — voir sa
+        # docstring) complété par les réglages relus FRAIS de config.json
+        # (peuvent avoir changé depuis le lancement, jamais mémorisés —
+        # comportement inchangé depuis #484/#487/#489) — ces derniers
+        # restent prioritaires en cas de clé commune (aucune actuellement).
+        with _game_state_lock:
+            init_payload = dict(_game_state.get("finale_init_payload") or {})
+        init_payload.update({
             "state": "finale_playing",
             "hachures_pref":         bool(cfg.get("finales_hachures", True)),
             "indice_pref":           bool(cfg.get("finales_indice", False)),
+            "coup_du_pref":          bool(cfg.get("finales_coup_du", True)),
             "adversaire_varie_pref": bool(cfg.get("finales_adversaire_varie", True)),
         })
+        emit("app_state", init_payload)
         with _game_state_lock:
             finale_etat = _game_state.get("finale_etat")
         if finale_etat:
             emit("finale_etat", finale_etat)
     # Rafraîchissement sur l'écran « Nouvelle position » (issue #505, point
     # 12) : position/réglages déjà en mémoire process (jamais dans
-    # _game_state, voir finale_np.py) — jamais le verdict, qui n'est jamais
-    # remémoré à la reconnexion (même principe que "finale_indice" plus
-    # haut), recalculé par le navigateur si besoin via la même action que
-    # pour rouvrir l'écran.
+    # _game_state, voir finale_np.py). Issue #507, point 2 : le verdict,
+    # lui, EST désormais remémoré (mémorisé par send_event(), voir sa
+    # docstring) — jusqu'ici jamais renvoyé à la reconnexion (même principe
+    # que "finale_indice", qui lui reste périmé par construction), l'écran
+    # restait bloqué sur "Calcul du verdict…" après un rechargement.
     elif _app_state == "finale_np":
         from nicsoft.core.game_manager_modes import finale_np
         emit("app_state", {"state": "finale_np", **finale_np.etat_ecran()})
+        with _game_state_lock:
+            finale_np_verdict = _game_state.get("finale_np_verdict")
+        if finale_np_verdict is not None:
+            emit("finale_np_verdict", finale_np_verdict)
 
 
 # Délai avant fermeture après déconnexion de la DERNIÈRE page (secondes).
@@ -2000,6 +2015,17 @@ def send_event(event_type: str, data: dict) -> None:
             # effacé par set_app_state() dès qu'on quitte "finale_playing"
             # pour ne jamais resservir l'état d'une finale terminée.
             _game_state["finale_etat"] = data
+        elif event_type == "finale_np_verdict":
+            # Issue #507, point 2 : mémorisé comme "finale_etat" ci-dessus —
+            # un rechargement de page sur l'écran "Nouvelle position" ne
+            # redemandait jamais ce verdict (le calcul en arrière-plan,
+            # finale_np.py::_NpVerdictCoordinator, n'est relancé qu'à un
+            # changement de position/couleur/trait, jamais à une simple
+            # reconnexion) : l'écran restait bloqué sur "Calcul du
+            # verdict…" indéfiniment. Effacé par set_app_state() dès qu'on
+            # quitte "finale_np", pour ne jamais resservir le verdict d'une
+            # position déjà abandonnée.
+            _game_state["finale_np_verdict"] = data
     event_queue.put({"type": event_type, "data": data})
 
 
@@ -2061,8 +2087,32 @@ def set_app_state(state: str, data: dict = None) -> None:
     if state != "finale_playing":
         # Jamais resservir le dernier "finale_etat" d'une partie de finale
         # terminée à une future reconnexion sur un autre écran (issue #484).
+        # "finale_init_payload" (issue #507, point 6) : nom/catégorie/
+        # disponibilités figées au lancement de CETTE session — même règle,
+        # jamais reservi hors "finale_playing".
         with _game_state_lock:
             _game_state.pop("finale_etat", None)
+            _game_state.pop("finale_init_payload", None)
+    elif data:
+        # Issue #507, point 6 : mémorise le payload de LANCEMENT de la
+        # session ("nom"/"nom_key"/"categorie"/"camps_inverses_dispo"/
+        # "hasard_dispo"/"hasard_raison", voir core/game_manager_modes/
+        # finales.py::_demarrer_session_finale) — un rechargement de page en
+        # pleine partie ne renvoyait jusqu'ici QUE les réglages relus frais
+        # de config.json (voir on_connect ci-dessus), jamais ces champs
+        # figés à l'ouverture : le titre (et la disponibilité de l'étape
+        # "Position au hasard") disparaissait après un rechargement. Ne
+        # mémorise QUE le payload de lancement (appelé une seule fois par
+        # session, avec TOUS ces champs) — un futur set_app_state("finale_
+        # playing") sans "data" (aucun cas actuel) laisserait alors le
+        # précédent intact plutôt que de l'effacer à tort.
+        with _game_state_lock:
+            _game_state["finale_init_payload"] = dict(data)
+    if state != "finale_np":
+        # Issue #507, point 2 : voir send_event() ci-dessus — jamais
+        # resservi hors l'écran "Nouvelle position".
+        with _game_state_lock:
+            _game_state.pop("finale_np_verdict", None)
     payload = {"state": state}
     if data:
         payload.update(data)

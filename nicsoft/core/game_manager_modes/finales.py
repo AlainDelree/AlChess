@@ -53,24 +53,33 @@ from nicsoft.core.ihm_port import (
 from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_nl_inst_ref
 from nicsoft.engine.board_utils import san_ep
 from nicsoft.modes.finales import (
-    finale_coup_du, finale_demo_session, finale_demos, finale_indice, finale_repetition, finale_tablebase,
+    finale_coup_du, finale_demo_session, finale_demos, finale_hasard, finale_indice, finale_repetition,
+    finale_stockfish_hasard, finale_tablebase, syzygy_tables,
 )
 from nicsoft.modes.finales.finale_adversaire_varie import choisir_coup_adversaire_varie
 from nicsoft.modes.finales.finales import get_finales, get_finale_by_id, fusionner_mats_fournis
-from nicsoft.modes.finales.finale_partie import PartieFinale, nouvelle_partie
+from nicsoft.modes.finales.finale_partie import PartieFinale, etat_fin_partie, nouvelle_partie
 from nicsoft.niclink.nl_exceptions import ExitNicLink
 
 # Étapes d'entraînement (issue #496 pour les deux premières, #500 pour les
-# deux suivantes) — voir docs/contexte/finales.md. "repetition_guidee"/
-# "repetition_sans_filet" réutilisent les MÊMES recettes PGN que
-# "demonstration" (finale_demos.py) : c'est toujours la recette qui dit le
-# coup à jouer tant qu'on la suit, jamais les tables/Stockfish (issue #500).
+# deux suivantes, #507 pour la dernière) — voir docs/contexte/finales.md.
+# "repetition_guidee"/"repetition_sans_filet" réutilisent les MÊMES recettes
+# PGN que "demonstration" (finale_demos.py) : c'est toujours la recette qui
+# dit le coup à jouer tant qu'on la suit, jamais les tables/Stockfish
+# (issue #500). "position_hasard" (issue #507) n'a jamais de recette ni de
+# menu "Ligne" (voir ETAPES_AVEC_LIGNE, inchangé) : jamais ajoutée là.
 ETAPE_DEMONSTRATION = "demonstration"
 ETAPE_PARTIE_LIBRE = "partie_libre"
 ETAPE_REPETITION_GUIDEE = "repetition_guidee"
 ETAPE_REPETITION_SANS_FILET = "repetition_sans_filet"
+ETAPE_POSITION_HASARD = "position_hasard"
 ETAPES_REPETITION = (ETAPE_REPETITION_GUIDEE, ETAPE_REPETITION_SANS_FILET)
 ETAPES_AVEC_LIGNE = (ETAPE_DEMONSTRATION,) + ETAPES_REPETITION
+# Étapes qui se jouent comme la partie libre (issue #507, point 10 :
+# hachures/indice/coup_du/adversaire varié/reprendre mon coup/50 coups) —
+# réutilisé par _etape_libre_active/_etat_unifie/la boucle principale de
+# _run_finale, jamais trois listes différentes à tenir synchronisées.
+ETAPES_PARTIE_PURE = (ETAPE_PARTIE_LIBRE, ETAPE_POSITION_HASARD)
 
 # Raison de fin propre à ce lanceur — jamais produite par
 # finale_partie.etat_fin_partie() (qui ne décide que des fins "dures" :
@@ -111,6 +120,59 @@ def _finales_screen_payload() -> dict:
     return {
         "finales": get_finales("finale"),
         "mats": get_finales("mat"),
+    }
+
+
+def _hasard_disponible(entree: dict) -> bool:
+    """Issue #507, point 9 : « Position au hasard » seulement pour une
+    finale de la BIBLIOTHÈQUE — "id" présent (jamais une position posée/
+    importée : core/game_manager_modes/finale_np.py::launch_finale_posee
+    construit toujours une entrée AD HOC sans "id") et jamais pour un mat
+    (categorie == "mat" : le but y est le mat avec un matériel souvent
+    minimal, pas la préservation d'un "résultat" au sens de
+    finale_hasard.py). Revérifié côté serveur (_handle_finale_action),
+    jamais une confiance dans le grisage côté écran."""
+    return "id" in entree and entree.get("categorie", "finale") != "mat"
+
+
+def _hasard_raison(entree: dict) -> str | None:
+    """Raison affichée sous le choix grisé (issue #507, point 9) — None si
+    disponible."""
+    if "id" not in entree:
+        return "posee"
+    if entree.get("categorie", "finale") == "mat":
+        return "mat"
+    return None
+
+
+def _verifier_position_hasard(board: chess.Board, camp_alain: str, evaluer_fn) -> dict:
+    """`verifier_position(board, camp_alain) -> {"game_over_info","verdict",
+    "verdict_source"}` injecté dans finale_hasard.generer_position_hasard
+    (issue #507, points 8/14) : tables Syzygy LOCALES d'abord (verdict SÛR,
+    "verdict_source": "local" — MÊME NOM que finale_tablebase.py, voir le
+    piège documenté dans finale_hasard.py), JAMAIS le service Lichess en
+    ligne (un tirage peut faire jusqu'à config.FINALE_HASARD_MAX_ESSAIS
+    essais) — repli estimation Stockfish (finale_stockfish_hasard.
+    info_pour_alain, "verdict_source": "stockfish") SEULEMENT si les tables
+    locales ne couvrent pas la position. `evaluer_fn(board) -> (int,int,int)
+    | None` : probabilités WDL (victoire, nulle, défaite) /1000 du point de
+    vue du camp au trait, même convention que EngineManager.evaluate()
+    ["wdl"] (voir finale_stockfish_hasard.py)."""
+    game_over_info = etat_fin_partie(board)
+    camp_alain_color = chess.WHITE if camp_alain == "blancs" else chess.BLACK
+    dtz = syzygy_tables.probe_dtz(board)
+    if dtz is not None:
+        if dtz == 0:
+            verdict = "nulle"
+        else:
+            gagnant_color = board.turn if dtz > 0 else (not board.turn)
+            verdict = "gagnant" if gagnant_color == camp_alain_color else "perdant"
+        return {"game_over_info": game_over_info, "verdict": verdict, "verdict_source": "local"}
+    info = finale_stockfish_hasard.info_pour_alain(board, camp_alain_color, evaluer_fn)
+    return {
+        "game_over_info": game_over_info,
+        "verdict": info["categorie"] if info else None,
+        "verdict_source": "stockfish" if info else None,
     }
 
 
@@ -238,6 +300,16 @@ def _demarrer_session_finale(entree: dict, camps_inverses: bool, nom_key: str | 
         "indice_pref":            indice_pref,
         "coup_du_pref":           coup_du_pref,
         "adversaire_varie_pref":  adversaire_varie_pref,
+        # Issue #507, point 1 : une position posée/importée ("id" absent de
+        # `entree`) garde TOUJOURS la couleur choisie par Alain — la case
+        # « Camps inversés » reste grisée pendant TOUTE la session, quelle
+        # que soit la façon de relancer (voir _lancer_etape ci-dessous).
+        "camps_inverses_dispo":  "id" in entree,
+        # Issue #507, point 9 : disponibilité de l'étape « Position au
+        # hasard », fixée pour toute la session (jamais recalculée à la
+        # volée) — jamais pour un mat ni une position posée/importée.
+        "hasard_dispo":           _hasard_disponible(entree),
+        "hasard_raison":          _hasard_raison(entree),
     }
     if nom_key:
         payload["nom_key"] = nom_key
@@ -500,7 +572,7 @@ def _etat_unifie(session: dict, lignes_demo: list, ligne_pref: list) -> dict:
     futur changement d'étape sans ligne explicite (choisir à nouveau la
     même étape, "Recommencer l'étape") reprenne la MÊME ligne (point 4)."""
     etape = session["etape"]
-    if etape == ETAPE_PARTIE_LIBRE:
+    if etape in ETAPES_PARTIE_PURE:
         base = session["partie"].etat()
     elif etape == ETAPE_DEMONSTRATION:
         base = session["demo"].etat()
@@ -520,12 +592,13 @@ def _etat_unifie(session: dict, lignes_demo: list, ligne_pref: list) -> dict:
 def _etape_libre_active(session: dict) -> bool:
     """True si l'étape active accepte les réglages de partie libre (Indice,
     « Montrer le coup que j'aurais dû jouer », Défenses variées, règle des
-    50 coups) — la partie libre elle-même, ou une répétition sans filet
-    APRÈS un écart (issue #500, point 15 : "mêmes aides" dès cet instant,
-    SAUF « Camps inversés », qui reste grisé même alors — voir docs/
-    contexte/finales.md et PartieFinale.coups_herites, toujours > 0 dans ce
-    cas)."""
-    if session["etape"] == ETAPE_PARTIE_LIBRE:
+    50 coups) — la partie libre elle-même, « Position au hasard » (issue
+    #507, point 10, même traitement qu'une partie libre de bout en bout),
+    ou une répétition sans filet APRÈS un écart (issue #500, point 15 :
+    "mêmes aides" dès cet instant, SAUF « Camps inversés », qui reste
+    grisé même alors — voir docs/contexte/finales.md et PartieFinale.
+    coups_herites, toujours > 0 dans ce cas)."""
+    if session["etape"] in ETAPES_PARTIE_PURE:
         return True
     rep = session.get("repetition")
     return (
@@ -580,14 +653,24 @@ def _lancer_etape(
     3, défense contre un client en décalage malgré le grisage côté
     écran)."""
     if etape == ETAPE_PARTIE_LIBRE:
-        from nicsoft.core.config_manager import load_config
-        # Issue #496, point 15 : « Camps inversés » relu FRAIS ici, jamais
-        # mémorisé depuis le lancement initial de la session — ce réglage
-        # ne reprend effet qu'au lancement explicite d'une partie libre
-        # (jamais pour « Jouer à partir d'ici », voir finale_demo_jouer_ici
-        # dans _handle_finale_action, qui construit directement via
-        # PartieFinale.depuis_demo, toujours côté normal).
-        camps_inverses = bool(load_config().get("finales_camps_inverses", False))
+        # Issue #507, point 1 : une position posée/importée ("id" absent de
+        # `entree`) garde TOUJOURS la couleur choisie par Alain sur l'écran
+        # « Nouvelle position », quelle que soit la façon de relancer la
+        # partie libre (« Recommencer l'étape », ou changer d'étape puis
+        # revenir) — le réglage mémorisé n'est alors NI lu NI modifié
+        # (même règle qu'au lancement initial, voir finale_np.py::
+        # launch_finale_posee). Pour une finale de la bibliothèque,
+        # inchangé depuis #496, point 15 : relu FRAIS ici, jamais mémorisé
+        # depuis le lancement initial de la session (ce réglage ne reprend
+        # effet qu'au lancement explicite d'une partie libre — jamais pour
+        # « Jouer à partir d'ici », voir finale_demo_jouer_ici ci-dessous,
+        # qui construit directement via PartieFinale.depuis_demo, toujours
+        # côté normal).
+        if "id" in entree:
+            from nicsoft.core.config_manager import load_config
+            camps_inverses = bool(load_config().get("finales_camps_inverses", False))
+        else:
+            camps_inverses = False
         session["partie"] = nouvelle_partie(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
         session["demo"] = None
         session["repetition"] = None
@@ -771,6 +854,102 @@ def _traiter_coup_repetition(ctx: dict, rep: "finale_repetition.SessionRepetitio
     send_event("finale_etat", {**etat2, "reflexion": False})
 
 
+def _lancer_hasard(ctx: dict, rejouer: bool) -> None:
+    """« Position au hasard » (issue #507, points 8-17) : lance un tirage en
+    ARRIÈRE-PLAN (jamais dans ce fil, `_actions_watcher` — un tirage peut
+    faire jusqu'à config.FINALE_HASARD_MAX_ESSAIS essais, point 16) à
+    partir de la position de DÉPART de la finale D'ORIGINE
+    (`entree["fen"]`/`entree["camp_alain"]`, jamais la position atteinte
+    par une autre étape — point 13, "choisir une autre étape ramène à la
+    position d'origine"). `rejouer` : réutilise la DERNIÈRE position tirée
+    pour cette session (`session["hasard_fen"]`, point 17) sans relancer un
+    tirage — une position fraîche est tirée si aucune n'existe encore
+    (première sélection de l'étape, "Rejouer" n'a alors aucun sens).
+
+    Jeton dédié (`session["hasard_jeton"]`, bumpé à CHAQUE appel) +
+    `back_requested` : un tirage qui se termine après une demande plus
+    récente (nouveau tirage, autre étape) ou après la fin de la session
+    (retour au menu/autre finale, point 16, "ne doit rien laisser arriver
+    ensuite") n'est NI appliqué NI envoyé — voir _demarrer_tirage_hasard
+    ci-dessous."""
+    session = ctx["session"]
+    partie_lock = ctx["partie_lock"]
+    lignes_demo = ctx["lignes_demo"]
+    ligne_pref = ctx["ligne_pref"]
+
+    with partie_lock:
+        jeton = session["hasard_jeton"] + 1
+        session["hasard_jeton"] = jeton
+        session["hasard_en_cours"] = True
+        etat_en_cours = _etat_unifie(session, lignes_demo, ligne_pref)
+    send_event("finale_etat", {**etat_en_cours, "reflexion": False, "hasard_en_cours": True})
+
+    fen_rejouee = session.get("hasard_fen") if rejouer else None
+    _demarrer_tirage_hasard(ctx, jeton, fen_rejouee)
+
+
+def _demarrer_tirage_hasard(ctx: dict, jeton: int, fen_rejouee: str | None) -> None:
+    session        = ctx["session"]
+    partie_lock    = ctx["partie_lock"]
+    entree         = ctx["entree"]
+    jouer_fn_adv   = ctx["jouer_fn_adversaire"]
+    juger_coup_fn  = ctx["juger_coup_fn"]
+    lignes_demo    = ctx["lignes_demo"]
+    ligne_pref     = ctx["ligne_pref"]
+    indice         = ctx["indice"]
+    engine         = ctx["engine"]
+    back_requested = ctx["back_requested"]
+    vb             = ctx["vb"]
+
+    def _calculer():
+        if fen_rejouee is not None:
+            resultat = {"fen": fen_rejouee, "essais": 0, "verdict": None, "verdict_source": None}
+        else:
+            def evaluer_fn(board):
+                if engine is None or not hasattr(engine, "evaluate"):
+                    return None
+                return engine.evaluate(board, depth=8).get("wdl")
+
+            def verifier_position(board, camp_alain):
+                return _verifier_position_hasard(board, camp_alain, evaluer_fn)
+
+            resultat = finale_hasard.generer_position_hasard(
+                entree["fen"], entree["camp_alain"], verifier_position,
+            )
+
+        with partie_lock:
+            valide = session.get("hasard_jeton") == jeton and not back_requested.is_set()
+            if not valide:
+                return  # périmé (nouveau tirage/retour au menu/fin de session, point 16)
+            session["hasard_en_cours"] = False
+            if "erreur" in resultat:
+                etat = _etat_unifie(session, lignes_demo, ligne_pref)
+                send_event("finale_etat", {**etat, "reflexion": False, "hasard_en_cours": False})
+                send_event("finale_erreur", {"message_key": "finales.erreur.hasard_echec"})
+                return
+            session["hasard_fen"] = resultat["fen"]
+            session["partie"] = PartieFinale(
+                resultat["fen"], entree["camp_alain"], False, jouer_fn_adv, juger_coup_fn,
+                categorie=entree.get("categorie", "finale"),
+            )
+            session["demo"] = None
+            session["repetition"] = None
+            session["etape"] = ETAPE_POSITION_HASARD
+            etat = _etat_unifie(session, lignes_demo, ligne_pref)
+        send_event("finale_etat", {**etat, "reflexion": False, "hasard_en_cours": False})
+        indice.notifier(session["partie"], partie_lock)
+        # Comme tout autre changement d'étape (voir _handle_finale_action,
+        # branche "finale_etape_choisir") : un coup déjà posté par Alain
+        # sur l'ANCIEN plateau (fenêtre entre la fin du tirage et la mise à
+        # jour de session["partie"] ci-dessus) ne doit jamais être rejoué
+        # contre la nouvelle position ; kill_switch réveille sans délai la
+        # boucle principale, encore en attente sur l'ancien plateau.
+        vb.discard_pending_moves()
+        vb.kill_switch.set()
+
+    threading.Thread(target=_calculer, daemon=True, name="finale_hasard_worker").start()
+
+
 def _handle_finale_action(
     ctx: dict, action: dict, back_requested: threading.Event,
     en_reflexion: threading.Event, autre_finale_requested: threading.Event,
@@ -887,8 +1066,11 @@ def _handle_finale_action(
                 send_event("finale_repetition_coup_recette", {"move": coup.uci()})
     elif atype == "finale_camps_inverses":
         # Sans effet hors partie libre (issue #496, point 15 — grisée côté
-        # écran pendant une démonstration).
-        if not en_reflexion.is_set() and session["etape"] == "partie_libre":
+        # écran pendant une démonstration) NI pour une position posée/
+        # importée (issue #507, point 1 — grisée côté écran, réglage
+        # mémorisé ni lu ni modifié dans ce cas, voir le garde-fou "id" in
+        # entree dans _lancer_etape et save_config ci-dessous).
+        if not en_reflexion.is_set() and session["etape"] == "partie_libre" and "id" in entree:
             en_reflexion.set()
             with partie_lock:
                 applique = session["partie"].changer_camps_inverses(bool(action.get("value")))
@@ -910,7 +1092,7 @@ def _handle_finale_action(
         # continuer ?") a déjà eu lieu avant l'envoi de cette action ; le
         # serveur l'exécute telle quelle, sans jamais la redemander.
         if not en_reflexion.is_set():
-            etapes_valides = (ETAPE_DEMONSTRATION, ETAPE_PARTIE_LIBRE) + ETAPES_REPETITION
+            etapes_valides = (ETAPE_DEMONSTRATION, ETAPE_PARTIE_LIBRE, ETAPE_POSITION_HASARD) + ETAPES_REPETITION
             if atype == "finale_etape_recommencer":
                 etape_cible = session["etape"]
             elif atype == "finale_demo_ligne_choisir":
@@ -918,6 +1100,22 @@ def _handle_finale_action(
             else:
                 demandee = action.get("etape")
                 etape_cible = demandee if demandee in etapes_valides else session["etape"]
+
+            if etape_cible == ETAPE_POSITION_HASARD:
+                # Issue #507, points 9/11 : choisir cette étape (sélecteur,
+                # ou "Recommencer l'étape" si elle était déjà active) tire
+                # TOUJOURS une position FRAÎCHE (même comportement que le
+                # bouton dédié « Autre position au hasard » — "Rejouer
+                # cette position" a sa propre action, voir ci-dessous).
+                # Jamais via _lancer_etape (synchrone) : un tirage peut
+                # prendre du temps, voir _lancer_hasard.
+                if not _hasard_disponible(entree):
+                    send_event("finale_erreur", {"message_key": "finales.erreur.hasard_indisponible"})
+                    vb.kill_switch.set()
+                    return
+                _lancer_hasard(ctx, rejouer=False)
+                vb.kill_switch.set()
+                return
             if atype == "finale_demo_ligne_choisir":
                 ligne_demandee = action.get("fichier")
             elif etape_cible in ETAPES_AVEC_LIGNE:
@@ -951,6 +1149,16 @@ def _handle_finale_action(
                 # se joue APRÈS cet état de lancement, avec sa pause visible
                 # — jamais dans _lancer_etape (voir sa docstring).
                 _repetition_ouverture_adversaire(ctx, session["repetition"])
+    elif atype in ("finale_hasard_autre", "finale_hasard_rejouer"):
+        # Issue #507, point 11 : remplacent « Recommencer l'étape » une
+        # fois dans l'étape « Position au hasard » — "autre" tire une
+        # NOUVELLE position, "rejouer" reprend la DERNIÈRE tirée
+        # (session["hasard_fen"]) depuis son début. Jamais bloqués par une
+        # partie déjà terminée (point 11, "aussi possibles une fois la
+        # partie terminée") — seule la réflexion de l'ordinateur les
+        # bloque, comme les autres changements d'étape.
+        if not en_reflexion.is_set() and _hasard_disponible(entree):
+            _lancer_hasard(ctx, rejouer=(atype == "finale_hasard_rejouer"))
     elif atype == "finale_demo_avancer":
         if not en_reflexion.is_set() and session["etape"] == "demonstration":
             with partie_lock:
@@ -1101,7 +1309,13 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
     # pendant une répétition sans filet APRÈS un écart, où "repetition"
     # (compteurs/ligne) ET "partie" (PartieFinale de continuation libre)
     # coexistent (voir SessionRepetition.diverged, _etat_unifie).
-    session = {"etape": None, "partie": None, "demo": None, "repetition": None}
+    session = {
+        "etape": None, "partie": None, "demo": None, "repetition": None,
+        # Issue #507, points 8-17 : jeton/position tirée/indicateur de
+        # calcul propres à l'étape « Position au hasard » — voir
+        # _lancer_hasard/_demarrer_tirage_hasard ci-dessus.
+        "hasard_jeton": 0, "hasard_fen": None, "hasard_en_cours": False,
+    }
     if any(l["valide"] for l in lignes_demo):
         session["demo"] = finale_demo_session.demarrer_demo(
             entree["fen"], entree["camp_alain"], entree.get("categorie", "finale"), None,
@@ -1159,6 +1373,13 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         "juger_coup_fn": juger_coup_fn, "lignes_demo": lignes_demo, "ligne_pref": ligne_pref,
         "verdict_coord": verdict_coord, "evaluer_apres_fn": evaluer_apres_fn,
         "dtm_fn": finale_tablebase.distances_dtm_coups, "en_reflexion": en_reflexion,
+        # Issue #507, point 16 : "engine" (même instance pleine force que
+        # l'adversaire/l'indice, jamais un second moteur) et
+        # "back_requested" pour _lancer_hasard/_demarrer_tirage_hasard —
+        # back_requested y sert à détecter qu'un tirage en vol concerne une
+        # session déjà abandonnée (retour au menu/autre finale) AVANT de
+        # l'appliquer.
+        "engine": engine, "back_requested": back_requested,
     }
 
     def _actions_watcher():
@@ -1187,7 +1408,10 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         repetition_sur_recette = (
             etape_actuelle in ETAPES_REPETITION and repetition is not None and not repetition.diverged
         )
-        actif = repetition if repetition_sur_recette else (partie if etape_actuelle in (ETAPE_PARTIE_LIBRE, ETAPE_REPETITION_SANS_FILET) else None)
+        actif = repetition if repetition_sur_recette else (
+            partie if etape_actuelle in (ETAPE_PARTIE_LIBRE, ETAPE_REPETITION_SANS_FILET, ETAPE_POSITION_HASARD)
+            else None
+        )
         if actif is None:
             # Démonstration en cours (issue #496) : navigation entièrement
             # gérée par _actions_watcher ci-dessus — rien à attendre ici,

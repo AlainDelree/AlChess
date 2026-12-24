@@ -56,7 +56,14 @@ function finaleNpRender(data) {
 // comportement inchangé pour Labo/retranscription).
 function finaleNpPlacerPieces() {
   const fenActuelle = (_npData && _npData.fen) || null;
-  peOpen((fen) => sendAction({ type: "finale_np_poser_fen", fen: fen }), fenActuelle);
+  peOpen((fen) => {
+    // Issue #507, point 4 : poser une position referme le panneau d'import
+    // resté ouvert (vide, au-dessus de la position) — sans ce reset,
+    // _npImportOverride restait collé à "true" (ouvert explicitement via
+    // finaleNpOuvrirImport) même après que le serveur a vidé data.parties.
+    _npImportOverride = null;
+    sendAction({ type: "finale_np_poser_fen", fen: fen });
+  }, fenActuelle);
 }
 
 function finaleNpOuvrirImport() {
@@ -386,6 +393,13 @@ socket.on("finale_np_doublon", (data) => {
 socket.on("finale_np_enregistre", (data) => {
   _npPendingSave = null;
   _npCloseSavePanel();
+  // Issue #507, point 5 : formulaire vidé après une réussite (jamais après
+  // une erreur/un doublon refusé — ces chemins n'appellent jamais ce
+  // handler, voir finale_np_erreur/finale_np_doublon ci-dessous).
+  const nomEl = document.getElementById("finale-np-save-nom");
+  const descEl = document.getElementById("finale-np-save-description");
+  if (nomEl) nomEl.value = "";
+  if (descEl) descEl.value = "";
   afficherToast(t("finales.np.toast.enregistre", { nom: (data && data.nom) || "" }), "success");
 });
 

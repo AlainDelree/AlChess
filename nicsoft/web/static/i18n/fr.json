@@ -1350,5 +1350,15 @@
   "finales.np.erreur.nom_requis": "Le nom est obligatoire.",
   "finales.np.erreur.enregistrement_echec": "Échec de l'enregistrement — position ou nom invalide.",
   "finales.np.nom_posee": "Position posée",
-  "finales.np.nom_importee": "Position importée"
+  "finales.np.nom_importee": "Position importée",
+  "finales.etape.position_hasard_label": "Position au hasard",
+  "finales.etape.position_hasard_desc": "Le même matériel est replacé au hasard, avec le même résultat théorique — vous jouez ensuite comme en partie libre.",
+  "finales.etape.hasard_raison_mat": "Non disponible pour un mat.",
+  "finales.etape.hasard_raison_posee": "Non disponible pour une position posée ou importée.",
+  "finales.btn.hasard_autre": "🎲 Autre position au hasard",
+  "finales.btn.hasard_rejouer": "↺ Rejouer cette position",
+  "finales.hasard.tirage_en_cours": "Tirage en cours…",
+  "finales.erreur.hasard_echec": "Impossible de tirer une position au hasard pour cette finale — réessayez.",
+  "finales.erreur.hasard_indisponible": "« Position au hasard » n'est pas disponible pour cette finale.",
+  "finales.playing.hasard_titre": "{nom} — position tirée au hasard"
 }

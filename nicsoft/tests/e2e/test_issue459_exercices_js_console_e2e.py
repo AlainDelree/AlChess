@@ -795,6 +795,50 @@ def _open_finales_onglets(page):
         f"(colonne de droite) : {left_x} >= {right_x}"
     )
 
+    # Issue #507, points 9/11/12/13 : étape « Position au hasard » — testée
+    # ICI aussi, AVANT le premier coup d'Alain (_coups_alain_joues encore à
+    # 0, aucune confirmation demandée). L'entrée de départ a un "id" et une
+    # catégorie "finale" (pas un mat) : l'étape est disponible, jamais
+    # grisée. Le tirage lui-même (finale_hasard.py) est déjà vérifié côté
+    # Python (test_issue458_finale_hasard.py/test_issue507_finale_position_
+    # hasard.py) — ici, seule l'absence d'erreur JS/le câblage visuel
+    # comptent (titre, case grisée, menu « Ligne » absent, les deux boutons).
+    assert not page.locator("#finale-etape-position-hasard").is_disabled()
+    titre_avant_hasard = page.evaluate(
+        "() => document.getElementById('finale-playing-titre').textContent"
+    )
+    page.locator("#finale-etape-position-hasard").click()
+    page.wait_for_function("() => _finaleEtape === 'position_hasard'", timeout=10000)
+    titre_hasard = page.evaluate(
+        "() => document.getElementById('finale-playing-titre').textContent"
+    )
+    assert titre_hasard != titre_avant_hasard, "le titre doit indiquer le tirage (point 13)"
+    assert page.locator("#finale-playing-camps-inverses").is_disabled(), (
+        "« Camps inversés » doit rester grisé à l'étape « Position au hasard » (point 12)"
+    )
+    assert page.locator("#finale-ligne-menu").is_hidden(), (
+        "le menu « Ligne » ne doit jamais apparaître à cette étape (point 13)"
+    )
+
+    # « Autre position au hasard » : tire une position fraîche (fen différent).
+    fen_avant_autre = page.evaluate("() => _chessInstance.fen()")
+    page.locator("#finale-hasard-autre-btn").click()
+    page.wait_for_function(
+        "(fenAvant) => _chessInstance && _chessInstance.fen() !== fenAvant",
+        arg=fen_avant_autre, timeout=10000,
+    )
+    # « Rejouer cette position » : reprend la même position (fen inchangé).
+    fen_avant_rejouer = page.evaluate("() => _chessInstance.fen()")
+    page.locator("#finale-hasard-rejouer-btn").click()
+    page.wait_for_function("() => _finaleEtape === 'position_hasard'", timeout=10000)
+    assert page.evaluate("() => _chessInstance.fen()") == fen_avant_rejouer
+
+    # Retour à « Partie libre » (état attendu par la suite du scénario,
+    # démonstration ci-dessous) — la position d'ORIGINE de la finale,
+    # jamais celle tirée au hasard (point 13).
+    page.locator("#finale-etape-partie-libre").click()
+    page.wait_for_function("() => _finaleEtape === 'partie_libre'", timeout=10000)
+
     # Issue #496, étape 4a : étape d'entraînement / démonstration — testée
     # ICI, AVANT le premier coup d'Alain (_coups_alain_joues encore à 0,
     # donc aucune confirmation ne doit être demandée, voir

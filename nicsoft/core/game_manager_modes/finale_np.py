@@ -93,7 +93,19 @@ class _NpVerdictCoordinator:
             return
 
         def _calculer():
-            evaluer_fn, engine = _build_evaluer_fn()
+            # Issue #507, point 3 : la construction du moteur (sous-processus
+            # Stockfish) peut lever si l'exécutable est introuvable/invalide —
+            # jamais laissé crasher ce fil (plus aucun verdict n'aurait alors
+            # été envoyé, écran bloqué sur "calcul en cours"). Repli
+            # evaluer_fn=None : verdict_estime_pour_alain() essaie malgré tout
+            # d'abord les tables (verdict SÛR si elles suffisent, voir sa
+            # docstring), et ne tombe sur TYPE_INCONNU que si elles ne
+            # couvrent pas non plus la position.
+            try:
+                evaluer_fn, engine = _build_evaluer_fn()
+            except Exception:
+                logger.warning("[FINALES-NP] Moteur indisponible pour le verdict informatif", exc_info=True)
+                evaluer_fn, engine = None, None
             try:
                 verdict = finale_verdict_estime.verdict_estime_pour_alain(fen, camp_alain, evaluer_fn)
             finally:
@@ -303,11 +315,15 @@ def finale_np_import_texte(action: dict) -> None:
 def finale_np_choisir_partie(action: dict) -> None:
     """Choix d'une partie dans la liste du dernier import (point 4) —
     l'index est revérifié contre le texte PGN mémorisé (jamais la liste
-    envoyée par le client, qui ne sert qu'à l'affichage). Point défaut
-    choisi par CCL (issue laissait le doute) : la position retenue au
-    départ est celle de FIN de partie — une finale étudiée est le plus
-    souvent la position atteinte en fin de partie, pas son tout premier
-    coup ; Alain peut ensuite reculer dans l'historique (point 5)."""
+    envoyée par le client, qui ne sert qu'à l'affichage). Position de
+    départ (issue #507, point 7, remplace le choix "toujours la FIN" de
+    #505) : au DÉBUT si le PGN porte sa propre position de départ
+    (étiquettes SetUp/FEN, différente de la position initiale normale —
+    c'est alors elle, et non la fin de partie, qui intéresse Alain), à la
+    FIN sinon (partie standard : la position de finale étudiée est le plus
+    souvent celle atteinte en fin de partie, pas son tout premier coup).
+    Alain peut ensuite naviguer librement dans l'historique dans les deux
+    cas (point 5)."""
     try:
         index = int(action.get("index"))
     except (TypeError, ValueError):
@@ -320,10 +336,11 @@ def finale_np_choisir_partie(action: dict) -> None:
     if partie is None or not partie.valide:
         send_event("finale_np_erreur", {"message_key": "finales.np.erreur.partie_invalide"})
         return
+    depart_propre = partie.fen_depart != chess.STARTING_FEN
     with _np_lock:
         _np["partie_index"] = index
         _np["source"]       = "importee"
-        _np["ply"]          = len(partie.ucis)
+        _np["ply"]          = 0 if depart_propre else len(partie.ucis)
         _np["fen"]          = partie.fens[_np["ply"]]
         _np["trait_touche"] = True  # sans effet ici (import) — cohérence interne seulement
     _apres_changement_position()

@@ -23,6 +23,12 @@ let _finaleCinquanteAffiche = false;  // le bandeau de nulle des 50 coups ne s'a
 let _finaleLastEtat         = null;
 let _finaleEnReflexion      = false;  // true entre le coup d'Alain et le retour du trait (#482)
 let _finaleEtape            = null;   // "demonstration"/"partie_libre" — issue #496, étape 4a
+// Issue #507 : champs figés au lancement de la session (payload initial,
+// app_state — jamais transmis par "finale_etat", voir finaleInitPlaying).
+let _finaleNomOrigine         = "";    // nom (ou nom_key traduit) de la finale d'origine — point 13
+let _finaleCampsInversesDispo = true;  // point 1 : jamais pour une position posée/importée
+let _finaleHasardDispo        = false; // point 9 : jamais pour un mat ni une position posée/importée
+let _finaleHasardRaison       = null;  // "mat"/"posee" si indisponible, sinon null
 
 // ── Réglage « Hachures » (config.json, jamais localStorage — #478/#481/#484) ─
 // Case désormais dans l'écran de la partie seulement (#finale-playing-hachures,
@@ -278,7 +284,14 @@ function finaleInitPlaying(data) {
   // #screen-finale-np) : le serveur transmet une clé i18n (data.nom_key)
   // plutôt qu'un texte en dur, jamais traduit pour une finale de la
   // bibliothèque (data.nom, texte libre d'Alain, inchangé).
-  if (titre) titre.textContent = data.nom_key ? t(data.nom_key) : (data.nom || "");
+  _finaleNomOrigine = data.nom_key ? t(data.nom_key) : (data.nom || "");
+  if (titre) titre.textContent = _finaleNomOrigine;
+  // Issue #507 : figés pour toute la session (jamais transmis par
+  // "finale_etat", voir core/game_manager_modes/finales.py::
+  // _demarrer_session_finale) — points 1/9.
+  _finaleCampsInversesDispo = data.camps_inverses_dispo !== false;
+  _finaleHasardDispo = !!data.hasard_dispo;
+  _finaleHasardRaison = data.hasard_raison || null;
   const finPanel = document.getElementById("finale-fin-panel");
   if (finPanel) finPanel.style.display = "none";
   const banner = document.getElementById("finale-cinquante-banner");
@@ -439,6 +452,22 @@ function finaleRecommencerEtape() {
   sendAction({ type: "finale_etape_recommencer" });
 }
 
+// « Position au hasard » (issue #507, point 11) : remplacent « Recommencer
+// l'étape » à cette étape — "autre" tire une NOUVELLE position, "rejouer"
+// reprend la DERNIÈRE tirée depuis son début ; même confirmation que les
+// autres changements d'étape si une partie est en cours, mais possibles
+// aussi une fois la partie terminée (_finaleEtapeEnCoursNonTerminee tient
+// déjà compte de data.fin).
+function finaleHasardAutre() {
+  if (_finaleEtapeEnCoursNonTerminee() && !confirm(t("finales.confirm.changer_etape"))) return;
+  sendAction({ type: "finale_hasard_autre" });
+}
+
+function finaleHasardRejouer() {
+  if (_finaleEtapeEnCoursNonTerminee() && !confirm(t("finales.confirm.changer_etape"))) return;
+  sendAction({ type: "finale_hasard_rejouer" });
+}
+
 // Menu « Ligne » (point 4/13) : ne relance l'étape active (démonstration
 // OU l'une des deux répétitions, voir core/game_manager_modes/
 // finales.py::_handle_finale_action) qu'avec une ligne déjà dans la liste
@@ -508,25 +537,56 @@ function finaleRenderEtape(data) {
   _finaleEtape = data.etape;
   const lignesValides = (data.lignes_demo || []).filter(l => l.valide);
   const repetitionDispo = lignesValides.length >= 1;
+  const hasardEnCours = !!data.hasard_en_cours;
 
   const radios = {
     demonstration: document.getElementById("finale-etape-demonstration"),
     repetition_guidee: document.getElementById("finale-etape-repetition-guidee"),
     repetition_sans_filet: document.getElementById("finale-etape-repetition-sans-filet"),
     partie_libre: document.getElementById("finale-etape-partie-libre"),
+    position_hasard: document.getElementById("finale-etape-position-hasard"),
   };
   Object.entries(radios).forEach(([etape, radio]) => {
     if (!radio) return;
     radio.checked = data.etape === etape;
-    const indisponible = FINALE_ETAPES_REPETITION.includes(etape) && !repetitionDispo;
+    const indisponible = (FINALE_ETAPES_REPETITION.includes(etape) && !repetitionDispo)
+      || (etape === "position_hasard" && (!_finaleHasardDispo || hasardEnCours));
     radio.disabled = _finaleEnReflexion || indisponible;
   });
   ["finale-etape-repetition-guidee-raison", "finale-etape-repetition-sans-filet-raison"].forEach(id => {
     const raison = document.getElementById(id);
     if (raison) raison.style.display = repetitionDispo ? "none" : "block";
   });
+  // Issue #507, point 9 : raison affichée sous le choix grisé, même motif
+  // que les répétitions ci-dessus — deux textes possibles selon le cas
+  // (mat / position posée ou importée), jamais les deux à la fois.
+  const hasardRaisonEl = document.getElementById("finale-etape-position-hasard-raison");
+  if (hasardRaisonEl) {
+    if (_finaleHasardDispo) {
+      hasardRaisonEl.style.display = "none";
+    } else {
+      hasardRaisonEl.style.display = "block";
+      hasardRaisonEl.textContent = t("finales.etape.hasard_raison_" + (_finaleHasardRaison || "posee"));
+    }
+  }
+
+  // Issue #507, point 11 : « Recommencer l'étape » est remplacé par
+  // « Autre position au hasard »/« Rejouer cette position » à cette étape
+  // seulement (jamais les deux groupes de boutons affichés ensemble).
+  const enHasard = data.etape === "position_hasard";
   const recommencerBtn = document.getElementById("finale-recommencer-etape-btn");
-  if (recommencerBtn) recommencerBtn.disabled = _finaleEnReflexion;
+  if (recommencerBtn) {
+    recommencerBtn.style.display = enHasard ? "none" : "";
+    recommencerBtn.disabled = _finaleEnReflexion;
+  }
+  const hasardBtns = document.getElementById("finale-hasard-btns");
+  if (hasardBtns) hasardBtns.style.display = enHasard ? "flex" : "none";
+  const hasardAutreBtn = document.getElementById("finale-hasard-autre-btn");
+  const hasardRejouerBtn = document.getElementById("finale-hasard-rejouer-btn");
+  if (hasardAutreBtn) hasardAutreBtn.disabled = _finaleEnReflexion || hasardEnCours;
+  if (hasardRejouerBtn) hasardRejouerBtn.disabled = _finaleEnReflexion || hasardEnCours;
+  const tirageIndicator = document.getElementById("finale-hasard-tirage-indicator");
+  if (tirageIndicator) tirageIndicator.style.visibility = hasardEnCours ? "visible" : "hidden";
 
   const navWrap = document.getElementById("finale-demo-nav");
   if (navWrap) navWrap.style.display = data.etape === "demonstration" ? "block" : "none";
@@ -537,7 +597,9 @@ function finaleRenderEtape(data) {
   // "reprendre" — voir _etape_libre_active côté serveur, même règle).
   const reprendreBtn = document.getElementById("finale-reprendre-btn");
   if (reprendreBtn) {
-    const dispoReprendre = data.etape === "partie_libre"
+    // Issue #507, point 10 : disponible aussi à l'étape « Position au
+    // hasard », qui se joue de bout en bout comme une partie libre.
+    const dispoReprendre = data.etape === "partie_libre" || data.etape === "position_hasard"
       || (data.etape === "repetition_sans_filet" && !!data.rep_diverged);
     reprendreBtn.style.display = dispoReprendre && !data.rep_resume ? "" : "none";
   }
@@ -785,30 +847,49 @@ socket.on("finale_etat", (data) => {
   _finaleBoardFlipped = orientationIsFlipped(data.camp_alain === "noirs" ? "black" : "white");
 
   const enPartieLibre = data.etape === "partie_libre";
-  // Issue #500, point 15 : une répétition sans filet qui a divergé se
-  // comporte "comme une partie libre" pour les aides (jamais pour « Camps
-  // inversés », qui reste grisé même alors — voir ci-dessous) — même règle
-  // que _etape_libre_active côté serveur.
-  const aidesLibres = enPartieLibre || (data.etape === "repetition_sans_filet" && !!data.rep_diverged);
+  const enHasard = data.etape === "position_hasard";
+  // Issue #500, point 15 (étendu #507 point 10) : une répétition sans
+  // filet qui a divergé, ET « Position au hasard » de bout en bout, se
+  // comportent "comme une partie libre" pour les aides (jamais pour
+  // « Camps inversés », qui reste grisé même alors — voir ci-dessous) —
+  // même règle que _etape_libre_active côté serveur.
+  const aidesLibres = enPartieLibre || enHasard || (data.etape === "repetition_sans_filet" && !!data.rep_diverged);
   // L'échiquier accepte un coup d'Alain dans toutes les étapes SAUF la
   // démonstration (issue #496, point 11 ; étendu #500 aux deux
   // répétitions, qui sont justement là pour que ce soit Alain qui joue).
   const accepteCoupsAlain = data.etape !== "demonstration";
 
-  // « Camps inversés » (issue #484, étendu #496 point 15, #500 point 15) :
-  // hors partie libre, ce réglage n'a aucun effet (y compris en répétition
-  // sans filet après un écart) — grisé, valeur conservée (data.
+  // Titre (issue #507, point 13) : à l'étape « Position au hasard »,
+  // indique clairement que la position est tirée au hasard, avec le nom
+  // de la finale d'origine (_finaleNomOrigine, figé au lancement de la
+  // session) — toute autre étape revient au titre d'origine tel quel.
+  const titreEl = document.getElementById("finale-playing-titre");
+  if (titreEl) {
+    titreEl.textContent = enHasard
+      ? t("finales.playing.hasard_titre", { nom: _finaleNomOrigine })
+      : _finaleNomOrigine;
+  }
+
+  // « Camps inversés » (issue #484, étendu #496 point 15, #500 point 15,
+  // #507 points 1/12) : hors partie libre, ce réglage n'a aucun effet (y
+  // compris en répétition sans filet après un écart, ET à l'étape
+  // « Position au hasard », qui tire la position pour garder le résultat
+  // du camp prévu, point 12) — grisé, valeur conservée (data.
   // camps_inverses n'est transmis QUE par PartieFinale.etat(), jamais par
   // SessionDemo.etat()/SessionRepetition.etat() : on ne touche donc jamais
   // .checked hors partie libre, pour ne jamais effacer la valeur réelle
-  // mémorisée).
+  // mémorisée). Issue #507, point 1 : grisée aussi en partie libre pour
+  // une position posée/importée (_finaleCampsInversesDispo, figé au
+  // lancement de la session).
   const chkInv = document.getElementById("finale-playing-camps-inverses");
   if (chkInv) {
     if (enPartieLibre) chkInv.checked = !!data.camps_inverses;
     // Grisée tant qu'Alain a déjà joué un coup (data.camps_inverses_modifiable
-    // === false), pendant la réflexion de l'ordinateur (issue #484) OU hors
-    // partie libre (issue #496, point 15).
-    chkInv.disabled = !enPartieLibre || _finaleEnReflexion || data.camps_inverses_modifiable === false;
+    // === false), pendant la réflexion de l'ordinateur (issue #484), hors
+    // partie libre (issue #496, point 15) OU pour une position posée/
+    // importée (issue #507, point 1).
+    chkInv.disabled = !enPartieLibre || _finaleEnReflexion
+      || data.camps_inverses_modifiable === false || !_finaleCampsInversesDispo;
   }
   // Indice / « coup que j'aurais dû jouer » / défenses variées : même
   // principe, grisées hors partie libre (étendu #500 point 15 : actives

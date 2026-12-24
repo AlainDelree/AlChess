@@ -36,7 +36,11 @@ def _verifier_syzygy_seul(board: chess.Board, camp_alain: str) -> dict:
     """Même contrat que l'ancien app._verifier_position_depart_finale de
     ChessCoach, SANS repli Stockfish — utilise la VRAIE fonction
     syzygy_tables.probe_dtz, mais celle-ci est monkeypatchée par les tests
-    qui en ont besoin (jamais une vraie table Syzygy lue ici)."""
+    qui en ont besoin (jamais une vraie table Syzygy lue ici). Issue #507,
+    point 14 : "verdict_source" = "local", MÊME NOM que le verifier_position
+    réellement injecté par core/game_manager_modes/finales.py (jamais
+    "syzygy" — l'ancien nom de ce stub masquait le défaut réel, voir
+    finale_hasard.py)."""
     camp_alain_color = chess.WHITE if camp_alain == "blancs" else chess.BLACK
     game_over = _game_over_info(board)
     if game_over is not None:
@@ -50,7 +54,7 @@ def _verifier_syzygy_seul(board: chess.Board, camp_alain: str) -> dict:
         return {"game_over_info": None, "verdict": None, "verdict_source": "indisponible"}
     dtz_alain = dtz if board.turn == camp_alain_color else -dtz
     verdict = "nulle" if dtz_alain == 0 else ("gagnant" if dtz_alain > 0 else "perdant")
-    return {"game_over_info": None, "verdict": verdict, "verdict_source": "syzygy"}
+    return {"game_over_info": None, "verdict": verdict, "verdict_source": "local"}
 
 
 def _verifier_stub_accepte_tout(board: chess.Board, camp_alain: str) -> dict:
@@ -170,7 +174,7 @@ def test_resultat_conserve_gagnant_avec_tables_syzygy_simulees(monkeypatch):
             continue
         succes += 1
         assert res["verdict"] == "gagnant", f"seed={seed}"
-        assert res["verdict_source"] == "syzygy"
+        assert res["verdict_source"] == "local"
     assert succes > 0, "aucun tirage réussi sur 10 essais"
 
 
@@ -200,21 +204,75 @@ def test_distance_minimale_respectee_pour_un_verdict_gagnant_syzygy(monkeypatch)
         res = finale_hasard.generer_position_hasard(
             FEN_ROI_PION_GAGNANT, "blancs", _verifier_syzygy_seul,
         )
-        if "erreur" in res or res["verdict_source"] != "syzygy":
+        if "erreur" in res or res["verdict_source"] != "local":
             continue
         au_moins_un = True
         assert res["verdict"] == "gagnant", f"seed={seed}"
     assert au_moins_un, "aucun tirage réussi par les tables sur 10 essais"
 
 
-def test_distance_minimale_rejette_un_tirage_trop_proche_du_mat(monkeypatch):
+def test_distance_minimale_jamais_atteinte_garde_le_meilleur_repli(monkeypatch):
+    """Issue #507, point 15 : si AUCUN tirage n'atteint distance_min, le
+    tirage valable (résultat préservé) le plus éloigné du gain est gardé
+    EN REPLI au lieu d'échouer — remplace l'ancien comportement (toujours
+    un échec dans ce cas), corrigé ici parce qu'il rendait tout tirage
+    roi+2 tours contre roi impossible (distance DTZ jamais ≥10, voir
+    test_distance_minimale_deux_tours_toujours_sous_le_minimum)."""
     distance_min = config.FINALE_HASARD_DISTANCE_MIN_DEMI_COUPS
     monkeypatch.setattr(syzygy_tables, "probe_dtz", lambda board: -(distance_min - 1))
     random.seed(6)
     res = finale_hasard.generer_position_hasard(
         FEN_ROI_PION_GAGNANT, "blancs", _verifier_syzygy_seul, max_essais=5,
     )
-    assert res == {"erreur": "impossible", "essais": 5}
+    assert "erreur" not in res
+    assert res["verdict"] == "gagnant"
+    assert res["verdict_source"] == "local"
+    # Repli retourné seulement après épuisement de max_essais (jamais avant
+    # — voir generer_position_hasard) ; "essais" retrace le PREMIER tirage
+    # qui a fixé ce repli (toutes les distances sont égales ici), pas
+    # forcément le dernier.
+    assert 1 <= res["essais"] <= 5
+
+
+def test_distance_minimale_deux_tours_toujours_sous_le_minimum(monkeypatch):
+    """Issue #507, point 15 : roi + 2 tours contre roi — la distance DTZ
+    (jusqu'au prochain coup de pion/la prochaine prise, ou mat) ne dépasse
+    JAMAIS 7 avec deux tours, toujours sous distance_min (10 par défaut) —
+    échouait SYSTÉMATIQUEMENT avant ce correctif (30 échecs sur 30 mesurés
+    avec les vraies tables). Les vraies tables Syzygy ne sont jamais
+    utilisées ici (garde globale de test) : chaque position tirée est
+    terminée dans le pire cas en quelques coups par un mat simple à deux
+    tours — on borne le nombre d'essais et on vérifie seulement qu'un
+    tirage valable est TOUJOURS obtenu (jamais "erreur": "impossible")."""
+    fen_2tours = "4k3/8/8/8/8/8/8/R3K2R w - - 0 1"  # roi+2 tours (blancs) contre roi seul (noirs)
+    assert chess.Board(fen_2tours).is_valid()
+
+    def verifier(board: chess.Board, camp_alain: str) -> dict:
+        game_over = _game_over_info(board)
+        camp_alain_color = chess.WHITE if camp_alain == "blancs" else chess.BLACK
+        if game_over is not None:
+            verdict = "nulle" if game_over["gagnant"] is None else (
+                "gagnant" if game_over["gagnant"] == camp_alain else "perdant"
+            )
+            return {"game_over_info": game_over, "verdict": verdict, "verdict_source": "fin_de_partie"}
+        # Repli déterministe (aucune vraie table/moteur) : roi + 2 tours
+        # contre roi seul est TOUJOURS gagnant pour le camp aux tours, et
+        # la distance réelle au prochain évènement (mat compris) ne
+        # dépasse jamais quelques coups — fixée ici à 5 (< distance_min).
+        gagnant_color = chess.WHITE if any(
+            p.piece_type == chess.ROOK for p in board.piece_map().values()
+        ) else None
+        verdict = "gagnant" if gagnant_color == camp_alain_color else "perdant"
+        return {"game_over_info": None, "verdict": verdict, "verdict_source": "local"}
+
+    monkeypatch.setattr(finale_hasard, "_distance_dtz_camp_alain", lambda board, camp_alain_color: 5)
+    for seed in range(10):
+        random.seed(seed)
+        res = finale_hasard.generer_position_hasard(
+            fen_2tours, "blancs", verifier, max_essais=20,
+        )
+        assert "erreur" not in res, f"seed={seed} : tirage roi+2 tours a échoué malgré le repli (point 15)"
+        assert res["verdict"] == "gagnant"
 
 
 def test_distance_minimale_configurable_pour_les_tests(monkeypatch):

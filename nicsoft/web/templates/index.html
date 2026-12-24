@@ -2647,6 +2647,20 @@
       <p class="finale-aide-desc" data-i18n="finales.etape.partie_libre_desc">Vous jouez vous-même contre l'ordinateur, comme avant.</p>
     </div>
 
+    <!-- « Position au hasard » (issue #507, points 8/9) : même matériel
+         replacé au hasard, même résultat théorique — seulement pour une
+         finale de la bibliothèque (jamais un mat ni une position posée/
+         importée, raison affichée sous le choix grisé, même motif que les
+         répétitions ci-dessus). -->
+    <div class="finale-etape-item">
+      <label class="menu-card-chk-label">
+        <input type="radio" name="finale-etape" id="finale-etape-position-hasard" onchange="finaleChoisirEtape('position_hasard')">
+        <span data-i18n="finales.etape.position_hasard_label">Position au hasard</span>
+      </label>
+      <p class="finale-aide-desc" data-i18n="finales.etape.position_hasard_desc">Le même matériel est replacé au hasard, avec le même résultat théorique — vous jouez ensuite comme en partie libre.</p>
+      <p class="finale-etape-raison" id="finale-etape-position-hasard-raison" style="display:none;"></p>
+    </div>
+
     <!-- Menu "Ligne" (issue #496, point 13) : affiché seulement en
          démonstration quand plusieurs recettes valides existent pour
          cette position de départ — une seule ligne valide ne montre
@@ -2667,6 +2681,14 @@
     </label>
 
     <button id="finale-recommencer-etape-btn" class="btn btn-continuer finale-etape-item" style="flex:0 0 auto; width:auto;" onclick="finaleRecommencerEtape()" data-i18n="finales.btn.recommencer_etape">↺ Recommencer l'étape</button>
+
+    <!-- « Position au hasard » (issue #507, point 11) : remplace le bouton
+         ci-dessus à cette étape seulement — deux tirages possibles, avant
+         ET après la fin de la partie. -->
+    <div id="finale-hasard-btns" class="finale-etape-item" style="display:none; flex-wrap:wrap; gap:0.4rem;">
+      <button id="finale-hasard-autre-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleHasardAutre()" data-i18n="finales.btn.hasard_autre">🎲 Autre position au hasard</button>
+      <button id="finale-hasard-rejouer-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleHasardRejouer()" data-i18n="finales.btn.hasard_rejouer">↺ Rejouer cette position</button>
+    </div>
   </div>
 
   <div class="finale-col-center">
@@ -2706,6 +2728,11 @@
            jamais se déplacer selon ce qu'elle affiche (point 4). -->
       <div id="finale-messages" class="finale-messages">
         <div id="finale-reflexion-indicator" class="finale-reflexion" data-i18n="finales.ordinateur_reflechit">L'ordinateur réfléchit…</div>
+        <!-- « Position au hasard » (issue #507, point 16) : même motif que
+             l'indicateur ci-dessus (visibility, jamais display, pour ne
+             jamais déplacer ce qui suit) — visible pendant un tirage, qui
+             peut prendre quelques instants. -->
+        <div id="finale-hasard-tirage-indicator" class="finale-reflexion" style="visibility:hidden;" data-i18n="finales.hasard.tirage_en_cours">Tirage en cours…</div>
         <div id="finale-cinquante-banner" class="lichess-info-banner" style="display:none;"></div>
         <div id="finale-fin-panel" style="display:none;">
           <h3 id="finale-fin-titre" data-i18n="finales.fin.titre">Partie terminée</h3>

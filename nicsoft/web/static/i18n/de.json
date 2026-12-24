@@ -1350,5 +1350,15 @@
   "finales.np.erreur.nom_requis": "Der Name ist erforderlich.",
   "finales.np.erreur.enregistrement_echec": "Speichern fehlgeschlagen — ungültige Stellung oder ungültiger Name.",
   "finales.np.nom_posee": "Aufgestellte Stellung",
-  "finales.np.nom_importee": "Importierte Stellung"
+  "finales.np.nom_importee": "Importierte Stellung",
+  "finales.etape.position_hasard_label": "Zufällige Stellung",
+  "finales.etape.position_hasard_desc": "Das gleiche Material wird zufällig aufgestellt, mit dem gleichen theoretischen Ergebnis — danach spielen Sie wie im freien Spiel.",
+  "finales.etape.hasard_raison_mat": "Für ein Matt nicht verfügbar.",
+  "finales.etape.hasard_raison_posee": "Für eine aufgestellte oder importierte Stellung nicht verfügbar.",
+  "finales.btn.hasard_autre": "🎲 Andere zufällige Stellung",
+  "finales.btn.hasard_rejouer": "↺ Diese Stellung erneut spielen",
+  "finales.hasard.tirage_en_cours": "Stellung wird ausgelost…",
+  "finales.erreur.hasard_echec": "Für diese Endspielstudie konnte keine zufällige Stellung ausgelost werden — bitte erneut versuchen.",
+  "finales.erreur.hasard_indisponible": "„Zufällige Stellung“ ist für diese Endspielstudie nicht verfügbar.",
+  "finales.playing.hasard_titre": "{nom} — zufällige Stellung"
 }
