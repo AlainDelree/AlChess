@@ -508,7 +508,7 @@ function _lichessPuzzleBuildThemeRow(key, text, isFavorite) {
   textSpan.textContent = text;
   selectBtn.appendChild(mark);
   selectBtn.appendChild(textSpan);
-  selectBtn.addEventListener("click", () => lichessSavePuzzleTheme(key));
+  selectBtn.addEventListener("click", () => _lichessPuzzleOnThemeRowClick(key));
 
   li.appendChild(star);
   li.appendChild(selectBtn);
@@ -577,10 +577,21 @@ function _lichessPuzzleRenderThemeOptions() {
 // puzzle_themes.compute_default_theme) dès qu'il est connu — jamais ce
 // thème par défaut si l'utilisateur a entre-temps modifié lui-même son
 // choix (_lichessPuzzleThemeTouchedByUser), même par une réponse de tableau
-// de bord arrivée en retard (issue #389, inchangé). Issue #504 : met à jour
-// le texte TOUJOURS visible au-dessus de la liste (même si la ligne
-// choisie est filtrée par la recherche ou simplement défilée hors champ) et
-// surligne la ligne correspondante si elle est actuellement rendue.
+// de bord arrivée en retard (issue #389, inchangé ; voir aussi
+// _lichessPuzzleThemeTouchedByUser remis à faux par l'annulation, issue
+// #509 point 1 ci-dessous). Issue #504 : met à jour le texte TOUJOURS
+// visible au-dessus de la liste (même si la ligne choisie est filtrée par
+// la recherche ou simplement défilée hors champ) et surligne la ligne
+// correspondante si elle est actuellement rendue.
+//
+// Issue #509, points 3/4 : ce texte distingue désormais un choix explicite
+// d'Alain (_lichessPuzzleStoredTheme non vide) du thème par défaut proposé
+// par AlChess (le plus faible, jamais mémorisé tant qu'Alain ne clique pas
+// dessus) — sinon le déplacement automatique de la coche au plus faible
+// (point 1, point 4) serait incompréhensible. Thème par défaut inconnu
+// (tableau de bord indisponible/insuffisant) : aucun thème coché, texte
+// explicite que les problèmes seront mélangés (comportement déjà en place
+// côté serveur, voir _resolve_puzzle_series_angle, game_manager_modes/lichess.py).
 function _lichessPuzzleApplyThemeSelection() {
   const list = document.getElementById("cfg-lichess-puzzle-theme-list");
   if (!list) return;
@@ -593,9 +604,13 @@ function _lichessPuzzleApplyThemeSelection() {
 
   const currentEl = document.getElementById("cfg-lichess-puzzle-theme-current");
   if (currentEl) {
-    currentEl.textContent = _lichessPuzzleSelectedThemeKey
-      ? t("config.lichess.probleme_theme_choisi", { label: _lichessPuzzleThemeLabel(_lichessPuzzleSelectedThemeKey) })
-      : t("config.lichess.probleme_theme_aucun_choisi");
+    if (!_lichessPuzzleSelectedThemeKey) {
+      currentEl.textContent = t("config.lichess.probleme_theme_aucun_choisi");
+    } else if (_lichessPuzzleStoredTheme) {
+      currentEl.textContent = t("config.lichess.probleme_theme_choisi", { label: _lichessPuzzleThemeLabel(_lichessPuzzleSelectedThemeKey) });
+    } else {
+      currentEl.textContent = t("config.lichess.probleme_theme_propose_defaut", { label: _lichessPuzzleThemeLabel(_lichessPuzzleSelectedThemeKey) });
+    }
   }
 
   const selectedSuffix = t("config.lichess.probleme_theme_etat_selectionne");
@@ -614,19 +629,49 @@ function _lichessPuzzleApplyThemeSelection() {
   });
 }
 
-// Choix explicite d'un thème (clic sur une ligne) OU mémorisation du thème
-// actuellement résolu avant le lancement d'une séance (issue #388, point 2,
-// appel sans argument — voir startLichessPuzzle ci-dessous, comportement
-// inchangé) : `key` manquant retombe sur _lichessPuzzleSelectedThemeKey
-// (déjà résolu par _lichessPuzzleApplyThemeSelection, mémorisé OU défaut
-// calculé). Ne reconstruit jamais toute la liste (recherche/défilement
-// inchangés) — seul le surlignage/le texte au-dessus sont mis à jour.
+// Choix explicite d'un thème (toujours "fixe", ne bascule jamais) OU
+// mémorisation du thème actuellement résolu avant le lancement d'une
+// séance (issue #388, point 2, appel sans argument — voir
+// startLichessPuzzle ci-dessous) : `key` manquant retombe sur
+// _lichessPuzzleSelectedThemeKey (déjà résolu par
+// _lichessPuzzleApplyThemeSelection, mémorisé OU défaut calculé). Ne
+// reconstruit jamais toute la liste (recherche/défilement inchangés) —
+// seul le surlignage/le texte au-dessus sont mis à jour.
+//
+// Issue #509, point 5 : cette fonction ne doit JAMAIS annuler un thème déjà
+// choisi — utilisée telle quelle par la touche Entrée de la recherche
+// (_lichessPuzzleOnThemeSearchKeydown) et par le lancement d'une séance
+// (startLichessPuzzle), qui ne doivent jamais basculer. Seul un clic direct
+// sur une ligne de la liste passe par _lichessPuzzleOnThemeRowClick
+// ci-dessous, qui peut annuler.
 function lichessSavePuzzleTheme(key) {
   const themeKey = (typeof key === "string" && key) ? key : _lichessPuzzleSelectedThemeKey;
   _lichessPuzzleThemeTouchedByUser = true;
   _lichessPuzzleStoredTheme = themeKey || "";
   socket.emit("config_save", { lichess_puzzle_theme: _lichessPuzzleStoredTheme });
   _lichessPuzzleApplyThemeSelection();
+}
+
+// Clic sur une ligne de la liste (issue #509, point 1) — un clic sur le
+// thème DÉJÀ coché annule ce choix : la coche revient aussitôt sur le
+// thème par défaut (le plus faible, ou rien s'il est inconnu, voir
+// _lichessPuzzleApplyThemeSelection) et le choix mémorisé est effacé
+// (persisté immédiatement, même résultat qu'après un rechargement de page).
+// Un clic sur un autre thème (y compris le thème par défaut lui-même,
+// quand il n'était pas encore un choix explicite — point 2, aucun
+// changement visible) reste un choix normal via lichessSavePuzzleTheme
+// ci-dessus. Jamais utilisée par la touche Entrée de la recherche ni par le
+// lancement d'une séance (point 5) — ceux-ci appellent lichessSavePuzzleTheme
+// directement, qui ne bascule jamais.
+function _lichessPuzzleOnThemeRowClick(key) {
+  if (key && key === _lichessPuzzleSelectedThemeKey) {
+    _lichessPuzzleThemeTouchedByUser = false;
+    _lichessPuzzleStoredTheme = "";
+    socket.emit("config_save", { lichess_puzzle_theme: "" });
+    _lichessPuzzleApplyThemeSelection();
+    return;
+  }
+  lichessSavePuzzleTheme(key);
 }
 
 // Favoris (issue #504, point 4) — un clic sur l'étoile ajoute/retire le
@@ -738,10 +783,15 @@ function startLichessPuzzle() {
   // Mémorise la sélection courante AVANT le lancement (issue #388, point 2)
   // — y compris un thème par défaut calculé jamais cliqué par
   // l'utilisateur (_lichessPuzzleApplyThemeSelection ci-dessus l'a déjà
-  // placé dans le <select>) : sans ceci, le lanceur (qui relit
-  // config.json, jamais le DOM) retomberait sur "mix" pour une première
-  // séance en mode "Thème" jamais confirmée par un clic explicite.
-  if (_lichessPuzzleSeriesMode === "theme") lichessSavePuzzleTheme();
+  // résolu) : sans ceci, le lanceur (qui relit config.json, jamais le DOM)
+  // retomberait sur "mix" pour une première séance en mode "Thème" jamais
+  // confirmée par un clic explicite. Issue #509 : la 1ère série d'un
+  // enchaînement (_lichessPuzzleChainEnabled) lit elle aussi
+  // lichess_puzzle_theme (voir _build_chained_puzzle_session,
+  // game_manager_modes/lichess.py) — même besoin de mémorisation avant
+  // lancement, quel que soit _lichessPuzzleSeriesMode (non pertinent en
+  // enchaînement).
+  if (_lichessPuzzleChainEnabled || _lichessPuzzleSeriesMode === "theme") lichessSavePuzzleTheme();
   if (_lichessPuzzleSeriesMode === "phase") lichessSavePuzzlePhase();
   _basketSource = "Lichess";
   _gameMode = "lichess_puzzle";
