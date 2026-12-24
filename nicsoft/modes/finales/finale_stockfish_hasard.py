@@ -40,6 +40,7 @@ Ce qui permet de tester tout ce module sans Stockfish réel.
 """
 
 import random
+import time
 
 import chess
 
@@ -63,11 +64,16 @@ def valider_materiel(materiel: dict) -> tuple[bool, str | None]:
     """materiel = {"dame": {"blancs": int, "noirs": int}, ...} — plafond
     PAR CAMP (le matériel de départ), jamais de plafond total contrairement
     à finale_tablebase.valider_materiel. Retourne (True, None) si valide,
-    (False, message clair) sinon — jamais d'exception."""
+    (False, message clair) sinon — jamais d'exception, même sur des données
+    mal formées (issue #508, point 11 : `materiel` n'est pas un dict, ou
+    `materiel[champ]` est un nombre au lieu du détail par camp — voir
+    ft._materiel_camp_valeur)."""
+    if not isinstance(materiel, dict):
+        return False, "Matériel invalide."
     for champ, maxi in MAX_PAR_CAMP.items():
         for camp in ("blancs", "noirs"):
             try:
-                n = int((materiel.get(champ) or {}).get(camp, 0) or 0)
+                n = int(ft._materiel_camp_valeur(materiel, champ, camp) or 0)
             except (TypeError, ValueError):
                 return False, "Nombre de pièces invalide."
             if n < 0:
@@ -154,6 +160,7 @@ def generer_position(
     jouer_fn,
     rng=random,
     max_essais: int | None = None,
+    should_continue=None,
 ) -> dict:
     """Tire une position légale avec `materiel` (voir valider_materiel) et
     ne garde que celles qui respectent les réglages demandés :
@@ -165,11 +172,26 @@ def generer_position(
         "hasard" accepte "gagnant"/"nulle". Dans tous les cas, jamais une
         position estimée "perdant", ni une position "écrasante" — aucun
         réglage ne propose de jouer une position délibérément perdue.
+      - `should_continue` : callable() -> bool, vérifié à CHAQUE essai
+        (issue #508, point 7, même principe que finale_tablebase.
+        generer_position) — un retour False arrête le tirage tout de suite
+        ({"erreur": "annule"}). `None` (défaut) : jamais interrompu.
 
     Si le trait de départ revient à l'adversaire (trait_pref distinct de
     "camp"), `jouer_fn` lui fait jouer son coup AVANT que la position ne
     soit jugée — comme finale_tablebase.generer_position, Alain hérite
     toujours d'une position où c'est à LUI de jouer.
+
+    Borné à config.FINALE_STOCKFISH_MAX_ESSAIS essais ET à
+    config.FINALE_STOCKFISH_MAX_ESSAIS * config.FINALE_STOCKFISH_GENERATION_TEMPS_S
+    secondes au total (issue #508, point 10 — déjà 6s avec les valeurs par
+    défaut de config.py ; vérifié ICI en plus du nombre d'essais, au cas où
+    `evaluer_fn` mettrait plus longtemps que prévu par essai) : message
+    clair plutôt qu'un dépassement silencieux. `evaluer_fn` qui échoue
+    (moteur en panne — voir EngineManager.evaluate(), qui renvoie un
+    résultat VIDE plutôt qu'une exception) donne "stockfish_indisponible",
+    jamais une position prise pour équilibrée (voir info_pour_alain : `wdl
+    is None` -> None, déjà propagé tel quel ci-dessous).
 
     Retourne {"fen", "camp_alain", "trait_depart", "resultat", "wdl"
     ({"gain","nulle","perte"}, point de vue d'Alain, position renvoyée),
@@ -189,8 +211,18 @@ def generer_position(
         }
 
     pieces = ft._pieces_liste(materiel)
+    debut = time.monotonic()
+    timeout_global = max_essais * config.FINALE_STOCKFISH_GENERATION_TEMPS_S
 
     for essai in range(1, max_essais + 1):
+        if time.monotonic() - debut > timeout_global:
+            return {
+                "erreur": "temps_depasse",
+                "message": "Délai maximal de tirage dépassé — essayez des réglages moins stricts.",
+                "essais": essai - 1,
+            }
+        if should_continue is not None and not should_continue():
+            return {"erreur": "annule", "message": "Tirage annulé.", "essais": essai - 1}
         camp_alain_color = ft._choisir_camp(camp_alain_pref, rng)
         trait_color = camp_alain_color if trait_pref == "camp" else ft._choisir_camp(trait_pref, rng)
         board = ft._tirer_position(pieces, trait_color, rng)

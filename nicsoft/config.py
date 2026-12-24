@@ -57,6 +57,13 @@ FINALE_TABLEBASE_TIMEOUT_S = 6
 FINALE_TABLEBASE_MAX_ESSAIS = 300
 FINALE_TABLEBASE_MAT_PAS_AVANT_DEFAUT = 4
 
+# Issue #508, étape 5b (2/2) : « Tirer au hasard » (écran « Nouvelle
+# position ») — durée maximale (secondes) pour TOUT le tirage avec les
+# tables (tous essais confondus), au-delà de laquelle generer_position()
+# s'arrête avec un message clair plutôt que de continuer jusqu'à
+# FINALE_TABLEBASE_MAX_ESSAIS (jusqu'à 300 essais, sans cette limite).
+FINALE_TABLEBASE_TIRAGE_TIMEOUT_S = 15
+
 # Mode "Finales aléatoires (Stockfish)" : matériel quelconque, verdict
 # ESTIMÉ (probabilités WDL /1000) — plafond d'essais/temps de recherche par
 # essai, seuils de catégorie gagnant/perdant/écrasant, marge exigée pour

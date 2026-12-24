@@ -49,9 +49,18 @@ class EngineAnalysisMixin:
     _analyse_active (fournis par EngineManager.__init__).
     """
 
-    def evaluate(self, board: chess.Board, depth: int = 8) -> dict:
+    def evaluate(self, board: chess.Board, depth: int = 8, movetime: float | None = None) -> dict:
         """
         Évalue une position avec le moteur d'évaluation (pleine force).
+
+        `movetime` (secondes, issue #508) : si fourni, limite la recherche en
+        TEMPS plutôt qu'en profondeur (`depth` alors ignoré) — utilisé par le
+        tirage « Au hasard avec Stockfish » (nicsoft/modes/finales/
+        finale_stockfish_hasard.py), qui doit borner la durée de CHAQUE essai
+        (config.FINALE_STOCKFISH_GENERATION_TEMPS_S) plutôt qu'une profondeur
+        fixe, pour s'adapter à la machine sans dépasser le budget global du
+        tirage. `None` (défaut) : comportement STRICTEMENT inchangé pour tous
+        les appelants existants (labo, pédagogique, finale_np, finale_coup_du…).
 
         Retourne un dict :
           {
@@ -65,9 +74,10 @@ class EngineAnalysisMixin:
             if not self._engine_eval:
                 return {"cp": None, "mate": None, "wdl": None, "best_move": None}
             try:
+                limit = chess.engine.Limit(time=movetime) if movetime is not None else chess.engine.Limit(depth=depth)
                 info = self._engine_eval.analyse(
                     board,
-                    chess.engine.Limit(depth=depth),
+                    limit,
                     info=chess.engine.INFO_ALL,
                 )
                 score = info.get("score")

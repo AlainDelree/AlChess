@@ -90,17 +90,32 @@ _RESULTAT_OPPOSE = {"gagnant": "perdant", "perdant": "gagnant", "nulle": "nulle"
 
 # ── Matériel (interface) ─────────────────────────────────────────────────
 
+def _materiel_camp_valeur(materiel: dict, champ: str, camp: str):
+    """Valeur brute `materiel[champ][camp]` — jamais d'exception même si
+    `materiel[champ]` n'est pas un dict (issue #508, point 11 : un nombre
+    envoyé à la place du détail par camp faisait planter `.get(camp, 0)` sur
+    cet entier, AttributeError jamais rattrapée). Retourne 0 par défaut."""
+    valeur_champ = materiel.get(champ)
+    if not isinstance(valeur_champ, dict):
+        return 0
+    return valeur_champ.get(camp, 0)
+
+
 def valider_materiel(materiel: dict) -> tuple[bool, str | None]:
     """materiel = {"dame": {"blancs": int, "noirs": int}, ...} (une entrée
     par PIECE_CHAMPS, les rois ne sont jamais dans ce dict). Vérifie le
     total <= MAX_PIECES_TOTAL pièces (rois compris) et <= MAX_PAWNS_PAR_CAMP
     pions par camp. Retourne (True, None) si valide, (False, message clair)
-    sinon — jamais d'exception, l'appelant désactive le tirage sur message."""
+    sinon — jamais d'exception, même sur des données mal formées (issue
+    #508, point 11 : `materiel` n'est pas un dict, ou `materiel[champ]` est
+    un nombre au lieu du détail par camp)."""
+    if not isinstance(materiel, dict):
+        return False, "Matériel invalide."
     total = 2  # les deux rois, toujours présents
     for champ, _ in _PIECE_CHAMPS:
         for camp in ("blancs", "noirs"):
             try:
-                n = int((materiel.get(champ) or {}).get(camp, 0) or 0)
+                n = int(_materiel_camp_valeur(materiel, champ, camp) or 0)
             except (TypeError, ValueError):
                 return False, "Nombre de pièces invalide."
             if n < 0:
@@ -118,7 +133,7 @@ def _pieces_liste(materiel: dict) -> list[tuple[int, bool]]:
     pieces = []
     for champ, piece_type in _PIECE_CHAMPS:
         for camp, color in (("blancs", chess.WHITE), ("noirs", chess.BLACK)):
-            n = int((materiel.get(champ) or {}).get(camp, 0) or 0)
+            n = int(_materiel_camp_valeur(materiel, champ, camp) or 0)
             pieces.extend([(piece_type, color)] * n)
     return pieces
 
@@ -492,6 +507,7 @@ def generer_position(
     rng=random,
     max_essais: int | None = None,
     trait_pref: str = "camp",
+    should_continue=None,
 ) -> dict:
     """Tire une position légale avec `materiel` (voir valider_materiel) et
     ne garde que celles qui respectent les réglages demandés :
@@ -508,25 +524,41 @@ def generer_position(
         perdante pour Alain n'est JAMAIS retenue ;
       - `mat_pas_avant_coups` : 0 pour désactiver, sinon nombre de coups
         COMPLETS (converti en demi-coups, voir commentaire de module) —
-        uniquement appliqué à une position gagnante jugée EN LIGNE (ignoré,
-        jamais bloquant, en repli local : pas de DTM hors ligne), évalué
-        sur la position TELLE QUE PRÉSENTÉE À ALAIN (après l'éventuel coup
-        forcé de l'adversaire ci-dessus) ;
+        uniquement appliqué à une position gagnante, évalué sur la position
+        TELLE QUE PRÉSENTÉE À ALAIN (après l'éventuel coup forcé de
+        l'adversaire ci-dessus) ;
       - `un_seul_coup` : exactement un coup légal doit préserver le
-        résultat, sur cette même position présentée à Alain.
+        résultat, sur cette même position présentée à Alain ;
+      - `should_continue` : callable() -> bool, vérifié à CHAQUE essai
+        (issue #508, point 7) — un retour False arrête le tirage tout de
+        suite ({"erreur": "annule"}), pour qu'un coup joué entre-temps par
+        Alain (ou une demande de tirage plus récente) interrompe la
+        recherche au lieu de la laisser courir jusqu'à max_essais/au délai
+        global ci-dessous. `None` (défaut) : jamais interrompu avant la fin.
 
-    Un seul essai réseau est tenté, sur le TOUT PREMIER tirage légal
-    rencontré — un échec réseau bascule alors DÉFINITIVEMENT sur le repli
-    local pour le reste de CET appel (jamais un essai réseau par tirage,
-    qui pourrait multiplier les délais d'attente par
-    config.FINALE_TABLEBASE_MAX_ESSAIS). Nuance : quand le trait de départ
-    est à l'adversaire, CE tirage précis interroge la position une seconde
-    fois (après son coup forcé) — jamais un second essai réseau sur un
-    AUTRE tirage, la bascule définitive vers le repli local en cas d'échec
-    s'applique toujours de la même façon. Si le matériel dépasse les 5
-    pièces du repli local, un échec réseau est alors immédiatement fatal
-    (message clair : jamais de position à plus de 5 pièces proposée en
-    repli).
+    Ménagement du service Lichess (issue #508, point 8, remplace l'ancien
+    "un seul essai réseau par tirage, sinon repli local définitif") :
+      - jusqu'à syzygy_tables.MAX_PIECES pièces (rois compris), QUAND les
+        tables Syzygy locales sont présentes : chaque essai est jugé
+        LOCALEMENT (aucun appel réseau) — le service en ligne n'est
+        sollicité qu'une fois, pour la VRAIE distance au mat (DTM) d'une
+        position DÉJÀ retenue par tous les autres filtres, et SEULEMENT si
+        `mat_pas_avant_coups` est demandé sur une position gagnante (sinon
+        aucun appel réseau n'est jamais fait pour ce matériel) ;
+      - au-delà, un appel en ligne par essai, toujours SÉQUENTIEL (jamais
+        en parallèle) — le matériel dépassant syzygy_tables.MAX_PIECES n'a
+        aucun repli local possible ;
+      - dès qu'un appel échoue ou refuse (service injoignable), plus aucun
+        appel n'est retenté pour le RESTE de cet appel (`_panne` ci-dessous,
+        état LOCAL à cette fonction, jamais un état de process partagé) —
+        au-delà de syzygy_tables.MAX_PIECES pièces, cet échec est alors
+        immédiatement fatal (point 9 : jamais de position proposée dans ce
+        cas) ; en-dessous, le tirage continue localement, `mat_pas_avant_coups`
+        étant simplement ignoré s'il avait été demandé (`mat_pas_avant_ignore`) ;
+      - 15 secondes au plus pour TOUT le tirage (config.
+        FINALE_TABLEBASE_TIRAGE_TIMEOUT_S, tous essais confondus), au-delà
+        desquelles un message clair est retourné plutôt que de continuer
+        jusqu'à max_essais.
 
     Retourne {"fen", "camp_alain", "trait_depart", "resultat", "source",
     "essais", "degrade", "degrade_raison", "mat_pas_avant_ignore"} en cas de
@@ -545,23 +577,35 @@ def generer_position(
 
     pieces = _pieces_liste(materiel)
     total_pieces = len(pieces) + 2
-    source = "online"
-    degrade_raison = None
+    petit_materiel = total_pieces <= syzygy_tables.MAX_PIECES
+    debut = time.monotonic()
+    timeout_global = config.FINALE_TABLEBASE_TIRAGE_TIMEOUT_S
+    panne = False  # échec/refus réseau déjà rencontré PENDANT ce tirage
 
-    def _interroger(fen: str, board: chess.Board) -> dict | None:
-        nonlocal source, degrade_raison
-        if source == "online":
-            data = _requete_lichess("/standard", fen)
-            if data is not None:
-                return _info_depuis_lichess_json(data)
-            if total_pieces > syzygy_tables.MAX_PIECES:
-                return None
-            source = "local"
-            degrade_raison = "lichess_injoignable"
+    def _interroger_essai(fen: str, board: chess.Board) -> dict | None:
+        """Juge UN essai — jamais d'appel réseau ici (point 8) : tables
+        locales si `petit_materiel`, sinon un appel en ligne séquentiel."""
+        nonlocal panne
+        if petit_materiel:
             return _info_depuis_syzygy(board)
-        return _info_depuis_syzygy(board)
+        if panne:
+            return None
+        data = _requete_lichess("/standard", fen)
+        if data is None:
+            panne = True
+            return None
+        return _info_depuis_lichess_json(data)
 
     for essai in range(1, max_essais + 1):
+        if time.monotonic() - debut > timeout_global:
+            return {
+                "erreur": "temps_depasse",
+                "message": "Délai maximal de tirage dépassé — essayez des réglages moins stricts.",
+                "essais": essai - 1,
+            }
+        if should_continue is not None and not should_continue():
+            return {"erreur": "annule", "message": "Tirage annulé.", "essais": essai - 1}
+
         camp_alain_color = _choisir_camp(camp_alain_pref, rng)
         trait_color = camp_alain_color if trait_pref == "camp" else _choisir_camp(trait_pref, rng)
         board = _tirer_position(pieces, trait_color, rng)
@@ -569,10 +613,9 @@ def generer_position(
             continue
 
         fen = board.fen()
-        source_avant = source
-        info = _interroger(fen, board)
+        info = _interroger_essai(fen, board)
         if info is None:
-            if source_avant == "online" and source == "online":
+            if not petit_materiel:
                 return {
                     "erreur": "hors_connexion_trop_de_pieces",
                     "message": (
@@ -582,7 +625,7 @@ def generer_position(
                 }
             return {
                 "erreur": "service_indisponible",
-                "message": "Service en ligne et tables Syzygy locales indisponibles.",
+                "message": "Tables Syzygy locales indisponibles.",
             }
 
         resultat_mover = info["resultat"]
@@ -599,7 +642,9 @@ def generer_position(
             # Le trait de départ revient à l'adversaire : il joue
             # immédiatement (coup déjà classé "le meilleur" par le service/
             # le repli local, voir _meilleur_coup_local) pour qu'Alain
-            # hérite d'une position où c'est à LUI de jouer.
+            # hérite d'une position où c'est à LUI de jouer — jamais de
+            # second appel réseau ici, même matériel/même source que
+            # ci-dessus (point 8 : un seul jugement par essai).
             coup = info.get("meilleur_coup_uci")
             if not coup:
                 continue
@@ -613,32 +658,56 @@ def generer_position(
             if board.is_game_over():
                 continue
             fen = board.fen()
-            info_pour_filtres = _interroger(fen, board)
+            info_pour_filtres = _interroger_essai(fen, board)
             if info_pour_filtres is None:
-                continue
+                if not petit_materiel:
+                    return {
+                        "erreur": "hors_connexion_trop_de_pieces",
+                        "message": (
+                            "Service en ligne injoignable, et ce matériel dépasse "
+                            f"{syzygy_tables.MAX_PIECES} pièces (rois compris), limite du repli local."
+                        ),
+                    }
+                return {
+                    "erreur": "service_indisponible",
+                    "message": "Tables Syzygy locales indisponibles.",
+                }
 
         if un_seul_coup and nb_coups_preservant(info_pour_filtres) != 1:
             continue
 
         mat_pas_avant_ignore = False
+        dtm_online_source = None
         if resultat_alain == "gagnant" and mat_pas_avant_coups:
-            if source == "online":
+            if petit_materiel:
+                if panne:
+                    mat_pas_avant_ignore = True
+                else:
+                    data_dtm = _requete_lichess("/standard", fen)
+                    if data_dtm is None:
+                        panne = True
+                        mat_pas_avant_ignore = True
+                    else:
+                        dtm = data_dtm.get("dtm")
+                        if dtm is None or dtm < 2 * mat_pas_avant_coups - 1:
+                            continue
+                        dtm_online_source = True
+            else:
                 dtm = info_pour_filtres.get("dtm_demi_coups")
                 if dtm is None or dtm < 2 * mat_pas_avant_coups - 1:
                     continue
-            else:
-                mat_pas_avant_ignore = True
 
         return {
             "fen": fen,
             "camp_alain": "blancs" if camp_alain_color == chess.WHITE else "noirs",
             "trait_depart": "blancs" if trait_color == chess.WHITE else "noirs",
             "resultat": resultat_alain,
-            "source": source,
+            "source": "local" if petit_materiel else "online",
             "essais": essai,
-            "degrade": source == "local",
-            "degrade_raison": degrade_raison,
+            "degrade": panne and petit_materiel,
+            "degrade_raison": "lichess_injoignable" if (panne and petit_materiel) else None,
             "mat_pas_avant_ignore": mat_pas_avant_ignore,
+            "dtm_verifie_en_ligne": bool(dtm_online_source),
         }
 
     return {
@@ -646,3 +715,43 @@ def generer_position(
         "message": "Impossible de générer une position valable avec ce matériel et ces réglages.",
         "essais": max_essais,
     }
+
+
+# Pause après un échec/refus réseau (point 12, adversaire d'une partie tirée
+# avec les tables) — état de PROCESS, même principe que _dtm_panne_jusqua,
+# jamais remis à zéro par coup/partie (pour ne pas réessayer le service à
+# CHAQUE coup d'une partie jouée hors connexion).
+_adversaire_panne_jusqua = 0.0
+
+
+def meilleur_coup_pour_adversaire(fen: str) -> str | None:
+    """Coup de l'adversaire d'une partie issue d'un tirage « avec les
+    tables » (issue #508, point 12) : le service Lichess répond ses coups
+    du meilleur au moins bon (vérifié dans son code source) — prendre le
+    premier (`meilleur_coup_uci`) est donc correct, sans second tri. Repli
+    sur les tables Syzygy locales si le service est indisponible, puis
+    `None` (l'appelant se replie alors sur l'adversaire normal à pleine
+    force, voir core/game_manager_modes/finales.py) — jamais d'exception.
+
+    Délai PAR COUP réduit à `config.FINALE_TABLEBASE_DTM_TIMEOUT_S` (jamais
+    le délai complet `FINALE_TABLEBASE_TIMEOUT_S`) : "ne pas attendre le
+    délai complet du service à chaque coup" (point 12) quand il est hors
+    connexion — après un échec, plus aucun appel n'est retenté avant
+    `config.FINALE_TABLEBASE_DTM_PANNE_S` secondes (~1 minute)."""
+    global _adversaire_panne_jusqua
+    try:
+        board = chess.Board(fen)
+    except ValueError:
+        return None
+    total_pieces = chess.popcount(board.occupied)
+    now = time.monotonic()
+    if total_pieces <= MAX_PIECES_TOTAL and now >= _adversaire_panne_jusqua:
+        data = _requete_lichess("/standard", fen, timeout=config.FINALE_TABLEBASE_DTM_TIMEOUT_S)
+        if data is not None:
+            return _info_depuis_lichess_json(data).get("meilleur_coup_uci")
+        _adversaire_panne_jusqua = now + config.FINALE_TABLEBASE_DTM_PANNE_S
+    if total_pieces <= syzygy_tables.MAX_PIECES:
+        info = _info_depuis_syzygy(board)
+        if info is not None:
+            return info.get("meilleur_coup_uci")
+    return None

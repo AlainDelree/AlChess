@@ -32,6 +32,14 @@ FEN_KR_VS_K = "4k3/8/4K3/8/8/8/8/7R w - - 0 1"
 
 MATERIEL_KQ = {"dame": {"blancs": 1, "noirs": 0}}
 MATERIEL_KR = {"tour": {"blancs": 1, "noirs": 0}}
+# 6 pièces (rois compris) : AU-DELÀ du repli local (syzygy_tables.MAX_PIECES
+# =5), toujours jugé en ligne — réutilisé par les tests "un_seul_coup"
+# ci-dessous, qui ont besoin d'une liste de coups candidats EXACTE (donc du
+# service simulé), pas du vrai échiquier sondé par le repli local.
+MATERIEL_GROS = {
+    "dame": {"blancs": 1, "noirs": 0}, "tour": {"blancs": 1, "noirs": 0},
+    "fou": {"blancs": 1, "noirs": 0}, "cavalier": {"blancs": 1, "noirs": 0},
+}
 
 
 def _reponse(categorie, dtm=None, moves=None):
@@ -88,8 +96,10 @@ def test_materiel_suffisant_deux_pieces_legeres():
 # ── Génération : légalité + filtres, service simulé ─────────────────────
 
 def test_position_toujours_legale_non_terminale_trait_a_alain():
-    with patch.object(ft, "_requete_lichess",
-                      return_value=_reponse("win", dtm=11, moves=[_coup("a1a2", "loss", -10)])):
+    # MATERIEL_KQ (3 pièces) : SOUS le repli local (issue #508, point 8) —
+    # jugé par syzygy_tables.probe_dtz, jamais le service en ligne (aucun
+    # mat_pas_avant_coups demandé ici).
+    with patch.object(ft.syzygy_tables, "probe_dtz", return_value=10):
         for seed in range(15):
             random.seed(seed)
             res = ft.generer_position(MATERIEL_KQ, "hasard", "hasard", 0, False, max_essais=50)
@@ -105,7 +115,7 @@ def test_position_toujours_legale_non_terminale_trait_a_alain():
 
 
 def test_camp_alain_impose_est_respecte():
-    with patch.object(ft, "_requete_lichess", return_value=_reponse("win", dtm=11, moves=[])):
+    with patch.object(ft.syzygy_tables, "probe_dtz", return_value=10):
         random.seed(1)
         res = ft.generer_position(MATERIEL_KQ, "noirs", "hasard", 0, False, max_essais=20)
     assert "erreur" not in res
@@ -113,29 +123,33 @@ def test_camp_alain_impose_est_respecte():
 
 
 def test_jamais_de_position_perdante_pour_alain():
-    with patch.object(ft, "_requete_lichess", return_value=_reponse("loss", dtm=None, moves=[])):
+    with patch.object(ft.syzygy_tables, "probe_dtz", return_value=-5):
         random.seed(2)
         res = ft.generer_position(MATERIEL_KQ, "hasard", "hasard", 0, False, max_essais=5)
     assert res["erreur"] == "impossible"
 
 
 def test_filtre_resultat_voulu_nulle_accepte():
-    with patch.object(ft, "_requete_lichess", return_value=_reponse("draw", moves=[_coup("a1a2", "draw", 0)])):
+    with patch.object(ft.syzygy_tables, "probe_dtz", return_value=0):
         random.seed(3)
         res = ft.generer_position(MATERIEL_KQ, "hasard", "nulle", 0, False, max_essais=10)
     assert res["resultat"] == "nulle"
 
 
 def test_filtre_resultat_voulu_rejette_mauvais_resultat():
-    with patch.object(ft, "_requete_lichess", return_value=_reponse("draw", moves=[])):
+    with patch.object(ft.syzygy_tables, "probe_dtz", return_value=0):
         random.seed(4)
         res = ft.generer_position(MATERIEL_KQ, "hasard", "gagnant", 0, False, max_essais=5)
     assert res["erreur"] == "impossible"
 
 
 def test_mat_pas_avant_rejette_mat_trop_rapide():
+    # Petit matériel + "mat pas avant" demandé sur une position gagnante
+    # (issue #508, point 8) : la VRAIE distance au mat est redemandée en
+    # ligne UNE FOIS, sur la position déjà retenue par le repli local —
     # dtm=1 (mat en 1 demi-coup) < 2*4-1=7 exigé pour "mat pas avant 4 coups".
-    with patch.object(ft, "_requete_lichess", return_value=_reponse("win", dtm=1, moves=[_coup("a1a2", "loss", 0)])):
+    with patch.object(ft.syzygy_tables, "probe_dtz", return_value=10), \
+         patch.object(ft, "_requete_lichess", return_value=_reponse("win", dtm=1)):
         random.seed(5)
         res = ft.generer_position(MATERIEL_KQ, "hasard", "gagnant", 4, False, max_essais=5)
     assert res["erreur"] == "impossible"
@@ -143,18 +157,22 @@ def test_mat_pas_avant_rejette_mat_trop_rapide():
 
 def test_mat_pas_avant_accepte_mat_assez_lent():
     # dtm=7 >= 2*4-1=7 : accepté tout juste.
-    with patch.object(ft, "_requete_lichess", return_value=_reponse("win", dtm=7, moves=[_coup("a1a2", "loss", -6)])):
+    with patch.object(ft.syzygy_tables, "probe_dtz", return_value=10), \
+         patch.object(ft, "_requete_lichess", return_value=_reponse("win", dtm=7)):
         random.seed(6)
         res = ft.generer_position(MATERIEL_KQ, "hasard", "gagnant", 4, False, max_essais=5)
     assert "erreur" not in res
+    assert res["dtm_verifie_en_ligne"]
 
 
 def test_un_seul_coup_rejette_plusieurs_coups_preservants():
+    # MATERIEL_GROS (6 pièces) : AU-DELÀ du repli local, toujours jugé en
+    # ligne — nécessaire ici pour imposer une liste de coups EXACTE.
     with patch.object(ft, "_requete_lichess", return_value=_reponse(
         "win", dtm=5, moves=[_coup("a1a2", "loss", -4), _coup("a1b1", "loss", -6)],
     )):
         random.seed(7)
-        res = ft.generer_position(MATERIEL_KQ, "hasard", "gagnant", 0, True, max_essais=5)
+        res = ft.generer_position(MATERIEL_GROS, "hasard", "gagnant", 0, True, max_essais=5)
     assert res["erreur"] == "impossible"
 
 
@@ -163,7 +181,7 @@ def test_un_seul_coup_accepte_un_seul_coup_preservant():
         "win", dtm=5, moves=[_coup("a1a2", "loss", -4), _coup("a1b1", "draw", 0)],
     )):
         random.seed(8)
-        res = ft.generer_position(MATERIEL_KQ, "hasard", "gagnant", 0, True, max_essais=5)
+        res = ft.generer_position(MATERIEL_GROS, "hasard", "gagnant", 0, True, max_essais=5)
     assert "erreur" not in res
 
 
@@ -186,10 +204,12 @@ def test_hors_connexion_trop_de_pieces_message_clair():
     assert res["erreur"] == "hors_connexion_trop_de_pieces"
 
 
-def test_un_seul_essai_reseau_puis_repli_local_pour_le_reste_du_tirage():
-    # Matériel dans le périmètre du repli local (<=5 pièces) : UN seul
-    # échec réseau doit faire basculer en "local" pour tout le reste de
-    # l'appel — jamais un essai réseau par tirage.
+def test_petit_materiel_jamais_de_requete_reseau_sans_mat_pas_avant():
+    # Issue #508, point 8 : matériel dans le périmètre du repli local
+    # (<=5 pièces) SANS "mat pas avant" demandé — jugé LOCALEMENT du
+    # premier au dernier essai, AUCUN appel réseau (ménagement du service
+    # Lichess), contrairement au comportement #458 d'origine ("un seul
+    # essai réseau par tirage").
     appels = {"n": 0}
 
     def requete_qui_echoue_toujours(*a, **k):
@@ -202,8 +222,8 @@ def test_un_seul_essai_reseau_puis_repli_local_pour_le_reste_du_tirage():
         res = ft.generer_position(MATERIEL_KR, "hasard", "hasard", 0, False, max_essais=30)
     assert "erreur" not in res
     assert res["source"] == "local"
-    assert res["degrade"]
-    assert appels["n"] == 1, "un seul essai réseau attendu, jamais un par tirage"
+    assert not res["degrade"]
+    assert appels["n"] == 0, "aucun appel réseau attendu pour un petit matériel sans mat_pas_avant"
 
 
 # ── Catégorie Lichess ────────────────────────────────────────────────────
@@ -320,36 +340,31 @@ def test_indisponible_si_tables_locales_aussi_en_echec():
 # ── trait_pref / verdict_pour_alain (issue ChessCoach #194) ──────────────
 
 def test_trait_pref_camp_reproduit_le_comportement_par_defaut():
-    appels = {"n": 0}
-
-    def side_effect(path, fen, timeout=None):
-        appels["n"] += 1
-        return _reponse("win", dtm=11, moves=[])
-
-    with patch.object(ft, "_requete_lichess", side_effect=side_effect):
+    # MATERIEL_KR (3 pièces) + aucun "mat pas avant" : jugé localement,
+    # aucun appel réseau (issue #508, point 8).
+    with patch.object(ft, "_requete_lichess") as mock_requete, \
+         patch.object(ft.syzygy_tables, "probe_dtz", return_value=10):
         random.seed(7)
         res = ft.generer_position(MATERIEL_KR, "blancs", "gagnant", 0, False)
 
     assert "erreur" not in res
     assert res["camp_alain"] == "blancs"
     assert res["trait_depart"] == "blancs"
-    assert appels["n"] == 1
+    mock_requete.assert_not_called()
     board = chess.Board(res["fen"])
     assert board.turn == chess.WHITE
 
 
 def test_trait_pref_adversaire_coup_force_avant_alain():
-    appels = {"n": 0}
+    # Position tirée avec le trait aux Noirs (adversaire), perdante pour
+    # lui (dtz<0) : il joue son meilleur coup (résistance la plus longue)
+    # AVANT qu'Alain (Blancs) n'hérite de la position — toujours jugé
+    # localement (MATERIEL_KR, 3 pièces, aucun "mat pas avant" ici).
+    def fake_probe(b):
+        return -5 if not b.move_stack else 5
 
-    def side_effect(path, fen, timeout=None):
-        appels["n"] += 1
-        board_fen = chess.Board(fen)
-        coup = next(iter(board_fen.legal_moves)).uci()
-        if appels["n"] == 1:
-            return _reponse("loss", moves=[_coup(coup, "win", 9)])
-        return _reponse("win", dtm=9, moves=[])
-
-    with patch.object(ft, "_requete_lichess", side_effect=side_effect):
+    with patch.object(ft, "_requete_lichess") as mock_requete, \
+         patch.object(ft.syzygy_tables, "probe_dtz", side_effect=fake_probe):
         random.seed(13)
         res = ft.generer_position(MATERIEL_KR, "blancs", "gagnant", 0, False, trait_pref="noirs")
 
@@ -357,7 +372,7 @@ def test_trait_pref_adversaire_coup_force_avant_alain():
     assert res["camp_alain"] == "blancs"
     assert res["trait_depart"] == "noirs"
     assert res["resultat"] == "gagnant"
-    assert appels["n"] == 2
+    mock_requete.assert_not_called()
     board = chess.Board(res["fen"])
     assert board.is_valid()
     assert board.turn == chess.WHITE
