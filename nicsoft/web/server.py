@@ -1651,6 +1651,40 @@ def on_explorer_get_list(_data):
     emit("explorer_list", explorer_get_list())
 
 
+@socketio.on("exercice_sousgroupe_set")
+def on_exercice_sousgroupe_set(data):
+    """Ranger (ou retirer du sous-groupe) des lignes personnelles de « Mes
+    lignes », ou renommer un sous-groupe existant — même action, en
+    réassignant toutes ses lignes à un nouveau nom, un sous-groupe vide
+    disparaissant alors tout seul (issue #517). Validation côté serveur du
+    nom (sousgroupes.validate_nom) et des identifiants de lignes, tous
+    exigés d'un même groupe (sousgroupes.set_sousgroupe) — mêmes règles que
+    côté client, revérifiées ici avant toute écriture. Erreur renvoyée sous
+    forme de code (jamais de texte en dur : traduit par le client, voir
+    exercices.ranger.* dans les 3 fichiers i18n)."""
+    from nicsoft.modes.exercices.exercices import get_mes_lignes
+    from nicsoft.modes.exercices import sousgroupes as ex_sousgroupes
+    data           = data or {}
+    ligne_ids      = data.get("ligne_ids") or []
+    sousgroupe_raw = data.get("sousgroupe")
+    sousgroupe     = None
+    if sousgroupe_raw:
+        sousgroupe = ex_sousgroupes.validate_nom(sousgroupe_raw)
+        if sousgroupe is None:
+            emit("exercice_sousgroupe_error", {"code": "nom_invalide"})
+            return
+    mes_lignes = get_mes_lignes()
+    if not ex_sousgroupes.set_sousgroupe(mes_lignes, ligne_ids, sousgroupe):
+        emit("exercice_sousgroupe_error", {"code": "selection_invalide"})
+        return
+    # Rafraîchit la liste "Mes lignes" avec le rangement à jour (même
+    # pattern que on_exercice_stats_reset ci-dessous) — rien à renvoyer si
+    # l'utilisateur a déjà quitté l'écran Exercices entre-temps.
+    if _app_state == "exercices":
+        from nicsoft.core.game_manager_modes.exercices import _exercices_menu_payload
+        set_app_state("exercices", _exercices_menu_payload())
+
+
 @socketio.on("exercice_bilan_get")
 def on_exercice_bilan_get(data):
     """Bilan « Mes statistiques » (issue #442, condensé par ligne depuis

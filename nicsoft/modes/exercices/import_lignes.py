@@ -58,6 +58,11 @@ def _parse_pgn_content(name: str, content: str) -> tuple:
         black          = game.headers.get("Black", "")
         camp           = game.headers.get("CampSuggere", "")
         init_moves_str = game.headers.get("InitMoves", "")
+        # Nom facultatif de la ligne (issue #517) — en-tête PGN [Variation "..."],
+        # écrit aussi par le script personnel d'Alain (hors dépôt) avec le même
+        # nom d'en-tête : absent, vide ou "?" => pas de champ "titre".
+        variation      = game.headers.get("Variation", "").strip()
+        titre          = variation if variation and variation != "?" else ""
 
         if not camp:
             if white and white.lower() not in ("blancs", "white", "?", ""):
@@ -125,7 +130,7 @@ def _parse_pgn_content(name: str, content: str) -> tuple:
             .replace("î","i").replace("û","u").replace("â","a")
         )[:38].strip('_')
 
-        return {
+        entry = {
             "id":           base_id,
             "eco":          eco,
             "nom":          nom,
@@ -135,7 +140,10 @@ def _parse_pgn_content(name: str, content: str) -> tuple:
             "camp_suggere": camp,
             "book":         "",
             "source":       name,
-        }, ""
+        }
+        if titre:
+            entry["titre"] = titre
+        return entry, ""
 
     except Exception as e:
         return None, str(e)

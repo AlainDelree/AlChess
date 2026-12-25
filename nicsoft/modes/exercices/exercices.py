@@ -577,15 +577,21 @@ def get_ouvertures() -> list:
     return OUVERTURES
 
 def get_mes_lignes() -> list:
-    """Charge les lignes personnelles depuis mes_lignes.json."""
+    """Charge les lignes personnelles depuis mes_lignes.json, en y posant
+    le champ "sousgroupe" de chacune (issue #517 — data/mes_lignes_sousgroupes.json,
+    fichier séparé car mes_lignes.json est entièrement réécrit à chaque
+    import PGN)."""
     if not MES_LIGNES_JSON.exists():
         return []
     try:
         import json
-        return json.loads(MES_LIGNES_JSON.read_text(encoding="utf-8"))
+        lignes = json.loads(MES_LIGNES_JSON.read_text(encoding="utf-8"))
     except Exception as e:
         logger.warning(f"get_mes_lignes : JSON corrompu ({MES_LIGNES_JSON}) : {e}")
         return []
+    from nicsoft.modes.exercices import sousgroupes as ex_sousgroupes
+    ex_sousgroupes.apply_sousgroupes(lignes)
+    return lignes
 
 
 # ── Session d'exercice ────────────────────────────────────────────────────────
@@ -1641,6 +1647,21 @@ def drill_groupe_unique(lignes: list[dict]) -> str | None:
     noms = {l.get("nom", "") for l in lignes}
     if len(noms) == 1:
         return next(iter(noms)) or None
+    return None
+
+
+def drill_sousgroupe_unique(lignes: list[dict]) -> str | None:
+    """
+    Nom du sous-groupe (issue #517) si TOUTES les lignes sélectionnées en
+    viennent — seulement pertinent quand drill_groupe_unique() ci-dessus
+    renvoie déjà un groupe commun, sinon None (un sous-groupe n'a de sens
+    qu'à l'intérieur d'un seul groupe à la fois).
+    """
+    if drill_groupe_unique(lignes) is None:
+        return None
+    sousgroupes = {l.get("sousgroupe") for l in lignes}
+    if len(sousgroupes) == 1:
+        return next(iter(sousgroupes)) or None
     return None
 
 

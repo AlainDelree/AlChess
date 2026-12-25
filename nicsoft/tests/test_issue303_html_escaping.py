@@ -223,6 +223,7 @@ def _extract_interpolations(template_text):
 SAFE_T_CALLS = {
     't("common.n_coups", {n: nb})',
     't("exercices.n_lignes", {n: items.length})',
+    't("exercices.n_lignes", {n: sousGroupe.items.length})',
     't("exercices.n_ouvertures", {n: totalItems})',
     't("outils.eco_ignorees", {n: data.skipped.length})',
     't("outils.eco_importees", {n: data.imported.length})',
@@ -342,6 +343,15 @@ SAFE_IDENTIFIERS = {
     # validé par parse_bonus_minutes() côté serveur (jamais un texte libre,
     # voir retranscription_arbiter_set/_retransArbValues).
     "_retransMoveArbCell(wIdx)", "_retransMoveArbCell(bIdx)", "known.minutes",
+    # Sous-groupes "Mes lignes" (issue #517) : subId = `${groupId}-sg${idx}`
+    # (groupId déjà un slug whitelisté ci-dessus, idx un index numérique de
+    # boucle) — jamais de texte libre, même principe que groupId. subAttr
+    # vaut soit "" soit ` data-subgroup="${subId}"` (fragment d'attribut
+    # construit à partir de ce même subId). onchangeChain est un appel JS
+    # fixe construit à partir de subId/groupId (deux slugs), jamais du
+    # texte externe — voir _exBuildLigneCard()/_exBuildSousGroupeBlock()
+    # (app_exercices.js).
+    "subId", "subAttr", "onchangeChain",
 }
 
 # Préfixes d'appel équivalents à esc( : _pgnLibEsc délègue littéralement à

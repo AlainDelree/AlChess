@@ -156,17 +156,24 @@ def _line_label(ligne: dict) -> str:
     """Libellé compact d'une ligne personnelle dans le bilan condensé —
     sa description (commentaire du 1er coup du PGN) si renseignée, sinon
     la suite de coups elle-même (tronquée), pour distinguer deux lignes
-    partageant le même nom de groupe (issue #448)."""
+    partageant le même nom de groupe (issue #448). Préfixé par le nom de la
+    ligne (champ "titre", issue #517) s'il en a un : "Slave d'échange —
+    1.d4 d5 2.c4 c6" — le texte des coups reste affiché même avec un nom,
+    le bilan copié servant à faire analyser les erreurs."""
     desc = (ligne.get("desc") or "").strip()
     if desc:
-        return desc
-    moves = ligne.get("line", ligne.get("init", []))
-    if not moves:
-        return ligne.get("nom") or ligne.get("source") or "?"
-    text, _board = _path_to_board_and_pgn(moves, question=False)
-    if not text:
-        return ligne.get("nom") or ligne.get("source") or "?"
-    return text if len(text) <= 60 else text[:57] + "…"
+        base = desc
+    else:
+        moves = ligne.get("line", ligne.get("init", []))
+        if not moves:
+            base = ligne.get("nom") or ligne.get("source") or "?"
+        else:
+            text, _board = _path_to_board_and_pgn(moves, question=False)
+            base = text if text else (ligne.get("nom") or ligne.get("source") or "?")
+            if len(base) > 60:
+                base = base[:57] + "…"
+    titre = (ligne.get("titre") or "").strip()
+    return f"{titre} — {base}" if titre else base
 
 
 class ExerciceStats:

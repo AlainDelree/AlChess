@@ -167,3 +167,20 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes statisti
   (app_exercices.js), seul point posant `_exHumanColor`/`_exBoardFlipped`/le nom
   "Vous (Blancs/Noirs)", appelé par "exercice_init" ET "exercice_wait_position" avant
   tout rendu d'échiquier — aucun calcul de camp recopié côté navigateur.
+- **Sous-groupes « Mes lignes »** (issue #517) : un seul niveau, facultatif, à
+  l'intérieur d'un groupe — persisté dans `data/mes_lignes_sousgroupes.json`
+  (`nicsoft/modes/exercices/sousgroupes.py`), indexé par `source` comme les
+  statistiques ci-dessus, car `mes_lignes.json` est réécrit en entier à chaque
+  import PGN. `get_mes_lignes()` y pose le champ `sousgroupe` de chaque ligne
+  (None si non rangée ou si le groupe mémorisé diffère du groupe actuel de la
+  ligne). Rangement/retrait/renommage : évènement socket
+  `exercice_sousgroupe_set` (`server.py`) → `sousgroupes.set_sousgroupe()`,
+  qui exige toutes les lignes du même groupe (comme le bouton 📁 Ranger côté
+  client). Titre du Drill : `drill_sousgroupe_unique()` ajoute le nom du
+  sous-groupe après celui du groupe si toutes les lignes en viennent.
+- **Nom d'une ligne** (champ facultatif `titre`, issue #517) : lu depuis
+  l'en-tête PGN `[Variation "..."]` par `_parse_pgn_content` (import_lignes.py,
+  web ET CLI) — absent/vide/"?" => pas de champ. Affiché par `_exLigneLabel()`
+  (app_exercices.js, calcul unique carte + fin de Drill) à la place de
+  "Ligne N" ; `_line_label()` (stats.py, bilan/copie/remise à zéro d'une
+  ligne) le préfixe devant la description/les coups existants.

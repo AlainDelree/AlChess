@@ -226,7 +226,9 @@ def _run_drill(config: dict) -> None:
         web_server._app_state = "exercice_running"
         set_app_state("exercice_running")
 
-        from nicsoft.modes.exercices.exercices import common_init_moves, drill_groupe_unique
+        from nicsoft.modes.exercices.exercices import (
+            common_init_moves, drill_groupe_unique, drill_sousgroupe_unique,
+        )
         init = common_init_moves(lignes)
 
         session = DrillSession(nl_inst, lignes, human_color,
@@ -243,6 +245,9 @@ def _run_drill(config: dict) -> None:
             # Issue #441 : champs structurés pour que le client construise un
             # titre traduit (fr/en/de) — jamais le français codé en dur ci-dessus.
             "drill_lignes": len(lignes), "drill_groupe": drill_groupe_unique(lignes),
+            # Issue #517 : nom du sous-groupe commun (None si absent/mélangé),
+            # ajouté par le client après celui du groupe dans le titre du Drill.
+            "drill_sousgroupe": drill_sousgroupe_unique(lignes),
         }
 
         send_event("exercice_init", {

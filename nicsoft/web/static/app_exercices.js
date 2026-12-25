@@ -47,17 +47,33 @@ function _exLineDesc(o) {
 // _exMesLignes) — calcul unique, réutilisé par exRenderMesLignes (carte)
 // ET par le nom de ligne affiché en fin de Drill (issue #491), jamais
 // recopié.
+// Issue #517 : le nom de la ligne (champ facultatif "titre", en-tête PGN
+// [Variation "..."]) prime sur "Ligne N" dès qu'il existe, même pour une
+// ligne seule dans son groupe — le numéro "Ligne N" d'une ligne SANS nom
+// garde toujours le même calcul (position dans siblings, indépendante de
+// qui a un nom ou non) : nommer une ligne ne décale jamais les autres.
 function _exLigneLabel(o) {
   const group = o.nom || "?";
   const siblings = _exMesLignes.filter(l => (l.nom || "?") === group);
   const idx = siblings.indexOf(o);
-  return siblings.length > 1 ? `${group} — ${t("exercices.ligne_n", {n: idx + 1})}` : group;
+  const suffix = o.titre || (siblings.length > 1 ? t("exercices.ligne_n", {n: idx + 1}) : null);
+  return suffix ? `${group} — ${suffix}` : group;
 }
 
 // Titre traduit d'un exercice/drill (issue #441) : jamais "undefined" ni un
 // tiret orphelin — le code ECO n'est préfixé que s'il existe vraiment.
 function _exTitre(o) {
   if (o.drill_lignes) {
+    // Issue #517 : le nom du sous-groupe s'ajoute après celui du groupe,
+    // seulement quand TOUTES les lignes du Drill en viennent (sinon
+    // drill_sousgroupe est absent/null, voir drill_sousgroupe_unique côté
+    // serveur) — jamais sans drill_groupe, un sous-groupe n'a de sens qu'à
+    // l'intérieur d'un seul groupe commun.
+    if (o.drill_groupe && o.drill_sousgroupe) {
+      return t("exercices.drill_titre_groupe_sousgroupe", {
+        groupe: o.drill_groupe, sousgroupe: o.drill_sousgroupe, n: o.drill_lignes,
+      });
+    }
     return o.drill_groupe
       ? t("exercices.drill_titre_groupe", {groupe: o.drill_groupe, n: o.drill_lignes})
       : t("exercices.drill_titre", {n: o.drill_lignes});
@@ -456,6 +472,50 @@ function _exMeslSaveCollapsed() {
   localStorage.setItem("niclink_ex_meslignes_collapsed", JSON.stringify(_exMeslCollapsed));
 }
 
+// Pli/dépli des SOUS-groupes (issue #517) — même mécanisme que ci-dessus,
+// mais clé = {nom de groupe brut: {nom de sous-groupe brut: bool}} : ces
+// noms ne servent ici que de clés d'objet JS/JSON (jamais un id DOM ni un
+// argument onclick, voir _exSubGroupIdToName plus bas pour ça), donc
+// aucun besoin de slug — deux groupes différents avec un sous-groupe de
+// même nom ne se gênent pas (objets imbriqués séparés par groupe). Clé
+// "\u0000non_rangees" (jamais un nom de sous-groupe réel, qui ne peut pas
+// contenir ce caractère de contrôle une fois tapé au clavier) pour le
+// repli du bloc "Non rangées".
+let _exMeslSubCollapsed = {};
+try {
+  _exMeslSubCollapsed = JSON.parse(localStorage.getItem("niclink_ex_meslignes_sub_collapsed") || "{}") || {};
+} catch (e) {
+  _exMeslSubCollapsed = {};
+}
+
+function _exMeslSaveSubCollapsed() {
+  localStorage.setItem("niclink_ex_meslignes_sub_collapsed", JSON.stringify(_exMeslSubCollapsed));
+}
+
+const _EX_NON_RANGEES_KEY = "\u0000non_rangees";
+
+// subId (slug [a-zA-Z0-9_-], voir exRenderMesLignes) -> {groupId, group, nom}
+// — nom=null pour le bloc "Non rangées" pseudo-sous-groupe (issue #517,
+// même pattern que _exGroupIdToName ci-dessus pour les groupes).
+let _exSubGroupIdToName = {};
+
+function exToggleSubCollapse(subId) {
+  const info = _exSubGroupIdToName[subId];
+  if (!info) return;
+  const key = info.nom === null ? _EX_NON_RANGEES_KEY : info.nom;
+  if (!_exMeslSubCollapsed[info.group]) _exMeslSubCollapsed[info.group] = {};
+  const collapsed = !_exMeslSubCollapsed[info.group][key];
+  _exMeslSubCollapsed[info.group][key] = collapsed;
+  _exMeslSaveSubCollapsed();
+  const cards = document.getElementById(`${subId}-cards`);
+  const arrow = document.getElementById(`${subId}-arrow`);
+  if (cards) cards.style.display = collapsed ? "none" : "";
+  if (arrow) {
+    arrow.textContent = collapsed ? "▸" : "▾";
+    arrow.title = collapsed ? t("exercices.deplier_sousgroupe") : t("exercices.replier_sousgroupe");
+  }
+}
+
 // Clic sur l'en-tête (ou la flèche) d'un groupe : replie/déplie ses cartes,
 // sans toucher à la case à cocher du groupe (stoppée en amont par son
 // propre onclick, voir exRenderMesLignes) — les deux actions restent
@@ -580,14 +640,126 @@ function _exRestoreSelectionState(state) {
   document.querySelectorAll(".ex-drill-check").forEach(c => {
     if (state.checkedIds.has(c.dataset.id)) c.checked = true;
   });
+  document.querySelectorAll(".ex-drill-sub-check").forEach(cb => exDrillUpdateSubCheck(cb.id));
   document.querySelectorAll(".ex-drill-group-check").forEach(cb => exDrillUpdateGroupCheck(cb.id));
   exDrillUpdateCount();
+}
+
+// Construit une carte de ligne personnelle — groupId/subId servent à
+// retrouver quelle case "tout cocher" mettre à jour (groupe, et
+// sous-groupe le cas échéant) ; subId est null pour un groupe affiché à
+// plat (sans aucun sous-groupe, issue #517 point 3 : rendu identique à
+// avant cette issue dans ce cas).
+function _exBuildLigneCard(o, groupId, subId) {
+  const card = document.createElement("div");
+  card.style.cssText = "background:#16213e; border:1px solid #0f3460; border-radius:8px; padding:12px 14px; margin-bottom:8px; transition:border-color 0.2s;";
+  card.onmouseover = () => card.style.borderColor = "#e94560";
+  card.onmouseout  = () => card.style.borderColor = "#0f3460";
+  card.title = t("exercices.carte.lichess_ctrl_clic");
+  const lineLabel = _exLigneLabel(o);
+  // Ctrl+clic ouvre la ligne dans l'import Lichess (issue #486) — SAUF
+  // sur la case à cocher elle-même (laissée intacte, sinon la case ne
+  // se cocherait jamais au Ctrl+clic) ou sur les boutons Jouer (déjà
+  // protégés par leur propre stopPropagation ci-dessous, qui empêche
+  // même d'atteindre ce gestionnaire). Clic simple : inchangé (sortie
+  // immédiate, aucun preventDefault).
+  card.onclick = (ev) => {
+    if (!ev.ctrlKey) return;
+    if (ev.target.closest(".ex-drill-check")) return;
+    ev.preventDefault();
+    exOuvrirLigneSurLichess(o, lineLabel);
+  };
+  const nb = (o.line || o.init || []).length;
+  const nbInit = (o.init || []).length;
+  const initInfo = nbInit ? ` (${t("exercices.depart_n", {n: nbInit})})` : "";
+  // Indication « jouée N fois — M sans faute — durée en moyenne » +
+  // repère visuel 🔥 pour les lignes souvent ratées (issue #442).
+  const lstat = o.source ? _exLigneStats[o.source] : null;
+  let statLine = "";
+  if (lstat) {
+    const souventRatee = (lstat.played - lstat.flawless) >= EX_LIGNE_RATEE_SEUIL;
+    const statTxt = esc(t("exercices.carte.stats", {
+      played: lstat.played, flawless: lstat.flawless, duree: _exFormatDuree(lstat.avg_duration_sec),
+    }));
+    const badge = souventRatee
+      ? `<span title="${esc(t("exercices.carte.alerte_ratee"))}" style="margin-left:4px;">🔥</span>` : "";
+    statLine = `<div style="font-size:0.74rem; color:#8aa; margin-bottom:6px;">${statTxt}${badge}</div>`;
+  }
+  const subAttr = subId ? ` data-subgroup="${subId}"` : "";
+  const onchangeChain = subId
+    ? `exDrillUpdateSubCheck('${subId}'); exDrillUpdateGroupCheck('${groupId}'); exDrillUpdateCount()`
+    : `exDrillUpdateGroupCheck('${groupId}'); exDrillUpdateCount()`;
+  card.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+      <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+        <input type="checkbox" class="ex-drill-check" data-id="${o.id}" data-group="${groupId}"${subAttr}
+          style="accent-color:#e94560; width:15px; height:15px;"
+          onchange="${onchangeChain}">
+        <span style="font-weight:600; color:#e0e0e0; font-size:0.88rem;">${esc(lineLabel)}</span>
+      </label>
+      <span style="font-size:0.75rem; color:#556;">${t("common.n_coups", {n: nb})}${initInfo}</span>
+    </div>
+    <div style="font-size:0.78rem; color:#778; margin-bottom:8px;">${esc(_exLineDesc(o))}</div>
+    ${statLine}
+    <div style="display:flex; gap:8px;">
+      <button class="btn btn-reprendre" style="flex:1; margin-bottom:0; padding:6px; font-size:0.82rem;"
+        onclick="event.stopPropagation(); _exColor='white'; exLancer('${o.id}')">${t("exercices.jouer_blancs")}</button>
+      <button class="btn btn-continuer" style="flex:1; margin-bottom:0; padding:6px; font-size:0.82rem;"
+        onclick="event.stopPropagation(); _exColor='black'; exLancer('${o.id}')">${t("exercices.jouer_noirs")}</button>
+    </div>`;
+  return card;
+}
+
+// Ligne de titre d'un sous-groupe (issue #517, point 3) — même case à
+// cocher/flèche/stats qu'un groupe, en plus discret (retrait, taille et
+// couleur réduites). sousGroupe = {nom, items} — nom=null pour le bloc
+// "Non rangées" (choix fait sur un doute de l'issue : rendu avec le même
+// composant qu'un vrai sous-groupe, pour rester cohérent et permettre de
+// sélectionner d'un coup toutes les lignes non rangées — voir rapport de
+// clôture). subIndex = position dans l'ordre d'affichage de CE groupe,
+// utilisé pour construire un id DOM sans jamais dépendre du nom lui-même
+// (deux noms différents pourraient donner le même identifiant une fois
+// simplifiés — accents, ponctuation).
+function _exBuildSousGroupeBlock(group, groupId, sousGroupe, subIndex) {
+  const subId = `${groupId}-sg${subIndex}`;
+  _exSubGroupIdToName[subId] = { groupId, group, nom: sousGroupe.nom };
+  const collapseKey = sousGroupe.nom === null ? _EX_NON_RANGEES_KEY : sousGroupe.nom;
+  const collapsed = !!(_exMeslSubCollapsed[group] && _exMeslSubCollapsed[group][collapseKey]);
+  const displayName = sousGroupe.nom === null ? t("exercices.sousgroupe.non_rangees") : sousGroupe.nom;
+
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "margin:0 0 6px 1.4em;";
+  const header = document.createElement("div");
+  header.style.cssText = "display:flex; align-items:center; gap:6px; padding:3px 0; cursor:pointer; opacity:0.9;";
+  header.title = collapsed ? t("exercices.deplier_sousgroupe") : t("exercices.replier_sousgroupe");
+  header.onclick = () => exToggleSubCollapse(subId);
+  const groupStatHtml = _exGroupStatsHtml(sousGroupe.items);
+  header.innerHTML = `
+    <input type="checkbox" id="${subId}" class="ex-drill-sub-check"
+      style="accent-color:#e94560; width:14px; height:14px; cursor:pointer;"
+      onclick="event.stopPropagation()"
+      onchange="exDrillToggleSub('${subId}', this.checked)">
+    <span id="${subId}-arrow" style="color:#667; font-size:0.65rem; width:0.9em; display:inline-block; text-align:center; flex:0 0 auto;">${collapsed ? "▸" : "▾"}</span>
+    <span style="flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:baseline; column-gap:0.5em;">
+      <span style="font-size:0.76rem; font-weight:600; color:#aab; letter-spacing:0.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+        ${esc(displayName)} <span style="color:#556; font-weight:400; font-size:0.7rem;">(${t("exercices.n_lignes", {n: sousGroupe.items.length})})</span>
+      </span>
+      ${groupStatHtml ? `<span style="color:#8aa; font-weight:400; font-size:0.68rem;">${groupStatHtml}</span>` : ""}
+    </span>`;
+  wrap.appendChild(header);
+  const cardsWrap = document.createElement("div");
+  cardsWrap.id = `${subId}-cards`;
+  cardsWrap.style.display = collapsed ? "none" : "";
+  sousGroupe.items.forEach(o => cardsWrap.appendChild(_exBuildLigneCard(o, groupId, subId)));
+  wrap.appendChild(cardsWrap);
+  return wrap;
 }
 
 function exRenderMesLignes(lignes) {
   const _selState = _exCaptureSelectionState();
   _exMesLignes = lignes;
   _exGroupIdToName = {};
+  _exSubGroupIdToName = {};
   const list = document.getElementById("ex-ouvertures-list");
   if (!list) return;
   list.innerHTML = "";
@@ -639,61 +811,31 @@ function exRenderMesLignes(lignes) {
     const cardsWrap = document.createElement("div");
     cardsWrap.id = `${groupId}-cards`;
     cardsWrap.style.display = collapsed ? "none" : "";
-    items.forEach((o) => {
-      const card = document.createElement("div");
-      card.style.cssText = "background:#16213e; border:1px solid #0f3460; border-radius:8px; padding:12px 14px; margin-bottom:8px; transition:border-color 0.2s;";
-      card.onmouseover = () => card.style.borderColor = "#e94560";
-      card.onmouseout  = () => card.style.borderColor = "#0f3460";
-      card.title = t("exercices.carte.lichess_ctrl_clic");
-      // Ctrl+clic ouvre la ligne dans l'import Lichess (issue #486) — SAUF
-      // sur la case à cocher elle-même (laissée intacte, sinon la case ne
-      // se cocherait jamais au Ctrl+clic) ou sur les boutons Jouer (déjà
-      // protégés par leur propre stopPropagation ci-dessous, qui empêche
-      // même d'atteindre ce gestionnaire). Clic simple : inchangé (sortie
-      // immédiate, aucun preventDefault).
-      card.onclick = (ev) => {
-        if (!ev.ctrlKey) return;
-        if (ev.target.closest(".ex-drill-check")) return;
-        ev.preventDefault();
-        exOuvrirLigneSurLichess(o, lineLabel);
-      };
-      const nb = (o.line || o.init || []).length;
-      const nbInit = (o.init || []).length;
-      const initInfo = nbInit ? ` (${t("exercices.depart_n", {n: nbInit})})` : "";
-      const lineLabel = _exLigneLabel(o);
-      // Indication « jouée N fois — M sans faute — durée en moyenne » +
-      // repère visuel 🔥 pour les lignes souvent ratées (issue #442).
-      const lstat = o.source ? _exLigneStats[o.source] : null;
-      let statLine = "";
-      if (lstat) {
-        const souventRatee = (lstat.played - lstat.flawless) >= EX_LIGNE_RATEE_SEUIL;
-        const statTxt = esc(t("exercices.carte.stats", {
-          played: lstat.played, flawless: lstat.flawless, duree: _exFormatDuree(lstat.avg_duration_sec),
-        }));
-        const badge = souventRatee
-          ? `<span title="${esc(t("exercices.carte.alerte_ratee"))}" style="margin-left:4px;">🔥</span>` : "";
-        statLine = `<div style="font-size:0.74rem; color:#8aa; margin-bottom:6px;">${statTxt}${badge}</div>`;
-      }
-      card.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-            <input type="checkbox" class="ex-drill-check" data-id="${o.id}" data-group="${groupId}"
-              style="accent-color:#e94560; width:15px; height:15px;"
-              onchange="exDrillUpdateGroupCheck('${groupId}'); exDrillUpdateCount()">
-            <span style="font-weight:600; color:#e0e0e0; font-size:0.88rem;">${esc(lineLabel)}</span>
-          </label>
-          <span style="font-size:0.75rem; color:#556;">${t("common.n_coups", {n: nb})}${initInfo}</span>
-        </div>
-        <div style="font-size:0.78rem; color:#778; margin-bottom:8px;">${esc(_exLineDesc(o))}</div>
-        ${statLine}
-        <div style="display:flex; gap:8px;">
-          <button class="btn btn-reprendre" style="flex:1; margin-bottom:0; padding:6px; font-size:0.82rem;"
-            onclick="event.stopPropagation(); _exColor='white'; exLancer('${o.id}')">${t("exercices.jouer_blancs")}</button>
-          <button class="btn btn-continuer" style="flex:1; margin-bottom:0; padding:6px; font-size:0.82rem;"
-            onclick="event.stopPropagation(); _exColor='black'; exLancer('${o.id}')">${t("exercices.jouer_noirs")}</button>
-        </div>`;
-      cardsWrap.appendChild(card);
-    });
+
+    // Issue #517 : sous-groupes facultatifs à l'intérieur du groupe — un
+    // groupe sans AUCUNE ligne rangée s'affiche à plat, exactement comme
+    // avant cette issue (jamais de titre "Non rangées" dans ce cas).
+    const hasSousGroupes = items.some(o => o.sousgroupe);
+    if (!hasSousGroupes) {
+      items.forEach(o => cardsWrap.appendChild(_exBuildLigneCard(o, groupId, null)));
+    } else {
+      const bySousGroupe = {};
+      items.forEach(o => {
+        const key = o.sousgroupe || _EX_NON_RANGEES_KEY;
+        if (!bySousGroupe[key]) bySousGroupe[key] = { nom: o.sousgroupe || null, items: [] };
+        bySousGroupe[key].items.push(o);
+      });
+      // Ordre alphabétique des VRAIS sous-groupes, puis "Non rangées" en dernier.
+      const nonRangees = bySousGroupe[_EX_NON_RANGEES_KEY];
+      const sousNoms = Object.entries(bySousGroupe)
+        .filter(([key]) => key !== _EX_NON_RANGEES_KEY)
+        .map(([, sg]) => sg)
+        .sort((a, b) => a.nom.localeCompare(b.nom));
+      const ordered = nonRangees ? [...sousNoms, nonRangees] : sousNoms;
+      ordered.forEach((sg, idx) => {
+        cardsWrap.appendChild(_exBuildSousGroupeBlock(group, groupId, sg, idx));
+      });
+    }
     section.appendChild(cardsWrap);
     list.appendChild(section);
   });
@@ -704,6 +846,12 @@ function exRenderMesLignes(lignes) {
 
 function exDrillToggleGroup(groupId, checked) {
   document.querySelectorAll(`.ex-drill-check[data-group="${groupId}"]`).forEach(c => c.checked = checked);
+  // Les sous-groupes de CE groupe doivent refléter l'état "tout coché" /
+  // "tout décoché" qui vient d'être posé sur leurs lignes (issue #517).
+  document.querySelectorAll(".ex-drill-sub-check").forEach(cb => {
+    const info = _exSubGroupIdToName[cb.id];
+    if (info && info.groupId === groupId) exDrillUpdateSubCheck(cb.id);
+  });
   exDrillUpdateCount();
 }
 
@@ -714,6 +862,23 @@ function exDrillUpdateGroupCheck(groupId) {
   if (groupCb) { groupCb.checked = checked === checks.length; groupCb.indeterminate = checked > 0 && checked < checks.length; }
 }
 
+// Case à cocher d'un sous-groupe (issue #517, point 4) : coche/décoche
+// toutes ses lignes, puis répercute sur la case du groupe (état
+// "partiellement coché" compris, exDrillUpdateGroupCheck ci-dessus).
+function exDrillToggleSub(subId, checked) {
+  document.querySelectorAll(`.ex-drill-check[data-subgroup="${subId}"]`).forEach(c => c.checked = checked);
+  const info = _exSubGroupIdToName[subId];
+  if (info) exDrillUpdateGroupCheck(info.groupId);
+  exDrillUpdateCount();
+}
+
+function exDrillUpdateSubCheck(subId) {
+  const checks = document.querySelectorAll(`.ex-drill-check[data-subgroup="${subId}"]`);
+  const checked = Array.from(checks).filter(c => c.checked).length;
+  const cb = document.getElementById(subId);
+  if (cb) { cb.checked = checked > 0 && checked === checks.length; cb.indeterminate = checked > 0 && checked < checks.length; }
+}
+
 function exDrillUpdateCount() {
   const checks = document.querySelectorAll(".ex-drill-check:checked");
   const total  = document.querySelectorAll(".ex-drill-check").length;
@@ -721,7 +886,115 @@ function exDrillUpdateCount() {
   const btn    = document.getElementById("ex-drill-btn");
   if (count) count.textContent = t("exercices.drill_selection", {sel: checks.length, total});
   if (btn)   btn.disabled = checks.length === 0;
+  _exRangerUpdateButton();
 }
+
+// ── Panneau "Ranger" (sous-groupes, issue #517) ─────────────────────────────
+// Le bouton n'est actif que si au moins une ligne est cochée ET que toutes
+// les lignes cochées sont du même groupe (point A.1 de l'issue) ; sinon
+// grisé, avec la raison au survol.
+function _exRangerSelection() {
+  const checks = Array.from(document.querySelectorAll(".ex-drill-check:checked"));
+  const ids = checks.map(c => c.dataset.id);
+  const items = ids.map(id => _exMesLignes.find(l => l.id === id)).filter(Boolean);
+  if (!items.length) return { ids: [], groupe: null, items: [] };
+  const groupes = new Set(items.map(l => l.nom || "?"));
+  return { ids, groupe: groupes.size === 1 ? [...groupes][0] : null, items };
+}
+
+function _exRangerUpdateButton() {
+  const btn = document.getElementById("ex-drill-ranger-btn");
+  if (!btn) return;
+  const { ids, groupe } = _exRangerSelection();
+  btn.disabled = !ids.length || groupe === null;
+  btn.title = !ids.length
+    ? t("exercices.ranger.raison_aucune")
+    : (groupe === null ? t("exercices.ranger.raison_groupes_differents") : "");
+}
+
+let _exRangerIds = [];
+
+function exOuvrirRangerPanel() {
+  const { ids, groupe, items } = _exRangerSelection();
+  if (!ids.length || groupe === null) return;
+  _exRangerIds = ids;
+  const input = document.getElementById("ex-ranger-input");
+  if (input) input.value = "";
+  // Sous-groupes déjà existants de CE groupe (hors "Non rangées"), à
+  // choisir d'un clic — ordre alphabétique (point 2 de l'issue).
+  const existants = [...new Set(
+    _exMesLignes.filter(l => (l.nom || "?") === groupe && l.sousgroupe).map(l => l.sousgroupe)
+  )].sort((a, b) => a.localeCompare(b));
+  const wrap = document.getElementById("ex-ranger-existants");
+  if (wrap) {
+    wrap.innerHTML = "";
+    existants.forEach(nom => {
+      const b = document.createElement("button");
+      b.className = "btn";
+      b.style.cssText = "flex:0 0 auto; width:auto; margin:0; background:#16213e; color:#e0e0e0; border:1px solid #0f3460;";
+      b.textContent = nom;
+      b.onclick = () => exRangerValider(nom);
+      wrap.appendChild(b);
+    });
+  }
+  // "Retirer du sous-groupe" seulement si au moins une ligne cochée est
+  // déjà rangée (point 2 de l'issue).
+  const retirerBtn = document.getElementById("ex-ranger-retirer-btn");
+  if (retirerBtn) retirerBtn.style.display = items.some(l => l.sousgroupe) ? "" : "none";
+  document.getElementById("ex-ranger-overlay").classList.add("open");
+  setTimeout(() => input?.focus(), 50);
+}
+
+function exRangerFermer() {
+  document.getElementById("ex-ranger-overlay").classList.remove("open");
+}
+
+// nomForce : nom choisi d'un clic sur un sous-groupe déjà existant — sinon
+// le contenu du champ texte (curseur dedans, Entrée valide, voir le
+// gestionnaire "keydown" délégué plus bas).
+function exRangerValider(nomForce) {
+  const input = document.getElementById("ex-ranger-input");
+  const nom = (nomForce !== undefined ? nomForce : (input?.value || "")).trim();
+  if (!nom) return;
+  _exRangerEnvoyer(nom);
+}
+
+function exRangerRetirer() {
+  _exRangerEnvoyer(null);
+}
+
+function _exRangerEnvoyer(sousgroupe) {
+  const ids = _exRangerIds;
+  exRangerFermer();
+  // Décoche immédiatement ces lignes (point 2 de l'issue, "pour enchaîner
+  // avec le lot suivant") — la liste sera redessinée au même endroit par
+  // la réponse "app_state" qui suit (socket.on("app_state") existant,
+  // app.js), en conservant cet état décoché : exRenderMesLignes capture
+  // toujours la sélection depuis le DOM AVANT de reconstruire, voir
+  // _exCaptureSelectionState.
+  document.querySelectorAll(".ex-drill-check").forEach(c => {
+    if (ids.includes(c.dataset.id)) c.checked = false;
+  });
+  document.querySelectorAll(".ex-drill-sub-check").forEach(cb => exDrillUpdateSubCheck(cb.id));
+  document.querySelectorAll(".ex-drill-group-check").forEach(cb => exDrillUpdateGroupCheck(cb.id));
+  exDrillUpdateCount();
+  socket.emit("exercice_sousgroupe_set", { ligne_ids: ids, sousgroupe });
+}
+
+// Entrée dans le champ de nom = valider (délégué, pas besoin que l'élément
+// existe déjà au moment où ce script s'exécute).
+document.addEventListener("keydown", (e) => {
+  if (!e.target || e.target.id !== "ex-ranger-input") return;
+  if (e.key === "Enter") { e.preventDefault(); exRangerValider(); }
+});
+
+socket.on("exercice_sousgroupe_error", (data) => {
+  const code = data && data.code;
+  const msg = code === "nom_invalide"
+    ? t("exercices.ranger.erreur_nom")
+    : t("exercices.ranger.erreur_selection");
+  afficherToast(msg, "error");
+});
 
 // Case « Jouer en priorité les lignes ratées » (issue #443) — décochée par
 // défaut, mémorisée côté serveur dans data/config.json (drill_prioritize_missed,

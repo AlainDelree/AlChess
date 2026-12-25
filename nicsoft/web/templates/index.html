@@ -1646,6 +1646,8 @@
   <!-- Barre drill compacte -->
   <div id="ex-drill-bar" class="ex-drill-bar">
     <span id="ex-drill-count" class="ex-drill-count"></span>
+    <button id="ex-drill-ranger-btn" class="btn" style="flex:0 0 auto; width:auto; margin:0;"
+      disabled onclick="exOuvrirRangerPanel()" data-i18n="exercices.ranger.btn">📁 Ranger</button>
     <button class="btn ex-drill-btn-menu" data-action="back">← Menu</button>
     <button class="btn" onclick="exOpenWeakpoints()" data-i18n="exercices.points_faibles.btn">📊 Mes statistiques</button>
     <label class="ex-drill-priority" data-i18n-title="exercices.drill.priorite_title" title="Les lignes et positions que vous ratez le plus souvent reviennent plus souvent, mais jamais seules — et tout redevient normal dès que vous les réussissez plusieurs fois de suite.">
@@ -3145,6 +3147,29 @@
       <button id="modal-btn-blanc" class="btn btn-warning" style="min-width:12.5rem;" onclick="fermerModal(); sendAction({type:'abandonner', couleur:'blanc'})" data-i18n="modal.blancs_abandonnent">⚐ Blancs abandonnent</button>
       <button id="modal-btn-noir"  class="btn btn-warning" style="min-width:12.5rem;" onclick="fermerModal(); sendAction({type:'abandonner', couleur:'noir'})" data-i18n="modal.noirs_abandonnent">⚐ Noirs abandonnent</button>
       <button class="btn btn-continuer" style="min-width:12.5rem;" onclick="fermerModal()" data-i18n="modal.annuler">Annuler</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Panneau "Ranger" (sous-groupes "Mes lignes", issue #517) ──
+     Ouvert par exOuvrirRangerPanel() : nom libre (esc()/textContent
+     partout, jamais dans un id de page ni un onclick), sous-groupes déjà
+     existants du groupe sélectionné à choisir d'un clic, "Retirer du
+     sous-groupe" si au moins une ligne cochée est déjà rangée. -->
+<div id="ex-ranger-overlay" class="pe-overlay" onclick="if (event.target === this) exRangerFermer();">
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="ex-ranger-titre" style="max-width:26rem;">
+    <h2 id="ex-ranger-titre" data-i18n="exercices.ranger.titre">Ranger dans un sous-groupe</h2>
+    <input type="text" id="ex-ranger-input" maxlength="60" class="cfg-input"
+      data-i18n-placeholder="exercices.ranger.placeholder" placeholder="Nom du sous-groupe"
+      style="width:100%; box-sizing:border-box; margin-bottom:0.75rem;">
+    <div id="ex-ranger-existants" style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.75rem; justify-content:center;"></div>
+    <div style="display:flex; flex-wrap:wrap; gap:0.5rem; justify-content:center;">
+      <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto; margin:0;"
+        onclick="exRangerValider()" data-i18n="exercices.ranger.valider">Valider</button>
+      <button id="ex-ranger-retirer-btn" class="btn" style="flex:0 0 auto; width:auto; margin:0; background:#5a2a2a; color:#fff; display:none;"
+        onclick="exRangerRetirer()" data-i18n="exercices.ranger.retirer">Retirer du sous-groupe</button>
+      <button id="ex-ranger-cancel-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto; margin:0;"
+        onclick="exRangerFermer()" data-i18n="modal.annuler">Annuler</button>
     </div>
   </div>
 </div>

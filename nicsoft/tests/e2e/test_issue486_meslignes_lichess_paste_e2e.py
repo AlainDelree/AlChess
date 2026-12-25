@@ -380,9 +380,12 @@ def test_numero_de_ligne_affiche_repris_dans_event_quand_plusieurs_lignes(at_mes
 # ── Gardes statiques (infobulle, adresse fixe, boutons Jouer protégés) ──────
 
 def test_infobulle_ctrl_clic_presente_sur_la_carte():
+    # Construction de la carte extraite dans _exBuildLigneCard (issue #517,
+    # sous-groupes "Mes lignes") — le comportement est inchangé, seul son
+    # emplacement textuel a bougé.
     js = _app_js()
-    func = js[js.index("function exRenderMesLignes"):]
-    func = func[:func.index("\nfunction exDrillToggleGroup")]
+    func = js[js.index("function _exBuildLigneCard"):]
+    func = func[:func.index("\nfunction _exBuildSousGroupeBlock")]
     assert 'card.title = t("exercices.carte.lichess_ctrl_clic")' in func
 
 
@@ -400,8 +403,11 @@ def test_boutons_jouer_toujours_proteges_par_leur_propre_stoppropagation():
     gestionnaire de carte, qui reste un ancêtre en phase bulles : garanti
     par ce stopPropagation (inchangé par #486), jamais exécuté ici pour ne
     pas lancer une vraie session dans la page e2e partagée."""
+    # Construction de la carte extraite dans _exBuildLigneCard (issue #517,
+    # sous-groupes "Mes lignes") — le comportement est inchangé, seul son
+    # emplacement textuel a bougé.
     js = _app_js()
-    func = js[js.index("function exRenderMesLignes"):]
-    func = func[:func.index("\nfunction exDrillToggleGroup")]
+    func = js[js.index("function _exBuildLigneCard"):]
+    func = func[:func.index("\nfunction _exBuildSousGroupeBlock")]
     assert "onclick=\"event.stopPropagation(); _exColor='white'; exLancer(" in func
     assert "onclick=\"event.stopPropagation(); _exColor='black'; exLancer(" in func
