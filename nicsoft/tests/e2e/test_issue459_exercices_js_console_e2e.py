@@ -153,6 +153,9 @@ refermé, retour à l'écran menu.
 
 Lancer : pytest nicsoft/tests/e2e/test_issue459_exercices_js_console_e2e.py -v
 """
+import io
+
+import chess.pgn
 import pytest
 
 from nicsoft import config
@@ -1130,6 +1133,42 @@ def _open_finales_onglets(page):
         "() => document.querySelectorAll('#finale-board .finale-coup-du').length"
     ) == 2
 
+    # Issue #516, partie A : bouton « Copier » — actif dès qu'au moins un
+    # coup est joué (ici coups_avant+2 coups déjà affichés, voir plus
+    # haut), jamais avant (voir plus bas, scénario finale_np, pour le cas
+    # "aucun coup" avec bouton grisé). Même mécanisme clipboard que
+    # Laboratoire/retranscription (grant_permissions + clipboard.readText).
+    # Le texte reçu doit être un PGN valide, reconstruit server-side par
+    # python-chess (core/game_manager_modes/finales.py::
+    # _construire_pgn_copie, jamais une lecture de l'écran) : relu ICI MÊME
+    # par python-chess (chess.pgn.read_game), la position finale obtenue
+    # doit retomber exactement sur celle affichée (_chessInstance.fen()).
+    assert not page.locator("#finale-copier-btn").is_disabled()
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.evaluate("() => navigator.clipboard.writeText('')")
+    page.locator("#finale-copier-btn").click()
+    page.wait_for_function(
+        "async () => (await navigator.clipboard.readText()).length > 0", timeout=5000,
+    )
+    pgn_copie = page.evaluate("() => navigator.clipboard.readText()")
+    assert page.evaluate(
+        "() => document.getElementById('toast').classList.contains('show') "
+        "&& document.getElementById('toast').textContent === t('finales.playing.pgn_copie')"
+    ), pgn_copie
+    assert "e.p." not in pgn_copie, pgn_copie  # jamais la marque écran, voir san_ep()
+    game_copie = chess.pgn.read_game(io.StringIO(pgn_copie))
+    assert game_copie is not None, pgn_copie
+    assert game_copie.headers["White"] == "Alain", pgn_copie  # Alain joue les Blancs ici
+    assert game_copie.headers["Black"] == "Ordinateur", pgn_copie
+    board_copie = game_copie.end().board()
+    # Comparaison sur le placement des pièces + le trait seulement (jamais
+    # la chaîne FEN entière) : chess.js (_chessInstance) et python-chess
+    # n'ont aucune raison de formater identiquement le compteur de demi-
+    # coups/les droits au roque absents, non pertinent ici.
+    fen_affichee = page.evaluate("() => _chessInstance.fen()").split(" ")
+    assert board_copie.board_fen() == fen_affichee[0], pgn_copie
+    assert ("w" if board_copie.turn else "b") == fen_affichee[1], pgn_copie
+
     # Issue #505, point A : un "finale_etat" TARDIF pour la MÊME position
     # (fen inchangée — ex. le verdict d'un coup refusé en répétition
     # guidée, calculé en arrière-plan, voir _RepetitionVerdictCoordinator)
@@ -1444,6 +1483,30 @@ def _open_finale_np_onglets(page):
     page.locator("#finale-np-nav-fin").click()
     page.wait_for_function("() => _npData.ply === 4", timeout=5000)
 
+    # Issue #516, point 6 : après un « redémarrage » simulé (page.reload()
+    # interdit ici — une seconde session socket.io, voir test_issue439 et
+    # CLAUDE.md — seul `_npImportOverride` revient à `null`, sa valeur
+    # initiale à un vrai chargement de page) : l'état RÉEL du serveur est
+    # rejoué via le MÊME évènement que la reconnexion (server.py::
+    # on_connect, branche "finale_np", `emit("app_state", {"state":
+    # "finale_np", **finale_np.etat_ecran()})`) — ici `_npData` lui-même,
+    # déjà synchronisé avec ce même état serveur. La partie déjà choisie
+    # (`_npData.partie_index` non nul) doit rester affichée — jamais le
+    # panneau d'import qui la masquerait (avant le correctif,
+    # `_npData.parties` restant rempli après un choix, ce panneau se
+    # rouvrait à tort).
+    page.evaluate(
+        "() => { _npImportOverride = null; "
+        "const data = Object.assign({}, _npData, {state: 'finale_np'}); "
+        "socket.listeners('app_state').forEach(h => h(data)); }"
+    )
+    assert page.evaluate(
+        "() => document.getElementById('finale-np-import-panel').style.display"
+    ) == "none"
+    assert page.evaluate(
+        "() => document.getElementById('finale-np-position-panel').style.display"
+    ) != "none"
+
     # 6. « Jouer cette position » (point 10/11) : lancée SANS l'enregistrer,
     #    nom "Position importée" (data.nom_key, jamais data.nom) — fait
     #    AVANT le test de position illégale ci-dessous, qui repose à la
@@ -1570,6 +1633,16 @@ def _open_finale_np_tirage_onglets(page):
     page.wait_for_function(
         "() => _npData.tirage.stockfish.camp_alain_pref === 'noirs'", timeout=5000,
     )
+    # Issue #512/#516, point 5 : « Trait » suit toujours « Je joue » tant
+    # qu'il n'a jamais été changé à la main (trait_pref === "camp", valeur
+    # par défaut) — AUCUN des 3 boutons ne la représentant littéralement,
+    # celui de la couleur RÉSOLUE (ici "noirs", = camp_alain_pref) doit
+    # être affiché sélectionné (avant le correctif : aucun des 3 ne
+    # l'était jamais).
+    assert page.evaluate("() => _npData.tirage.stockfish.trait_pref") == "camp"
+    assert page.locator('[data-action="finale_np_tirage_trait"][data-trait="noirs"]').evaluate(
+        "el => el.classList.contains('selected')"
+    )
     page.locator('[data-action="finale_np_tirage_trait"][data-trait="blancs"]').click()
     page.wait_for_function(
         "() => _npData.tirage.stockfish.trait_pref === 'blancs'", timeout=5000,
@@ -1642,11 +1715,36 @@ def _open_finale_np_tirage_onglets(page):
     titre = page.evaluate("() => document.getElementById('finale-playing-titre').textContent")
     assert "Stockfish" in titre, titre
 
+    # Issue #516, partie A : le bouton « Copier » suit exactement le nombre
+    # de coups déjà affichés, y compris à l'étape « Position au hasard »
+    # (ETAPES_PARTIE_PURE, jamais spécial-casée dans finaleCopierPgn/
+    # app_finales.js) — ici juste après le tirage, 0 ou 1 coup déjà joué
+    # selon le trait tiré, jamais présumé dans un sens ou l'autre.
+    assert page.locator("#finale-copier-btn").is_disabled() == (
+        page.evaluate("() => (_finaleLastEtat.coups || []).length") == 0
+    )
+
     # 5. « Autre position » : nouveau tirage SANS perdre l'écran (même
     #    réussite déterministe, point 14).
+    # Issue #516, point 8 (instabilité #514) : le bouton est DÉJÀ actif
+    # avant même que le clic n'ait atteint le serveur (le passage à
+    # `disabled` n'arrive qu'au prochain "finale_etat" réellement reçu,
+    # voir app_finales.js) — attendre seulement `!disabled` pouvait donc
+    # réussir tout de suite, sans qu'aucun tirage n'ait eu lieu, avant que
+    # le VRAI état du serveur ne remplace celui fabriqué par cette fonction
+    # elle-même aux étapes précédentes. Un écouteur supplémentaire compte
+    # ici les "finale_etat" RÉELLEMENT reçus (événement socket.io, jamais
+    # les évènements fabriqués de l'étape 5b ci-dessous, qui rejouent les
+    # écouteurs déjà enregistrés via `socket.listeners(...).forEach(...)` —
+    # ce compteur serait donc aussi incrémenté par eux, mais seulement
+    # après cette attente, qui a déjà cessé de le consulter) — preuve
+    # explicite qu'un évènement serveur est arrivé depuis le clic, combinée
+    # à `!disabled` pour s'assurer que c'est bien celui de FIN de tirage.
+    page.evaluate("() => { window.__ap_etat_count = 0; socket.on('finale_etat', () => { window.__ap_etat_count++; }); }")
     page.locator('#finale-tirage-autre-btn').click()
     page.wait_for_function(
-        "() => !document.getElementById('finale-tirage-autre-btn').disabled", timeout=10000,
+        "() => window.__ap_etat_count >= 1 "
+        "&& !document.getElementById('finale-tirage-autre-btn').disabled", timeout=10000,
     )
     assert page.evaluate("() => document.getElementById('screen-finale-playing').style.display") != "none"
 

@@ -44,8 +44,18 @@ function finaleNpRender(data) {
     _npVerdict = undefined;
   }
 
+  // Issue #516, point 6 : une partie DÉJÀ CHOISIE (data.partie_index non
+  // null, voir finale_np.py::finale_np_choisir_partie) ne doit plus jamais
+  // rouvrir ce panneau toute seule — seul `_npData.parties.length > 0` SANS
+  // choix encore fait (juste après l'import, avant tout clic sur une
+  // partie de la liste) doit le faire. Sans cette garde, un rechargement de
+  // page (où `_npImportOverride` revient à `null`, sa valeur initiale)
+  // rouvrait à tort le panneau d'import par-dessus la position déjà
+  // choisie, qui restait cachée jusqu'à « Annuler » — alors que
+  // `_npData.parties` reste rempli tant que l'import texte n'est pas
+  // réinitialisé, même une fois une partie choisie.
   const vueImport = _npImportOverride === true
-    || (_npImportOverride !== false && (_npData.parties || []).length > 0);
+    || (_npImportOverride !== false && (_npData.parties || []).length > 0 && _npData.partie_index == null);
   // Issue #512, point 1 : la position posée reste masquée tant que le
   // panneau d'import OU celui de tirage est ouvert (jamais les deux en
   // même temps en pratique, voir finaleNpOuvrirImport/finaleNpOuvrirTirage
@@ -350,8 +360,19 @@ function _npRenderTirage(data) {
   ["blancs", "noirs", "hasard"].forEach((camp) => {
     document.getElementById("finale-np-tirage-camp-" + camp)?.classList.toggle("selected", reglages.camp_alain_pref === camp);
   });
+  // Issue #516, point 5 : "camp" (= « suit Je joue », valeur par défaut —
+  // voir finaleNpTirageSetCamp) n'est représenté par AUCUN des 3 boutons
+  // "Trait" ci-dessous, qui restaient tous les trois non sélectionnés à
+  // l'ouverture du formulaire/après "Remettre à zéro"/après un clic sur
+  // "Je joue". Affichage SEUL corrigé ici (jamais trait_pref lui-même,
+  // qui reste "camp" tel quel — le tirage n'est pas touché) : le bouton
+  // réellement sélectionné suit la couleur RÉSOLUE, "camp" valant alors
+  // camp_alain_pref (toujours "blancs"/"noirs" dans ce cas, jamais
+  // "hasard" — voir finaleNpTirageSetCamp, qui force trait_pref à
+  // "hasard" plutôt que "camp" dès que "Je joue" lui-même vaut "hasard").
+  const traitEffectif = reglages.trait_pref === "camp" ? reglages.camp_alain_pref : reglages.trait_pref;
   ["blancs", "noirs", "hasard"].forEach((trait) => {
-    document.getElementById("finale-np-tirage-trait-" + trait)?.classList.toggle("selected", reglages.trait_pref === trait);
+    document.getElementById("finale-np-tirage-trait-" + trait)?.classList.toggle("selected", traitEffectif === trait);
   });
 
   // Point 2 : libellés différents selon la méthode — mêmes boutons,

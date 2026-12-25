@@ -2886,8 +2886,17 @@
 
       <!-- Coups : hauteur limitée, défilement interne (finale-moves-list,
            main.css) qui suit le dernier coup — rien après elle dans cette
-           carte, donc jamais de déplacement au fil de la partie. -->
-      <h3 id="finale-moves-title" class="finale-section-title" data-i18n="finales.h2.coups">Coups</h3>
+           carte, donc jamais de déplacement au fil de la partie.
+           « Copier » (issue #516, partie A) : à droite du titre, même
+           ligne — ne déplace rien, ne réduit pas la liste (voir
+           .finale-moves-header, main.css). Grisé tant qu'aucun coup n'est
+           joué (voir socket.on("finale_etat"), app_finales.js) — valeur
+           par défaut ici pour qu'il ne clignote jamais "actif" avant le
+           premier finale_etat. -->
+      <div class="finale-moves-header">
+        <h3 id="finale-moves-title" class="finale-section-title" data-i18n="finales.h2.coups">Coups</h3>
+        <button id="finale-copier-btn" class="btn" style="flex:0 0 auto; width:auto;" onclick="finaleCopierPgn()" disabled data-i18n-title="finales.btn.copier_titre" data-i18n="finales.btn.copier">📋 Copier</button>
+      </div>
       <div id="finale-moves-list" class="finale-moves-list"></div>
     </div>
 

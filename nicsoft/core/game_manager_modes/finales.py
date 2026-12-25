@@ -58,7 +58,11 @@ from nicsoft.modes.finales import (
 )
 from nicsoft.modes.finales.finale_adversaire_varie import choisir_coup_adversaire_varie
 from nicsoft.modes.finales.finales import add_finale, get_finales, get_finale_by_id, fusionner_mats_fournis
-from nicsoft.modes.finales.finale_partie import PartieFinale, etat_fin_partie, nouvelle_partie
+from nicsoft.modes.finales.finale_partie import (
+    PartieFinale, etat_fin_partie, nouvelle_partie,
+    RAISON_ECHEC_ET_MAT, RAISON_PAT, RAISON_MATERIEL_INSUFFISANT,
+    RAISON_TRIPLE_REPETITION, RAISON_75_COUPS, RAISON_PROMOTION,
+)
 from nicsoft.niclink.nl_exceptions import ExitNicLink
 
 # Étapes d'entraînement (issue #496 pour les deux premières, #500 pour les
@@ -1263,6 +1267,134 @@ def _lancer_tirage_autre(ctx: dict) -> None:
     threading.Thread(target=_calculer, daemon=True, name="finale_tirage_worker").start()
 
 
+# ── Issue #516, partie A : bouton « Copier » (PGN complet de la partie en
+# cours) ──────────────────────────────────────────────────────────────────
+
+# Libellés FRANÇAIS des raisons de "coup_du" (PartieFinale.coup_du, voir
+# finale_coup_du.py) — même mots que l'infobulle déjà affichée à l'écran
+# (_finaleRaisonCoupDuKey/feedback.*/finales.coup_du.raison.*,
+# app_finales.js), copiés ici tels quels plutôt que traduits dans les 3
+# langues : un commentaire PGN est un texte unique, pas une étiquette
+# d'interface (règle i18n — data-i18n/t() — qui ne s'applique qu'à ce qui
+# est affiché à l'écran, jamais au contenu d'un fichier exporté). Choix
+# CCL, le plus simple en cas de doute (voir rapport de clôture).
+_RAISON_COUP_DU_FR = {
+    "imprecision": "Imprécision",
+    "erreur": "Erreur",
+    "gaffe": "Gaffe",
+    "gagnant_mais_inutile": "Gagnant mais inutile",
+}
+
+# Raisons de fin qui correspondent à une VRAIE conclusion de partie (voir
+# _pgn_resultat ci-dessous) — RAISON_FIN_LIGNE (démonstration/répétition,
+# finale_demo_session.py/finale_repetition.py : la recette s'arrête sans
+# qu'aucune de ces raisons ne soit jamais produite) n'y figure JAMAIS : la
+# ligne qui s'arrête ne conclut pas la partie d'échecs elle-même, contrairement
+# à "fin" posé par PartieFinale pour les raisons listées ici — Résultat PGN
+# "*" dans ce cas, comme une partie réellement non terminée.
+_RAISONS_FIN_REELLES = frozenset({
+    RAISON_ECHEC_ET_MAT, RAISON_PAT, RAISON_MATERIEL_INSUFFISANT,
+    RAISON_TRIPLE_REPETITION, RAISON_75_COUPS, RAISON_PROMOTION,
+    RAISON_NULLE_CINQUANTE_ACCEPTEE,
+})
+
+
+def _pgn_resultat(fin: dict | None) -> str:
+    """Étiquette PGN "Result" — "*" si la partie n'est pas finie OU si
+    `fin` ne vient que d'une fin de LIGNE (voir _RAISONS_FIN_REELLES
+    ci-dessus), sinon "1-0"/"0-1"/"1/2-1/2" selon "gagnant" (None = nulle,
+    y compris la nulle des 50 coups acceptée et toute fin "dure" sans
+    vainqueur — mat/pat/matériel insuffisant/triple répétition/75 coups)."""
+    if not fin or fin.get("raison") not in _RAISONS_FIN_REELLES:
+        return "*"
+    gagnant = fin.get("gagnant")
+    if gagnant == "blancs":
+        return "1-0"
+    if gagnant == "noirs":
+        return "0-1"
+    return "1/2-1/2"
+
+
+def _pgn_source_active(session: dict):
+    """Objet actif de la session — jamais plus d'un des trois à la fois
+    (voir docstring de module) : "partie" couvre aussi bien la partie
+    libre que « Position au hasard » qu'une position tirée ET la
+    répétition sans filet APRÈS son écart (_rep_overlay_libre, voir
+    _etat_unifie) — tous construits sur une vraie PartieFinale. Retourne
+    (fen_depart, board, camp_alain, fin, coup_du) — `coup_du`, de même
+    longueur que `board.move_stack`, vaut toujours une liste de None pour
+    une démonstration/une répétition (aucun jugement "coup que j'aurais dû
+    jouer" n'y existe, voir finale_coup_du.py, propre à la partie libre)."""
+    partie = session.get("partie")
+    if partie is not None:
+        return partie.fen_depart, partie.board, partie.camp_alain, partie.fin, partie.coup_du
+    rep = session.get("repetition")
+    if rep is not None:
+        coup_du = [None] * len(rep.board.move_stack)
+        return rep.board_depart.fen(), rep.board, rep.camp_alain, rep.fin, coup_du
+    demo = session.get("demo")
+    if demo is not None:
+        coup_du = [None] * len(demo.board.move_stack)
+        return demo.board_depart.fen(), demo.board, demo.camp_alain, demo.fin, coup_du
+    return None
+
+
+def _construire_pgn_copie(session: dict, titre: str) -> str | None:
+    """PGN complet de la partie EN COURS (issue #516, partie A) —
+    construit avec python-chess SEUL (`nicsoft.engine.pgn_manager`, même
+    fonctions que Labo/retranscription, jamais le texte affiché à l'écran,
+    qui porte des marques non-PGN comme « e.p. », voir san_ep()) : position
+    de départ (SetUp/FEN, gérés par `chess.pgn.Game.setup()` — absents si
+    cette position est la position initiale normale), TOUS les coups
+    réellement joués (`board.move_stack`, y compris un coup hérité d'une
+    démonstration/d'un tirage, jamais ceux abandonnés par un retour en
+    arrière ou un essai refusé/annulé — voir docstring de PartieFinale/
+    SessionDemo/SessionRepetition), et, en commentaire après un coup fautif
+    de la partie libre, le "bon coup" et la raison déjà calculés par
+    finale_coup_du.py (`coup_du`, aucun nouveau calcul ici). `titre` : texte
+    déjà construit et traduit CÔTÉ ÉCRAN (app_finales.js, `_finaleNomOrigine`
+    — nom de la finale ou titre de la position tirée avec son objectif,
+    déjà dans la bonne langue), jamais recalculé ici : ce texte n'est pas
+    une étiquette d'interface mais une donnée métier (nom de la finale)
+    déjà résolue, qu'il serait absurde de retraduire côté serveur sans
+    connaître la langue active (choix CCL, voir rapport de clôture).
+    None si aucune des trois sessions n'est active (défensif — ne devrait
+    pas arriver, le bouton est grisé côté écran tant qu'aucun coup n'a été
+    joué)."""
+    source = _pgn_source_active(session)
+    if source is None:
+        return None
+    fen_depart, board, camp_alain, fin, coup_du = source
+    moves = list(board.move_stack)
+    if not moves:
+        return None
+    comments: list[str | None] = []
+    for i in range(len(moves)):
+        jugement = coup_du[i] if i < len(coup_du) else None
+        if jugement and jugement.get("coup_san"):
+            label = _RAISON_COUP_DU_FR.get(jugement.get("raison"), jugement.get("raison") or "")
+            comments.append(f"{jugement['coup_san']} — {label}")
+        else:
+            comments.append(None)
+
+    # Étiquette "Event" : jamais de guillemet/retour à la ligne, qui
+    # casserait la syntaxe PGN (`[Event "..."]`) — défensif seulement,
+    # `titre` vient toujours d'un texte i18n/nom de finale, jamais d'une
+    # saisie libre d'Alain.
+    titre_sain = (titre or "Finale").replace('"', "'").replace("\n", " ").replace("\r", " ").strip() or "Finale"
+    blancs, noirs = ("Alain", "Ordinateur") if camp_alain == chess.WHITE else ("Ordinateur", "Alain")
+    headers = {
+        "Event": titre_sain,
+        "White": blancs,
+        "Black": noirs,
+        "Result": _pgn_resultat(fin),
+    }
+
+    from nicsoft.engine.pgn_manager import build_game_from_moves, game_to_pgn_string
+    game = build_game_from_moves(headers=headers, moves=moves, comments=comments, start_fen=fen_depart)
+    return game_to_pgn_string(game)
+
+
 def _handle_finale_action(
     ctx: dict, action: dict, back_requested: threading.Event,
     en_reflexion: threading.Event, autre_finale_requested: threading.Event,
@@ -1578,6 +1710,17 @@ def _handle_finale_action(
                 # seulement, avant que la boucle principale ne reprenne
                 # l'attente d'un coup sur cette toute nouvelle partie.
                 vb.discard_pending_moves()
+    elif atype == "finale_copier_pgn":
+        # Bouton « Copier » (issue #516, partie A) : disponible dans toutes
+        # les étapes dès qu'au moins un coup est joué — jamais de condition
+        # sur en_reflexion/l'étape ici (lecture seule, aucun état modifié,
+        # contrairement à toutes les autres branches ci-dessus). `titre`
+        # absent/non une chaîne (défensif) : _construire_pgn_copie() retombe
+        # sur "Finale" plutôt que de planter.
+        with partie_lock:
+            pgn = _construire_pgn_copie(session, action.get("titre"))
+        if pgn:
+            send_event("finale_pgn_copie", {"pgn": pgn})
     vb.kill_switch.set()
 
 

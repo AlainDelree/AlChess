@@ -343,6 +343,15 @@ class PartieFinale:
         return (not self._camp_alain_base) if self.camps_inverses else self._camp_alain_base
 
     @property
+    def fen_depart(self) -> str:
+        """Position de DÉPART de la partie (avant tout coup, y compris
+        l'éventuel coup d'ouverture forcé de l'adversaire — voir
+        __init__/depuis_demo) — accesseur public de `_fen_depart` (issue
+        #516, construction du PGN copié, voir core/game_manager_modes/
+        finales.py), jamais modifié depuis l'extérieur."""
+        return self._fen_depart
+
+    @property
     def coups_herites(self) -> int:
         """Nombre de coups HÉRITÉS (issue #496, « Jouer à partir d'ici » ;
         réutilisé par la répétition sans filet, issue #500, point 16, pour
