@@ -171,7 +171,9 @@ def test_jamais_de_position_perdante_pour_alain():
     res = fsh.generer_position(
         MATERIEL_KQ, "hasard", "hasard", "camp", _wdl_fixe((100, 100, 800)), lambda b: None, max_essais=5,
     )
-    assert res["erreur"] == "impossible"
+    # Issue #514, point 2 : TOUTES les positions rencontrées sont perdantes
+    # pour Alain (WDL fixe) — code dédié, pas le générique "impossible".
+    assert res["erreur"] == "trop_desequilibre"
 
 
 def test_position_ecrasante_jamais_retenue_meme_en_hasard():
@@ -180,7 +182,9 @@ def test_position_ecrasante_jamais_retenue_meme_en_hasard():
         MATERIEL_KQ, "hasard", "hasard", "camp",
         _wdl_fixe((config.FINALE_STOCKFISH_SEUIL_ECRASANT, 10, 10)), lambda b: None, max_essais=5,
     )
-    assert res["erreur"] == "impossible"
+    # Issue #514, point 2 : TOUTES les positions rencontrées sont écrasantes
+    # (WDL fixe) — code dédié, pas le générique "impossible".
+    assert res["erreur"] == "trop_desequilibre"
 
 
 def test_resultat_voulu_avantage_exige_categorie_gagnant():
@@ -250,6 +254,41 @@ def test_trait_adversaire_joue_avant_alain():
     assert res["trait_depart"] == "noirs"
     board = chess.Board(res["fen"])
     assert board.turn == chess.WHITE
+
+
+# ── Issue #514, point 2 : code dédié "trop_desequilibre" ────────────────
+#
+# Distingue un échec dû au MATÉRIEL (toutes les positions valables
+# rencontrées étaient écrasantes ou perdantes pour Alain, quel que soit le
+# résultat visé) d'un échec dû à un réglage trop strict (resultat_voulu non
+# satisfait alors que des positions ni écrasantes ni perdantes existaient
+# bel et bien) — ce dernier reste "impossible", message inchangé.
+
+def test_trop_desequilibre_perdant_et_ecrasant_melanges():
+    """Un mélange de positions perdantes et écrasantes (jamais ni l'une ni
+    l'autre) donne aussi "trop_desequilibre" — le code ne dépend pas d'une
+    seule des deux causes."""
+    appels = {"n": 0}
+
+    def wdl_alterne(board):
+        appels["n"] += 1
+        return (100, 100, 800) if appels["n"] % 2 else (config.FINALE_STOCKFISH_SEUIL_ECRASANT, 10, 10)
+
+    random.seed(11)
+    res = fsh.generer_position(MATERIEL_KQ, "hasard", "hasard", "camp", wdl_alterne, lambda b: None, max_essais=10)
+    assert res["erreur"] == "trop_desequilibre"
+
+
+def test_resultat_voulu_trop_strict_reste_impossible_pas_trop_desequilibre():
+    """Point 2 : « dans les autres cas d'échec, message inchangé » — ici,
+    des positions NI écrasantes NI perdantes existent bien (catégorie
+    "nulle", WDL fixe), seul le résultat visé ("avantage", qui exige
+    "gagnant") les rejette : reste "impossible", jamais le nouveau code."""
+    random.seed(12)
+    res = fsh.generer_position(
+        MATERIEL_KQ, "hasard", "avantage", "camp", _wdl_fixe((500, 400, 100)), lambda b: None, max_essais=5,
+    )
+    assert res["erreur"] == "impossible"
 
 
 def test_wdl_retourne_est_du_point_de_vue_d_alain():

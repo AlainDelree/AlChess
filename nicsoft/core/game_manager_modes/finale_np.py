@@ -70,7 +70,14 @@ _np_lock = threading.Lock()
 # `_app_state` (voir `_tirage_valide` ci-dessous) garantissent qu'un
 # résultat arrivé après qu'Alain a quitté l'écran, placé des pièces ou
 # importé un PGN est ignoré (point 7).
-_MATERIEL_DEFAUT = {"tour": {"blancs": 1, "noirs": 0}}  # point 2 : une tour pour les Blancs
+_MATERIEL_DEFAUT_TABLES = {"tour": {"blancs": 1, "noirs": 0}}  # une tour pour les Blancs
+# Issue #514, point 2 : une tour seule (camp le plus faible réduit au roi
+# seul) échoue toujours avec Stockfish — l'estimation donne 1000/1000 pour
+# Alain et le tirage écarte volontairement les positions écrasantes (seuil
+# config.FINALE_STOCKFISH_SEUIL_ECRASANT). Matériel de départ dédié,
+# tour+pion contre tour (mesuré : réussite systématique) — les tables
+# gardent la tour seule ci-dessus, inchangée.
+_MATERIEL_DEFAUT_STOCKFISH = {"tour": {"blancs": 1, "noirs": 1}, "pion": {"blancs": 1, "noirs": 0}}
 _CAMP_PREF = ("blancs", "noirs", "hasard")
 _TRAIT_PREF = ("camp", "blancs", "noirs", "hasard")
 _RESULTAT_VOULU = {"tables": ("gagnant", "nulle", "hasard"), "stockfish": ("avantage", "equilibre", "hasard")}
@@ -78,12 +85,14 @@ _TIRAGE_ERREUR_CODES = (
     "materiel_invalide", "materiel_insuffisant", "impossible",
     "hors_connexion_trop_de_pieces", "service_indisponible",
     "temps_depasse", "annule", "stockfish_indisponible",
+    "trop_desequilibre",  # issue #514, point 2 — Stockfish seulement
 )
 
 
 def _tirage_reglages_defaut(methode: str) -> dict:
+    defaut = _MATERIEL_DEFAUT_STOCKFISH if methode == "stockfish" else _MATERIEL_DEFAUT_TABLES
     return {
-        "materiel": {k: dict(v) for k, v in _MATERIEL_DEFAUT.items()},
+        "materiel": {k: dict(v) for k, v in defaut.items()},
         "camp_alain_pref": "blancs",
         "trait_pref": "camp",
         "resultat_voulu": "hasard",
@@ -193,6 +202,22 @@ def finale_np_tirage_maj(action: dict) -> None:
         _tirage["methode"] = methode
         _tirage[methode] = reglages
         _tirage["erreur"] = None
+    set_app_state("finale_np", etat_ecran())
+
+
+def finale_np_tirage_annuler(action: dict | None = None) -> None:
+    """« Annuler » (bouton du panneau de tirage), ou l'ouverture d'un autre
+    panneau de cet écran (éditeur, import) pendant une recherche en cours
+    (issue #514, point 1) — réutilise tel quel le mécanisme d'annulation de
+    #513 (`_tirage_annuler_locked`, déjà écrit pour les DEUX méthodes
+    tables/Stockfish, voir finale_np_poser_fen/finale_np_import_texte) :
+    jeton bumpé, `en_cours`/`erreur` remis à zéro, réglages jamais touchés.
+    Un calcul déjà en vol constate alors, à son retour, un jeton périmé et
+    n'affiche ni n'applique jamais son résultat (ni message d'échec, ni
+    partie lancée) — « Tirer au hasard » redevient utilisable tout de suite
+    (`en_cours` remis à faux ici même si le fil en vol ne revient jamais)."""
+    with _np_lock:
+        _tirage_annuler_locked()
     set_app_state("finale_np", etat_ecran())
 
 

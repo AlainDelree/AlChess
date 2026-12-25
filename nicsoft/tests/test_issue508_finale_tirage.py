@@ -150,11 +150,18 @@ def _np_state_isolee(tmp_path, monkeypatch):
 
 # ── Réglages (points 1/2/4/6) ────────────────────────────────────────────
 
-def test_reglages_par_defaut_une_tour_blanche_pour_les_deux_methodes(_np_state_isolee):
+def test_reglages_par_defaut_tour_seule_tables_tour_et_pion_stockfish(_np_state_isolee):
+    """Issue #514, point 2 : une tour blanche seule (matériel de départ
+    historique, #512) échoue systématiquement avec Stockfish (estimation à
+    1000/1000, toujours écartée comme écrasante) — matériel de départ dédié
+    pour cette méthode désormais (tour+pion blancs contre tour noire),
+    tables inchangées."""
     etat = np_mod.tirage_etat()
     assert etat["methode"] == "tables"
     assert etat["tables"]["materiel"] == {"tour": {"blancs": 1, "noirs": 0}}
-    assert etat["stockfish"]["materiel"] == {"tour": {"blancs": 1, "noirs": 0}}
+    assert etat["stockfish"]["materiel"] == {
+        "tour": {"blancs": 1, "noirs": 1}, "pion": {"blancs": 1, "noirs": 0},
+    }
     assert etat["en_cours"] is False
 
 
@@ -527,6 +534,126 @@ def test_second_tirage_lance_avant_la_fin_du_premier_aboutit(_np_state_isolee, m
     # ci-dessus) n'a ni lancé de partie, ni laissé la moindre trace une
     # fois réveillé après coup : seul le 2e a pu aboutir.
     assert np_mod.tirage_etat()["en_cours"] is False
+    _arreter_finale()
+
+
+# ── Issue #514, point 1 : « Annuler » (bouton dédié) prévient le serveur ──
+#
+# Avant cette issue, finaleNpAnnulerTirage() (app_finale_np.js) ne faisait
+# que masquer le panneau CÔTÉ ÉCRAN — la recherche continuait en
+# arrière-plan et pouvait soit lancer une partie toute seule en cas de
+# succès, soit laisser son message d'échec attendre Alain à la réouverture.
+# finale_np_tirage_annuler() réutilise TEL QUEL le mécanisme d'annulation
+# de #513 (_tirage_annuler_locked, déjà testé ci-dessus pour l'éditeur/
+# l'import/quitter l'écran) — mêmes garanties, pour les deux méthodes.
+
+def test_annuler_tirage_qui_aurait_reussi_aucune_partie_lancee(_np_state_isolee, monkeypatch):
+    backend = _np_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn())
+    set_virtual_mode(True)
+    debloquer = threading.Event()
+
+    def generer_lent(*a, **k):
+        debloquer.wait(timeout=5.0)
+        return {"fen": chess.STARTING_FEN, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1}
+
+    monkeypatch.setattr(np_mod.finale_tablebase, "generer_position", generer_lent)
+    np_mod.finale_np_tirage_lancer()
+    assert _attendre(lambda: np_mod.tirage_etat()["en_cours"] is True)
+
+    np_mod.finale_np_tirage_annuler()
+    # « Tirer au hasard » redevient utilisable tout de suite — pas besoin
+    # d'attendre le réveil du fil (jamais rejoint, voir debloquer ci-dessous).
+    assert np_mod.tirage_etat()["en_cours"] is False
+    assert np_mod.tirage_etat()["erreur"] is None
+
+    debloquer.set()
+    time.sleep(0.2)
+    # Le résultat tardif (qui aurait réussi) n'a ni lancé de partie, ni
+    # affiché le moindre message.
+    assert _dernier_app_state(backend) is None or _dernier_app_state(backend)[0] != "finale_playing"
+    assert not _evenements(backend, "finale_np_erreur")
+    assert np_mod.tirage_etat()["erreur"] is None
+
+
+def test_annuler_tirage_qui_aurait_echoue_aucun_message(_np_state_isolee, monkeypatch):
+    debloquer = threading.Event()
+
+    def generer_lent(*a, **k):
+        debloquer.wait(timeout=5.0)
+        return {"erreur": "impossible"}
+
+    monkeypatch.setattr(np_mod.finale_tablebase, "generer_position", generer_lent)
+    np_mod.finale_np_tirage_lancer()
+    assert _attendre(lambda: np_mod.tirage_etat()["en_cours"] is True)
+
+    np_mod.finale_np_tirage_annuler()
+    assert np_mod.tirage_etat()["en_cours"] is False
+    assert np_mod.tirage_etat()["erreur"] is None
+
+    debloquer.set()
+    time.sleep(0.2)
+    # Le message d'échec tardif n'est jamais affiché — jeton déjà périmé à
+    # son retour (voir finale_np_tirage_lancer::_calculer).
+    assert np_mod.tirage_etat()["erreur"] is None
+
+
+def test_annuler_tirage_stockfish_reutilise_le_meme_mecanisme(_np_state_isolee, monkeypatch):
+    """Point 1 : « réutiliser le mécanisme d'annulation de #513, avec les
+    deux méthodes (tables et Stockfish) » — même garanties côté Stockfish,
+    réglages/méthode active conservés."""
+    np_mod.finale_np_tirage_maj({
+        "methode": "stockfish",
+        "materiel": {"tour": {"blancs": 1, "noirs": 1}, "pion": {"blancs": 1, "noirs": 0}},
+        "camp_alain_pref": "blancs", "trait_pref": "camp", "resultat_voulu": "hasard",
+    })
+    debloquer = threading.Event()
+
+    def generer_lent(*a, **k):
+        debloquer.wait(timeout=5.0)
+        return {"erreur": "impossible"}
+
+    monkeypatch.setattr(np_mod.finale_stockfish_hasard, "generer_position", generer_lent)
+    np_mod.finale_np_tirage_lancer()
+    assert _attendre(lambda: np_mod.tirage_etat()["en_cours"] is True)
+
+    np_mod.finale_np_tirage_annuler()
+    assert np_mod.tirage_etat()["en_cours"] is False
+    assert np_mod.tirage_etat()["erreur"] is None
+    assert np_mod.tirage_etat()["methode"] == "stockfish"
+    assert np_mod.tirage_etat()["stockfish"]["camp_alain_pref"] == "blancs"
+
+    debloquer.set()
+
+
+def test_reouverture_apres_annuler_nouveau_tirage_lance_avant_la_fin_de_l_ancien(_np_state_isolee, monkeypatch):
+    """Point 1 : « à la réouverture, les réglages sont conservés... et
+    "Tirer au hasard" est utilisable tout de suite » — un second tirage,
+    lancé avant que le premier (annulé par le bouton dédié, jamais fini
+    dans ce test) n'ait fini, aboutit normalement."""
+    backend = _np_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn())
+    set_virtual_mode(True)
+    _tirage_jamais_fini(monkeypatch)
+
+    np_mod.finale_np_tirage_maj({
+        "methode": "tables", "materiel": {"dame": {"blancs": 1, "noirs": 0}},
+        "camp_alain_pref": "noirs", "trait_pref": "camp", "resultat_voulu": "nulle",
+        "un_seul_coup": False, "mat_pas_avant_coups": 0,
+    })
+    np_mod.finale_np_tirage_lancer()
+    assert _attendre(lambda: np_mod.tirage_etat()["en_cours"] is True)
+
+    np_mod.finale_np_tirage_annuler()
+    assert np_mod.tirage_etat()["en_cours"] is False
+    assert np_mod.tirage_etat()["tables"]["camp_alain_pref"] == "noirs"  # réglages conservés
+
+    resultat = {"fen": chess.STARTING_FEN, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1}
+    monkeypatch.setattr(np_mod.finale_tablebase, "generer_position", lambda *a, **k: resultat)
+    np_mod.finale_np_tirage_lancer()  # avant la fin du 1er tirage (jamais fini)
+    assert _attendre(
+        lambda: _dernier_app_state(backend) is not None and _dernier_app_state(backend)[0] == "finale_playing"
+    )
     _arreter_finale()
 
 

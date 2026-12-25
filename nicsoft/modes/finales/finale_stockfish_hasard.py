@@ -221,6 +221,13 @@ def generer_position(
     pieces = ft._pieces_liste(materiel)
     debut = time.monotonic()
     timeout_global = max_essais * config.FINALE_STOCKFISH_GENERATION_TEMPS_S
+    # Issue #514, point 2 : au moins une position jugée NI écrasante NI
+    # perdante pour Alain rencontrée au fil des essais (avant le filtre
+    # resultat_voulu) — si aucune ne l'a jamais été, l'échec final vient du
+    # MATÉRIEL lui-même (trop déséquilibré pour cette méthode), pas d'un
+    # réglage trop strict : message dédié plutôt que le générique
+    # "impossible" (voir le `return` final).
+    vu_non_ecrasant_non_perdant = False
 
     for essai in range(1, max_essais + 1):
         if time.monotonic() - debut > timeout_global:
@@ -264,6 +271,7 @@ def generer_position(
             continue
         if position_ecrasante(info["gain"], info["perte"]):
             continue
+        vu_non_ecrasant_non_perdant = True
         if resultat_voulu == "avantage" and info["categorie"] != "gagnant":
             continue
         if resultat_voulu == "equilibre" and info["categorie"] != "nulle":
@@ -282,6 +290,17 @@ def generer_position(
             "fen_avant_premier_coup_force": fen_avant_premier_coup_force,
         }
 
+    if not vu_non_ecrasant_non_perdant:
+        # Issue #514, point 2 : toutes les positions valables rencontrées
+        # étaient écrasantes ou perdantes pour Alain — le matériel choisi
+        # est trop déséquilibré pour cette méthode, quel que soit le
+        # résultat visé.
+        return {
+            "erreur": "trop_desequilibre",
+            "message": "Matériel trop déséquilibré pour cette méthode (estimation Stockfish) — "
+                        "ajoutez des pièces au camp le plus faible, ou utilisez la méthode avec les tables.",
+            "essais": max_essais,
+        }
     return {
         "erreur": "impossible",
         "message": "Impossible de générer une position valable avec ce matériel et ces réglages (estimation Stockfish).",

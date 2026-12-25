@@ -92,6 +92,16 @@ function finaleNpPlacerPieces() {
     _npTirageOuvert = false;
     sendAction({ type: "finale_np_poser_fen", fen: fen });
   }, fenActuelle);
+  // Issue #514, point 1 : ouvrir l'éditeur annule toujours un tirage en
+  // vol, SANS condition sur `_npData.tirage.en_cours` ici — juste après un
+  // clic sur « Tirer au hasard », `_npData` peut encore refléter l'état
+  // D'AVANT ce clic (confirmation serveur pas encore reçue) : une garde
+  // conditionnelle manquait alors la recherche tout juste lancée (constaté
+  // par un vrai clic enchaîné Lancer→Placer les pièces : le message
+  // d'échec restait affiché). Sans effet quand aucun tirage n'est en vol
+  // (même mécanisme déjà inconditionnel sur finale_np_poser_fen/
+  // finale_np_import_texte depuis #508/#513).
+  sendAction({ type: "finale_np_tirage_annuler" });
 }
 
 // Issue #512, point 1 : « Importer un PGN »/« Tirer au hasard » sont
@@ -102,6 +112,10 @@ function finaleNpPlacerPieces() {
 function finaleNpOuvrirImport() {
   _npImportOverride = true;
   _npTirageOuvert = false;
+  // Issue #514, point 1 : annule toujours un tirage en vol — voir
+  // finaleNpPlacerPieces ci-dessus (même raison, aucune condition sur
+  // `_npData.tirage.en_cours`).
+  sendAction({ type: "finale_np_tirage_annuler" });
   finaleNpRender(_npData);
 }
 
@@ -143,6 +157,14 @@ function finaleNpOuvrirTirage() {
 
 function finaleNpAnnulerTirage() {
   _npTirageOuvert = false;
+  // Issue #514, point 1 : prévenir le serveur — jusqu'ici ce bouton ne
+  // fermait le panneau que CÔTÉ ÉCRAN, laissant une recherche en cours
+  // tourner en arrière-plan (son message d'échec attendait Alain à la
+  // réouverture, ou pire, une partie démarrait seule en cas de succès).
+  // Réutilise le mécanisme d'annulation de #513 (jeton + en_cours/erreur
+  // remis à zéro côté serveur, voir finale_np.py::_tirage_annuler_locked)
+  // pour les deux méthodes — réglages conservés.
+  sendAction({ type: "finale_np_tirage_annuler" });
   finaleNpRender(_npData);
 }
 

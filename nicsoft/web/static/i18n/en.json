@@ -1389,6 +1389,7 @@
   "finales.np.tirage.erreur.temps_depasse": "Maximum draw time exceeded — try looser settings.",
   "finales.np.tirage.erreur.annule": "Draw cancelled.",
   "finales.np.tirage.erreur.stockfish_indisponible": "Stockfish unavailable — cannot estimate a position.",
+  "finales.np.tirage.erreur.trop_desequilibre": "Material too unbalanced for this method — add pieces to the weaker side, or use the tablebase method.",
   "finales.np.tirage.nom_tables": "Drawn position (tablebases)",
   "finales.np.tirage.nom_stockfish": "Drawn position (Stockfish)",
   "finales.etape.position_hasard_label": "Random position",

@@ -1506,6 +1506,49 @@ def _open_finale_np_tirage_onglets(page):
     page.locator('[data-action="finale_np_ouvrir_tirage"]').click()
     page.wait_for_selector("#finale-np-tirage-panel", state="visible", timeout=5000)
 
+    # 1b. Issue #514, point 1 : « Annuler » prévient désormais le serveur —
+    #     « avantage » n'est JAMAIS satisfait par le faux moteur (WDL fixe
+    #     350/300/350, catégorie "nulle"), donc le tirage tourne ses 40
+    #     essais avant d'échouer — un vrai clic sur « Annuler » juste après
+    #     « Lancer » doit l'annuler en silence : ni partie lancée, ni
+    #     message, panneau réutilisable tout de suite. Toast effacé ici
+    #     d'abord : le scénario précédent (_open_finale_np_onglets, point 9)
+    #     en affiche un en tout dernier sans attendre qu'il disparaisse
+    #     (page `session`-scoped, voir conftest.py::page) — sans rapport
+    #     avec « Annuler », jamais effacé ici pour autre chose.
+    page.evaluate("() => document.getElementById('toast').classList.remove('show')")
+    page.locator('[data-action="finale_np_tirage_methode"][data-methode="stockfish"]').click()
+    page.wait_for_function(
+        "() => _npData && _npData.tirage && _npData.tirage.methode === 'stockfish'", timeout=5000,
+    )
+    page.locator('[data-action="finale_np_tirage_resultat"][data-resultat="avantage"]').click()
+    page.wait_for_function(
+        "() => _npData.tirage.stockfish.resultat_voulu === 'avantage'", timeout=5000,
+    )
+    page.locator('[data-action="finale_np_tirage_lancer"]').click()
+    page.locator('[data-action="finale_np_annuler_tirage"]').click()
+    page.wait_for_function(
+        "() => _npData && _npData.tirage && _npData.tirage.en_cours === false", timeout=5000,
+    )
+    # Laisse le fil annulé (jamais rejoint, voir finale_np_tirage_annuler)
+    # achever ses essais restants en arrière-plan — jamais nécessaire pour
+    # la correction elle-même (déjà garantie par le jeton), seulement pour
+    # ne pas faire concurrence aux assertions suivantes de ce scénario.
+    page.wait_for_timeout(1500)
+    assert page.evaluate("() => document.getElementById('screen-finale-playing').style.display") == "none"
+    assert page.evaluate("() => document.getElementById('screen-finale-np').style.display") != "none"
+    assert not page.evaluate(
+        "() => document.getElementById('toast').classList.contains('show')"
+    )
+    # Réouverture : réglages conservés, aucun message de la recherche
+    # annulée, « Tirer au hasard » utilisable tout de suite.
+    page.locator('[data-action="finale_np_ouvrir_tirage"]').click()
+    page.wait_for_selector("#finale-np-tirage-panel", state="visible", timeout=5000)
+    assert page.evaluate("() => _npData.tirage.en_cours") is False
+    assert page.evaluate("() => _npData.tirage.erreur") is None
+    assert page.evaluate("() => _npData.tirage.stockfish.resultat_voulu") == "avantage"
+    assert not page.locator("#finale-np-tirage-lancer-btn").is_disabled()
+
     # 2. Méthode Stockfish — matériel par défaut (une tour blanche) adapté
     #    au passage, « Je joue »/« Trait »/« Équilibre voulu ».
     page.locator('[data-action="finale_np_tirage_methode"][data-methode="stockfish"]').click()

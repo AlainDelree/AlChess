@@ -1389,6 +1389,7 @@
   "finales.np.tirage.erreur.temps_depasse": "Maximale Ziehdauer überschritten — lockern Sie die Einstellungen.",
   "finales.np.tirage.erreur.annule": "Ziehen abgebrochen.",
   "finales.np.tirage.erreur.stockfish_indisponible": "Stockfish nicht verfügbar — Stellung kann nicht geschätzt werden.",
+  "finales.np.tirage.erreur.trop_desequilibre": "Material für diese Methode zu unausgeglichen — fügen Sie der schwächeren Seite Figuren hinzu, oder verwenden Sie die Tabellenbasis-Methode.",
   "finales.np.tirage.nom_tables": "Gezogene Stellung (Tabellen)",
   "finales.np.tirage.nom_stockfish": "Gezogene Stellung (Stockfish)",
   "finales.etape.position_hasard_label": "Zufällige Stellung",

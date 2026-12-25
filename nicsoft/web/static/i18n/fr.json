@@ -1389,6 +1389,7 @@
   "finales.np.tirage.erreur.temps_depasse": "Délai maximal de tirage dépassé — essayez des réglages moins stricts.",
   "finales.np.tirage.erreur.annule": "Tirage annulé.",
   "finales.np.tirage.erreur.stockfish_indisponible": "Stockfish indisponible — impossible d'estimer une position.",
+  "finales.np.tirage.erreur.trop_desequilibre": "Matériel trop déséquilibré pour cette méthode — ajoutez des pièces au camp le plus faible, ou utilisez la méthode avec les tables.",
   "finales.np.tirage.nom_tables": "Position tirée (tables)",
   "finales.np.tirage.nom_stockfish": "Position tirée (Stockfish)",
   "finales.etape.position_hasard_label": "Position au hasard",
