@@ -1684,6 +1684,21 @@
    titre (déjà en 0.95rem/#1a2a3a) pour rester cohérent avec les autres
    titres secondaires de cet écran. */
 .finale-section-title { font-size: 0.95rem; color: #1a2a3a; margin: 0 0 0.5rem; }
+/* Titre "Coups" + bouton « Copier » sur la même ligne (issue #516, partie
+   A) : le <h3> garde SA PROPRE marge basse (règle ci-dessus, inchangée —
+   test_issue498_finale_layout_e2e.py::test_titres_coups_aides_taille_propre
+   lit `marginBottom` sur #finale-moves-title lui-même) ; comme c'est
+   désormais un élément flex, cette marge s'ajoute à la hauteur du
+   conteneur (jamais perdue) plutôt que de créer l'espacement avant
+   #finale-moves-list — aucune marge propre à ce conteneur, pour ne pas la
+   doubler. Bouton compact — même réduction de padding/taille que
+   .finale-quit-btns .btn ci-dessous (padding/police par défaut de .btn
+   l'aurait rendu bien plus haut que le titre, réduisant d'autant la place
+   restante pour #finale-moves-list, interdit par l'issue) ; largeur libre
+   déjà fixée en ligne dans index.html (issue #447/#453, .btn par défaut
+   s'étire sur toute la largeur en flex). */
+.finale-moves-header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.finale-moves-header .btn { padding: 0.4rem 0.5rem; font-size: 0.78rem; margin-bottom: 0; }
 /* Aides de l'écran Finales (issue #487) : une case + une courte
    explication grisée dessous — même teinte foncée que .finale-reflexion/
    .outil-desc ci-dessus (contraste WCAG déjà validé sur le fond clair
@@ -1697,16 +1712,24 @@
    de la case sélectionnée/des coups légaux (virt-*). Définie AVANT les deux
    classes suivantes dans ce fichier : sur une case qui porte aussi l'une
    d'elles (ex. le dernier coup est justement le coup fautif signalé), leur
-   `background` (même propriété, même spécificité, !important des deux
-   côtés) l'emporte à la cascade — plus significatives, elles doivent rester
-   visibles par-dessus. */
-.finale-dernier-coup { background: rgba(255, 235, 59, 0.45) !important; }
+   `background-color` (même propriété, même spécificité, !important des
+   deux côtés) l'emporte à la cascade — plus significatives, elles doivent
+   rester visibles par-dessus.
+   Issue #516, point 7 : `background-color` (jamais la forme raccourcie
+   `background`, qui remet aussi `background-image` à `none` même quand
+   seule la couleur est donnée) — une case à la fois hachurée (.finale-
+   hachure, `background-image` seul) ET dernier coup/indice/coup-du perdait
+   ses hachures, la forme raccourcie de CETTE règle les effaçant à la
+   cascade (même spécificité, règle plus tardive dans ce fichier). Même
+   correction pour .finale-indice/.finale-coup-du juste en dessous, pour la
+   même raison. */
+.finale-dernier-coup { background-color: rgba(255, 235, 59, 0.45) !important; }
 /* Indice "coup à jouer" (issue #487) : bleu, distinct des hachures
    (grises), de la case sélectionnée (verte, .virt-selected) et des coups
    légaux (pastille noire, .virt-legal/.virt-legal-capture). Alpha
    partiel, même principe que .finale-hachure, pour ne jamais cacher une
    pièce éventuellement présente dessus. */
-.finale-indice { background: rgba(25, 118, 210, 0.55) !important; }
+.finale-indice { background-color: rgba(25, 118, 210, 0.55) !important; }
 /* Espacement d'origine avec le titre « Aides » juste après (issue #489),
    obsolète depuis le découpage en colonnes de #498 (« Camps inversés » et
    « Aides » ne sont plus dans le même bloc) — retiré (issue #514, point 3,
@@ -1721,7 +1744,7 @@
    plus d'un fond plus clair, pour qu'aucune confusion visuelle ne soit
    possible avec sq-error au premier coup d'œil. */
 .finale-coup-du {
-  background: rgba(211, 47, 47, 0.3) !important;
+  background-color: rgba(211, 47, 47, 0.3) !important;
   box-shadow: inset 0 0 0 0.2rem rgba(211, 47, 47, 0.9);
 }
 .feedback-box-pause { border-radius: 0.375rem; padding: 0.625rem 0.75rem; }

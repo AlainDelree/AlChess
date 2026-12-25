@@ -974,6 +974,30 @@ function finaleRenderMoves(coups, campDepart, fullmoveDepart, coupDu) {
   list.scrollTop = list.scrollHeight;
 }
 
+// « Copier » (issue #516, partie A) : demande au serveur le PGN complet
+// de la partie EN COURS (construit avec python-chess, voir
+// core/game_manager_modes/finales.py::_construire_pgn_copie — jamais le
+// texte affiché à l'écran) — `titre` = _finaleNomOrigine, déjà calculé et
+// traduit ici (nom de la finale/titre d'une position tirée avec son
+// objectif), repris tel quel par le serveur pour l'étiquette "Event".
+function finaleCopierPgn() {
+  sendAction({ type: "finale_copier_pgn", titre: _finaleNomOrigine });
+}
+
+// Réponse du serveur — même mécanisme copier/repli que Laboratoire
+// (laboExportCopy, app_labo.js) et retranscription (retransEndCopyPgn,
+// app_retranscription.js) : navigator.clipboard puis _copyFenFallback.
+socket.on("finale_pgn_copie", (data) => {
+  if (!data || !data.pgn) return;
+  const onOk   = () => afficherToast(t("finales.playing.pgn_copie"), "success");
+  const onFail = () => afficherToast(t("position_editor.err_copie"), "warning");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(data.pgn).then(onOk, () => _copyFenFallback(data.pgn, onOk, onFail));
+  } else {
+    _copyFenFallback(data.pgn, onOk, onFail);
+  }
+});
+
 socket.on("finale_etat", (data) => {
   if (!data) return;
   // Correctif issue #505 (point A) : un verdict de répétition guidée
@@ -1095,6 +1119,13 @@ socket.on("finale_etat", (data) => {
   // calculé, voir core/game_manager_modes/finales.py::_run_finale).
   finaleMarkCoupDu(data.dernier_coup_du);
   finaleRenderMoves(data.coups || [], data.camp_depart, data.fullmove_depart, data.coup_du || []);
+  // Bouton « Copier » (issue #516, partie A) : disponible dans toutes les
+  // étapes (démonstration/répétition/partie libre/position au hasard),
+  // pendant et après la partie, dès qu'au moins un coup est joué — jamais
+  // conditionné à l'étape elle-même, seulement au nombre de coups déjà
+  // affichés (data.coups, même source que finaleRenderMoves ci-dessus).
+  const copierBtn = document.getElementById("finale-copier-btn");
+  if (copierBtn) copierBtn.disabled = !(data.coups || []).length;
   finaleRenderFin(data.fin, data.camp_alain);
   finaleRenderCinquanteCoups(data.cinquante_coups);
   if (_virtualMode) _virtSyncChess(data.fen);

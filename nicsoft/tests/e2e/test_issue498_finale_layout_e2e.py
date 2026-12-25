@@ -345,7 +345,7 @@ def test_disposition_colonnes_gauche_centre_droite(_viewport_restaure):
     titre = _box(page, "#finale-playing-titre")
     messages = _box(page, "#finale-messages")
     reprendre = _box(page, "#finale-reprendre-btn")
-    coups_h3 = page.locator("xpath=//*[@id=\"finale-moves-list\"]/preceding-sibling::h3[1]").bounding_box()
+    coups_h3 = _box(page, "#finale-moves-title")  # issue #516 : h3 déplacé dans .finale-moves-header, id stable
     assert quit_btns["y"] < titre["y"] < messages["y"] < reprendre["y"] < coups_h3["y"]
 
     # Ordre interne de la carte "étape" (point 1) : titre, étape,
@@ -368,7 +368,7 @@ def test_boutons_et_aides_immobiles_quand_un_message_apparait(_viewport_restaure
 
     avant_reprendre = _box(page, "#finale-reprendre-btn")
     avant_aides = _box(page, ".finale-card-aides")
-    avant_coups_h3 = page.locator("xpath=//*[@id=\"finale-moves-list\"]/preceding-sibling::h3[1]").bounding_box()
+    avant_coups_h3 = _box(page, "#finale-moves-title")  # issue #516 : h3 déplacé dans .finale-moves-header, id stable
 
     # Un message (règle des 50 coups) apparaît dans la zone réservée
     # (#finale-messages, min-height) — rien après elle ne doit bouger.
@@ -379,7 +379,7 @@ def test_boutons_et_aides_immobiles_quand_un_message_apparait(_viewport_restaure
 
     apres_reprendre = _box(page, "#finale-reprendre-btn")
     apres_aides = _box(page, ".finale-card-aides")
-    apres_coups_h3 = page.locator("xpath=//*[@id=\"finale-moves-list\"]/preceding-sibling::h3[1]").bounding_box()
+    apres_coups_h3 = _box(page, "#finale-moves-title")  # issue #516 : h3 déplacé dans .finale-moves-header, id stable
 
     assert avant_reprendre["y"] == apres_reprendre["y"], "Reprendre mon coup a bougé"
     assert avant_coups_h3["y"] == apres_coups_h3["y"], "Coups a bougé"
