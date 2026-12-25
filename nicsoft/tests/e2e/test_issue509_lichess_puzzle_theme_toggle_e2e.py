@@ -311,7 +311,21 @@ def test_lancement_sans_aucun_theme_connu_persiste_vide_donc_melange(capture_sen
 
 def test_lancement_enchainement_persiste_le_plus_faible_pour_la_1ere_serie(capture_send_action):
     page = capture_send_action
-    page.evaluate("() => { lichessTogglePuzzleChain(true); }")
+    # Issue #513, partie D : activer l'enchaînement enregistre déjà un
+    # réglage (lichess_puzzle_chain_enabled, config_save) — sans attendre SA
+    # PROPRE confirmation ici, le "once" sur "config_saved" posé plus bas par
+    # _start_and_read_persisted_theme() pouvait capter cette confirmation-là
+    # (encore en vol) au lieu de celle, suivante, du thème persisté par
+    # startLichessPuzzle() — lecture prématurée, 1 échec sur 6 mesuré. On
+    # attend donc explicitement la confirmation du bascule ICI, avant de
+    # poser le listener qui doit guetter la SUIVANTE.
+    page.evaluate(
+        "() => new Promise((resolve) => { "
+        "const once = () => { socket.off('config_saved', once); resolve(); }; "
+        "socket.on('config_saved', once); "
+        "lichessTogglePuzzleChain(true); "
+        "})"
+    )
     _fire_dashboard(page, {
         "available": True,
         "themes": {"pin": {"nb": 20, "performance": 1300, "first_wins": 5}},

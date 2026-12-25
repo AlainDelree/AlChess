@@ -1410,5 +1410,6 @@
   "finales.playing.tirage_obj_gagnante": "winning",
   "finales.playing.tirage_obj_nulle": "draw",
   "finales.playing.tirage_obj_avantage": "advantage (estimate)",
-  "finales.playing.tirage_obj_equilibre": "balanced (estimate)"
+  "finales.playing.tirage_obj_equilibre": "balanced (estimate)",
+  "finales.playing.mat_pas_avant_non_verifie": "Mate distance not verified (online service unavailable)."
 }

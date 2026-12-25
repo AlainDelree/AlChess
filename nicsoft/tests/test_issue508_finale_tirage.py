@@ -38,6 +38,7 @@ class _FakeBackend(ihm_port._NullBackend):
         super().__init__()
         self.events = []
         self.app_states = []
+        self.virtual_boards = []
 
     def get_action(self, timeout=0.0):
         try:
@@ -47,6 +48,9 @@ class _FakeBackend(ihm_port._NullBackend):
 
     def send_event(self, event_type, data):
         self.events.append((event_type, data))
+
+    def set_virtual_board(self, vb):
+        self.virtual_boards.append(vb)
 
     def set_app_state(self, state, data=None):
         self._app_state = state
@@ -445,6 +449,326 @@ def test_quitter_ecran_pendant_le_tirage_annule_le_resultat(_np_state_isolee, mo
     debloquer.set()
     time.sleep(0.2)
     assert appele["lance"] is False
+
+
+# ── Issue #513, point 1 : bouton réutilisable TOUT DE SUITE après annulation ─
+#
+# Les tests d'annulation ci-dessus (#508) vérifiaient seulement que la
+# partie ne se lançait pas — jamais que `en_cours` redevenait faux, ni
+# qu'un second tirage pouvait être lancé immédiatement. Les trois tests
+# suivants couvrent chacune des trois façons d'annuler citées par l'issue
+# (éditeur, import, quitter l'écran puis y revenir) ; le dernier vérifie
+# qu'un second tirage lancé AVANT la fin du premier aboutit normalement.
+
+def _tirage_jamais_fini(monkeypatch):
+    """Tirage "tables" qui ne se termine jamais dans la durée d'un test
+    (5s, largement au-delà du temps d'exécution d'un test) — le fil
+    annulé ne doit JAMAIS avoir à se terminer pour que `en_cours`
+    redevienne faux (cause réelle du point 1 : seule l'annulation elle-même
+    doit le faire, jamais le retour du fil)."""
+    jamais = threading.Event()
+    monkeypatch.setattr(
+        np_mod.finale_tablebase, "generer_position",
+        lambda *a, **k: (jamais.wait(timeout=5.0), {"erreur": "impossible"})[1],
+    )
+
+
+def test_placer_une_piece_pendant_le_tirage_rend_le_bouton_aussitot_reutilisable(_np_state_isolee, monkeypatch):
+    _tirage_jamais_fini(monkeypatch)
+    np_mod.finale_np_tirage_lancer()
+    assert _attendre(lambda: np_mod.tirage_etat()["en_cours"] is True)
+    np_mod.finale_np_poser_fen({"fen": chess.STARTING_FEN})
+    # Jamais atteint avant cette issue : le fil annulé ne finira pas avant
+    # longtemps (5s), donc seule l'annulation elle-même peut avoir remis
+    # `en_cours` à faux ici.
+    assert np_mod.tirage_etat()["en_cours"] is False
+
+
+def test_importer_pgn_pendant_le_tirage_rend_le_bouton_aussitot_reutilisable(_np_state_isolee, monkeypatch):
+    _tirage_jamais_fini(monkeypatch)
+    np_mod.finale_np_tirage_lancer()
+    assert _attendre(lambda: np_mod.tirage_etat()["en_cours"] is True)
+    np_mod.finale_np_import_texte({"texte": "1. e4 e5 *"})
+    assert np_mod.tirage_etat()["en_cours"] is False
+
+
+def test_quitter_puis_revenir_pendant_le_tirage_rend_le_bouton_aussitot_reutilisable(_np_state_isolee, monkeypatch):
+    _tirage_jamais_fini(monkeypatch)
+    np_mod.finale_np_tirage_lancer()
+    assert _attendre(lambda: np_mod.tirage_etat()["en_cours"] is True)
+    ihm_port.set_app_state("menu")  # Alain quitte l'écran « Nouvelle position »…
+    np_mod.launch_finale_np()       # … puis y revient.
+    assert np_mod.tirage_etat()["en_cours"] is False
+
+
+def test_second_tirage_lance_avant_la_fin_du_premier_aboutit(_np_state_isolee, monkeypatch):
+    """Issue #513, point 1 : après une annulation, un nouveau tirage est
+    possible TOUT DE SUITE, sans attendre la fin de l'ancien (qui ne finit
+    jamais dans ce test) — et il doit aboutir normalement, sans que
+    l'ancien ne puisse ni lancer de partie, ni toucher à l'indicateur du
+    nouveau une fois celui-ci terminé."""
+    backend = _np_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn())
+    set_virtual_mode(True)
+    _tirage_jamais_fini(monkeypatch)
+
+    np_mod.finale_np_tirage_lancer()
+    assert _attendre(lambda: np_mod.tirage_etat()["en_cours"] is True)
+    np_mod.finale_np_poser_fen({"fen": chess.STARTING_FEN})  # annule le 1er tirage
+    assert np_mod.tirage_etat()["en_cours"] is False
+
+    resultat = {"fen": chess.STARTING_FEN, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1}
+    monkeypatch.setattr(np_mod.finale_tablebase, "generer_position", lambda *a, **k: resultat)
+    np_mod.finale_np_tirage_lancer()  # 2e tirage, lancé AVANT la fin du 1er
+    assert _attendre(
+        lambda: _dernier_app_state(backend) is not None and _dernier_app_state(backend)[0] == "finale_playing"
+    )
+    # Le 1er tirage (jamais fini avant cette assertion, cf. `jamais.wait`
+    # ci-dessus) n'a ni lancé de partie, ni laissé la moindre trace une
+    # fois réveillé après coup : seul le 2e a pu aboutir.
+    assert np_mod.tirage_etat()["en_cours"] is False
+    _arreter_finale()
+
+
+# ── Issue #513, point 2 : écran redessiné si le lancement est refusé ───────
+
+def test_lancement_refuse_apres_tirage_reussi_redessine_lecran(_np_state_isolee, monkeypatch):
+    """Si le tirage réussit mais que le lancement de la partie est refusé
+    (mode virtuel non actif), l'écran « Nouvelle position » ne doit pas
+    rester figé sur « Tirage en cours… » — redessiné ici avec en_cours
+    redevenu faux."""
+    backend = _np_state_isolee
+    set_virtual_mode(False)  # lancement refusé (voir launch_finale_tirage)
+    resultat = {"fen": chess.STARTING_FEN, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1}
+    monkeypatch.setattr(np_mod.finale_tablebase, "generer_position", lambda *a, **k: resultat)
+
+    np_mod.finale_np_tirage_lancer()
+    assert _attendre(lambda: _evenements(backend, "finale_erreur"))
+    assert _evenements(backend, "finale_erreur")[-1]["message_key"] == "finales.erreur.echiquier_physique"
+    assert _attendre(lambda: _dernier_app_state(backend) is not None and _dernier_app_state(backend)[0] == "finale_np")
+    assert _dernier_app_state(backend)[1]["tirage"]["en_cours"] is False
+
+
+# ── Issue #513, point 3 : message dédié "Stockfish indisponible" ──────────
+
+def test_tirage_stockfish_introuvable_message_dedie_pas_impossible(_np_state_isolee, monkeypatch):
+    np_mod.finale_np_tirage_maj({
+        "methode": "stockfish", "materiel": {"tour": {"blancs": 1, "noirs": 0}},
+        "camp_alain_pref": "blancs", "trait_pref": "camp", "resultat_voulu": "hasard",
+    })
+
+    def _engine_introuvable():
+        raise FileNotFoundError("stockfish introuvable")
+
+    monkeypatch.setattr(np_mod, "_build_tirage_engine", _engine_introuvable)
+    np_mod.finale_np_tirage_lancer()
+    assert _attendre(lambda: np_mod.tirage_etat()["erreur"] is not None)
+    assert np_mod.tirage_etat()["erreur"]["code"] == "stockfish_indisponible"
+
+
+def test_autre_position_stockfish_introuvable_message_dedie_pas_impossible(_np_state_isolee, monkeypatch):
+    """Même correctif pour « Autre position » pendant une partie déjà
+    lancée depuis un tirage Stockfish."""
+    backend = _np_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn())
+    set_virtual_mode(True)
+    resultat = {"fen": chess.STARTING_FEN, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1}
+    reglages = {"materiel": {"tour": {"blancs": 1, "noirs": 0}}, "camp_alain_pref": "blancs",
+                "trait_pref": "camp", "resultat_voulu": "hasard"}
+    finales_launcher.launch_finale_tirage(resultat, "stockfish", reglages)
+    assert _attendre(lambda: _dernier_etat(backend) is not None)
+
+    def _engine_introuvable():
+        raise FileNotFoundError("stockfish introuvable")
+
+    monkeypatch.setattr(np_mod, "_build_tirage_engine", _engine_introuvable)
+    ihm_port.get_action_queue().put({"type": "finale_tirage_autre"})
+    assert _attendre(lambda: (_dernier_etat(backend) or {}).get("tirage_erreur") is not None)
+    assert _dernier_etat(backend)["tirage_erreur"]["code"] == "stockfish_indisponible"
+    _arreter_finale()
+
+
+# ── Issue #513, point 4 : coup joué pendant la recherche de « Autre position » ─
+
+def test_autre_position_annulee_par_un_coup_reste_silencieuse(_np_state_isolee, monkeypatch):
+    """(a) la recherche est bien annulée par un coup joué par Alain, mais
+    cette annulation doit rester SILENCIEUSE — jamais le message d'échec
+    "Impossible de tirer une autre position", réservé aux vrais échecs."""
+    backend = _np_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn())
+    set_virtual_mode(True)
+    resultat = {"fen": chess.STARTING_FEN, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1}
+    reglages = {"materiel": {"dame": {"blancs": 1, "noirs": 0}}, "camp_alain_pref": "blancs",
+                "trait_pref": "camp", "resultat_voulu": "hasard", "un_seul_coup": False,
+                "mat_pas_avant_coups": 0}
+    finales_launcher.launch_finale_tirage(resultat, "tables", reglages)
+    assert _attendre(lambda: _dernier_etat(backend) is not None)
+    fen_avant = _dernier_etat(backend)["fen"]
+    vb = backend.virtual_boards[-1] if hasattr(backend, "virtual_boards") else None
+
+    debloquer = threading.Event()
+
+    def generer_lent(*a, **k):
+        debloquer.wait(timeout=5.0)
+        return {"erreur": "annule", "message": "Tirage annulé.", "essais": 1}
+
+    monkeypatch.setattr(finales_launcher.finale_tablebase, "generer_position", generer_lent)
+    ihm_port.get_action_queue().put({"type": "finale_tirage_autre"})
+    assert _attendre(lambda: _dernier_etat(backend).get("tirage_en_cours"))
+
+    coup = next(iter(chess.Board(fen_avant).legal_moves))
+    vb.post_move(coup.uci())
+    assert _attendre(
+        lambda: _dernier_etat(backend)["fen"] != fen_avant and not _dernier_etat(backend)["reflexion"]
+    )
+    fen_apres_coup = _dernier_etat(backend)["fen"]
+
+    debloquer.set()
+    time.sleep(0.3)
+    assert not _evenements(backend, "finale_erreur")
+    assert _dernier_etat(backend).get("tirage_erreur") is None  # jamais affiché
+    assert _dernier_etat(backend)["fen"] == fen_apres_coup  # coup d'Alain gardé
+    _arreter_finale()
+
+
+def test_autre_position_coup_joue_pendant_le_dernier_essai_partie_preservee(_np_state_isolee, monkeypatch):
+    """(b) si le coup est joué pendant le TOUT DERNIER essai (déjà réussi),
+    la nouvelle position ne doit PAS remplacer quand même la partie — le
+    nombre de coups est revérifié au moment d'appliquer le résultat, pas
+    seulement pendant la recherche (should_continue n'est plus consulté
+    une fois le résultat déjà obtenu)."""
+    backend = _np_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn())
+    set_virtual_mode(True)
+    resultat = {"fen": chess.STARTING_FEN, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1}
+    reglages = {"materiel": {"dame": {"blancs": 1, "noirs": 0}}, "camp_alain_pref": "blancs",
+                "trait_pref": "camp", "resultat_voulu": "hasard", "un_seul_coup": False,
+                "mat_pas_avant_coups": 0}
+    finales_launcher.launch_finale_tirage(resultat, "tables", reglages)
+    assert _attendre(lambda: _dernier_etat(backend) is not None)
+    fen_avant = _dernier_etat(backend)["fen"]
+    vb = backend.virtual_boards[-1]
+
+    debloquer = threading.Event()
+    nouvelle_fen = FEN_KQ_VS_K
+
+    def generer_lent_succes(*a, **k):
+        # Le coup d'Alain est joué PENDANT ce calcul, qui n'écoute plus
+        # should_continue() une fois son unique essai terminé — simule le
+        # cas où le coup arrive trop tard pour être détecté PENDANT la
+        # recherche elle-même.
+        debloquer.wait(timeout=5.0)
+        return {"fen": nouvelle_fen, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1}
+
+    monkeypatch.setattr(finales_launcher.finale_tablebase, "generer_position", generer_lent_succes)
+    ihm_port.get_action_queue().put({"type": "finale_tirage_autre"})
+    assert _attendre(lambda: _dernier_etat(backend).get("tirage_en_cours"))
+
+    coup = next(iter(chess.Board(fen_avant).legal_moves))
+    vb.post_move(coup.uci())
+    assert _attendre(
+        lambda: _dernier_etat(backend)["fen"] != fen_avant and not _dernier_etat(backend)["reflexion"]
+    )
+    fen_apres_coup = _dernier_etat(backend)["fen"]
+
+    debloquer.set()  # le tirage "réussit" ENFIN, mais trop tard
+    time.sleep(0.3)
+    assert _dernier_etat(backend)["fen"] == fen_apres_coup  # jamais remplacée par nouvelle_fen
+    assert _dernier_etat(backend)["fen"] != nouvelle_fen
+    _arreter_finale()
+
+
+# ── Issue #513, point 7 : le titre suit la position affichée ──────────────
+
+def test_etat_porte_tirage_resultat_a_jour_apres_autre_position(_np_state_isolee, monkeypatch):
+    """`tirage_resultat`/`origine`/`tirage_methode` sont désormais portés
+    par CHAQUE "finale_etat" (pas seulement l'état de lancement figé) —
+    app_finales.js en déduit le titre affiché, qui doit donc suivre la
+    position RÉELLEMENT affichée, y compris après « Autre position » (qui
+    peut faire passer gagnant<->nulle) et après un rechargement de page
+    (même évènement mémorisé, voir server.py::send_event)."""
+    backend = _np_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn())
+    set_virtual_mode(True)
+    resultat = {"fen": chess.STARTING_FEN, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1}
+    finales_launcher.launch_finale_tirage(resultat, "tables", {})
+    assert _attendre(lambda: _dernier_etat(backend) is not None)
+    assert _dernier_etat(backend)["origine"] == "tirage"
+    assert _dernier_etat(backend)["tirage_methode"] == "tables"
+    assert _dernier_etat(backend)["tirage_resultat"] == "gagnant"
+
+    nouvelle_fen = FEN_KQ_VS_K
+    monkeypatch.setattr(
+        finales_launcher.finale_tablebase, "generer_position",
+        lambda *a, **k: {"fen": nouvelle_fen, "camp_alain": "blancs", "resultat": "nulle", "essais": 1},
+    )
+    ihm_port.get_action_queue().put({"type": "finale_tirage_autre"})
+    assert _attendre(lambda: _dernier_etat(backend)["fen"] == nouvelle_fen)
+    # Le verdict suit désormais la NOUVELLE position (gagnant -> nulle).
+    assert _dernier_etat(backend)["tirage_resultat"] == "nulle"
+
+    # « Rechargement de page » simulé : un nouvel appel à etat_ecran-like
+    # (ici directement _etat_unifie via un nouvel évènement quelconque,
+    # ex. l'indice) doit refléter la même valeur à jour — jamais celle du
+    # lancement initial ("gagnant").
+    ihm_port.get_action_queue().put({"type": "finale_indice_toggle", "value": False})
+    assert _attendre(lambda: len(_evenements(backend, "finale_etat")) > 0)
+    assert _dernier_etat(backend)["tirage_resultat"] == "nulle"
+    _arreter_finale()
+
+
+def test_titre_suit_aussi_nulle_vers_gagnante(_np_state_isolee, monkeypatch):
+    """Passage inverse (nulle -> gagnante), explicitement demandé par le
+    plan de test de l'issue."""
+    backend = _np_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn())
+    set_virtual_mode(True)
+    resultat = {"fen": chess.STARTING_FEN, "camp_alain": "blancs", "resultat": "nulle", "essais": 1}
+    finales_launcher.launch_finale_tirage(resultat, "stockfish", {})
+    assert _attendre(lambda: _dernier_etat(backend) is not None)
+    assert _dernier_etat(backend)["tirage_resultat"] == "nulle"
+
+    nouvelle_fen = FEN_KQ_VS_K
+    monkeypatch.setattr(
+        finales_launcher.finale_stockfish_hasard, "generer_position",
+        lambda *a, **k: {"fen": nouvelle_fen, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1},
+    )
+    ihm_port.get_action_queue().put({"type": "finale_tirage_autre"})
+    assert _attendre(lambda: _dernier_etat(backend)["fen"] == nouvelle_fen)
+    assert _dernier_etat(backend)["tirage_resultat"] == "gagnant"
+    _arreter_finale()
+
+
+# ── Issue #513, point 9 : mention "distance au mat non vérifiée" ─────────
+
+def test_mat_pas_avant_ignore_affiche_puis_disparait(_np_state_isolee, monkeypatch):
+    backend = _np_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn())
+    set_virtual_mode(True)
+    resultat = {
+        "fen": chess.STARTING_FEN, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1,
+        "mat_pas_avant_ignore": True,
+    }
+    reglages = {"materiel": {"dame": {"blancs": 1, "noirs": 0}}, "camp_alain_pref": "blancs",
+                "trait_pref": "camp", "resultat_voulu": "gagnant", "un_seul_coup": False,
+                "mat_pas_avant_coups": 5}
+    finales_launcher.launch_finale_tirage(resultat, "tables", reglages)
+    assert _attendre(lambda: _dernier_etat(backend) is not None)
+    assert _dernier_etat(backend)["mat_pas_avant_ignore"] is True
+
+    nouvelle_fen = FEN_KQ_VS_K
+    monkeypatch.setattr(
+        finales_launcher.finale_tablebase, "generer_position",
+        lambda *a, **k: {
+            "fen": nouvelle_fen, "camp_alain": "blancs", "resultat": "gagnant", "essais": 1,
+            "mat_pas_avant_ignore": False,
+        },
+    )
+    ihm_port.get_action_queue().put({"type": "finale_tirage_autre"})
+    assert _attendre(lambda: _dernier_etat(backend)["fen"] == nouvelle_fen)
+    # Disparaît avec la position suivante, celle-ci ayant été vérifiée.
+    assert _dernier_etat(backend)["mat_pas_avant_ignore"] is False
+    _arreter_finale()
 
 
 # ── Jeu depuis une position tirée avec les TABLES (points 12/15) ────────

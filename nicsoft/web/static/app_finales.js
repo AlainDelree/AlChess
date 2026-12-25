@@ -36,6 +36,22 @@ let _finaleOrigine               = null;  // "tirage" seulement pour une positio
 let _finaleTirageMethode         = null;  // "tables"/"stockfish"
 let _finaleAdversaireVarieDispo  = true;  // point 12 : toujours false pour une position tirée avec les tables
 
+// Issue #513, point 7 : texte du titre d'une position TIRÉE — fonction PURE
+// (jamais de lecture/écriture d'état), appelée à la fois par
+// finaleInitPlaying() (lancement de la session) ET par socket.on("finale_etat")
+// ci-dessous (CHAQUE état reçu, y compris après rechargement de page), pour
+// que le titre suive toujours la position RÉELLEMENT affichée plutôt qu'un
+// verdict figé au lancement (ex. « Autre position » qui fait passer
+// gagnant<->nulle).
+function _finaleTirageTitre(methode, resultat) {
+  const estTables = methode === "tables";
+  const objKey = resultat === "nulle"
+    ? (estTables ? "finales.playing.tirage_obj_nulle" : "finales.playing.tirage_obj_equilibre")
+    : (estTables ? "finales.playing.tirage_obj_gagnante" : "finales.playing.tirage_obj_avantage");
+  const titreKey = estTables ? "finales.playing.tirage_titre_tables" : "finales.playing.tirage_titre_stockfish";
+  return t(titreKey, { objectif: t(objKey) });
+}
+
 // ── Réglage « Hachures » (config.json, jamais localStorage — #478/#481/#484) ─
 // Case désormais dans l'écran de la partie seulement (#finale-playing-hachures,
 // issue #484) : active à tout moment, partie terminée comprise, effet
@@ -310,16 +326,15 @@ function finaleInitPlaying(data) {
   _finaleNomOrigine = data.nom_key ? t(data.nom_key) : (data.nom || "");
   // Issue #508, point 14 : le titre d'une position tirée annonce aussi
   // l'objectif — repris du verdict du TIRAGE lui-même (data.tirage_resultat,
-  // "gagnant"/"nulle" dans les deux méthodes), jamais recalculé ici.
+  // "gagnant"/"nulle" dans les deux méthodes). Issue #513, point 7 : ce
+  // verdict n'est PLUS figé ici — _finaleTirageTitre() (appelée aussi par
+  // socket.on("finale_etat") ci-dessous) le recalcule à chaque état reçu,
+  // pour suivre la position RÉELLEMENT affichée après « Autre position »
+  // (qui peut changer gagnant<->nulle) et après un rechargement de page.
   _finaleOrigine = data.origine || null;
   _finaleTirageMethode = data.tirage_methode || null;
   if (_finaleOrigine === "tirage") {
-    const estTables = _finaleTirageMethode === "tables";
-    const objKey = data.tirage_resultat === "nulle"
-      ? (estTables ? "finales.playing.tirage_obj_nulle" : "finales.playing.tirage_obj_equilibre")
-      : (estTables ? "finales.playing.tirage_obj_gagnante" : "finales.playing.tirage_obj_avantage");
-    const titreKey = estTables ? "finales.playing.tirage_titre_tables" : "finales.playing.tirage_titre_stockfish";
-    _finaleNomOrigine = t(titreKey, { objectif: t(objKey) });
+    _finaleNomOrigine = _finaleTirageTitre(_finaleTirageMethode, data.tirage_resultat);
   }
   if (titre) titre.textContent = _finaleNomOrigine;
   // Issue #507 : figés pour toute la session (jamais transmis par
@@ -992,15 +1007,35 @@ socket.on("finale_etat", (data) => {
   // répétitions, qui sont justement là pour que ce soit Alain qui joue).
   const accepteCoupsAlain = data.etape !== "demonstration";
 
+  // Issue #513, point 7 : pour une position TIRÉE, le titre suit la
+  // position RÉELLEMENT affichée — recalculé à CHAQUE "finale_etat" depuis
+  // data.tirage_resultat (jamais figé au lancement, qui restait alors faux
+  // après « Autre position » quand le verdict change gagnant<->nulle, ou
+  // après un rechargement de page).
+  if (data.origine === "tirage") {
+    _finaleNomOrigine = _finaleTirageTitre(data.tirage_methode, data.tirage_resultat);
+  }
+
   // Titre (issue #507, point 13) : à l'étape « Position au hasard »,
   // indique clairement que la position est tirée au hasard, avec le nom
-  // de la finale d'origine (_finaleNomOrigine, figé au lancement de la
-  // session) — toute autre étape revient au titre d'origine tel quel.
+  // de la finale d'origine (_finaleNomOrigine) — toute autre étape revient
+  // au titre d'origine tel quel.
   const titreEl = document.getElementById("finale-playing-titre");
   if (titreEl) {
     titreEl.textContent = enHasard
       ? t("finales.playing.hasard_titre", { nom: _finaleNomOrigine })
       : _finaleNomOrigine;
+  }
+
+  // Issue #513, point 9 : ligne fixe signalant que la distance au mat n'a
+  // pas pu être vérifiée en ligne pour la position tirée actuelle (tirage
+  // par matériel, tables, « Mat pas avant » demandé, service hors
+  // connexion) — disparaît avec la position suivante si celle-ci, elle, a
+  // été vérifiée (data.mat_pas_avant_ignore porte toujours la valeur de la
+  // position COURANTE, voir core/game_manager_modes/finales.py::_augmenter).
+  const matPasAvantNonVerifieEl = document.getElementById("finale-mat-pas-avant-non-verifie");
+  if (matPasAvantNonVerifieEl) {
+    matPasAvantNonVerifieEl.style.display = data.mat_pas_avant_ignore ? "block" : "none";
   }
 
   // « Camps inversés » (issue #484, étendu #496 point 15, #500 point 15,

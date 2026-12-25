@@ -150,9 +150,17 @@ def _tirage_annuler_locked() -> None:
     """Invalide tout tirage en vol (appelant déjà sous `_np_lock`) — point 7 :
     placer une pièce ou importer un PGN pendant un tirage le rend périmé,
     jamais appliqué/affiché ensuite. Issue #512, point 6 : efface aussi le
-    message d'échec fixe du tirage précédent, devenu sans objet."""
+    message d'échec fixe du tirage précédent, devenu sans objet.
+
+    Issue #513, point 1 : remet aussi `en_cours` à faux — le fil annulé
+    (jeton différent à son retour, voir finale_np_tirage_lancer) ne le fait
+    plus lui-même (il se contente de constater qu'il est périmé et de ne
+    rien faire d'autre), sans quoi un second tirage restait bloqué
+    (« Tirage en cours… » affiché pour toujours) jusqu'au redémarrage
+    d'AlChess."""
     _tirage["jeton"] += 1
     _tirage["erreur"] = None
+    _tirage["en_cours"] = False
 
 
 def tirage_etat() -> dict:
@@ -268,23 +276,31 @@ def finale_np_tirage_lancer(action: dict | None = None) -> None:
                     trait_pref=reglages["trait_pref"], should_continue=should_continue,
                 )
             else:
-                engine = _build_tirage_engine()
+                # Issue #513, point 3 : un Stockfish introuvable/invalide
+                # donnait le message générique "impossible" (qui pousse à
+                # tort à changer des réglages corrects) — distingué ici du
+                # message dédié "stockfish_indisponible", qui existe déjà.
+                try:
+                    engine = _build_tirage_engine()
+                except Exception:
+                    logger.warning("[FINALES-NP] Stockfish indisponible pour le tirage", exc_info=True)
+                    resultat = {"erreur": "stockfish_indisponible"}
+                else:
+                    def evaluer_fn(board):
+                        if not hasattr(engine, "evaluate"):
+                            return None
+                        info = engine.evaluate(board, movetime=config.FINALE_STOCKFISH_GENERATION_TEMPS_S)
+                        return info.get("wdl") if info else None
 
-                def evaluer_fn(board):
-                    if not hasattr(engine, "evaluate"):
-                        return None
-                    info = engine.evaluate(board, movetime=config.FINALE_STOCKFISH_GENERATION_TEMPS_S)
-                    return info.get("wdl") if info else None
+                    def jouer_fn(board):
+                        if not hasattr(engine, "get_move_full_strength"):
+                            return None
+                        return engine.get_move_full_strength(board)
 
-                def jouer_fn(board):
-                    if not hasattr(engine, "get_move_full_strength"):
-                        return None
-                    return engine.get_move_full_strength(board)
-
-                resultat = finale_stockfish_hasard.generer_position(
-                    reglages["materiel"], reglages["camp_alain_pref"], reglages["resultat_voulu"],
-                    reglages["trait_pref"], evaluer_fn, jouer_fn, should_continue=should_continue,
-                )
+                    resultat = finale_stockfish_hasard.generer_position(
+                        reglages["materiel"], reglages["camp_alain_pref"], reglages["resultat_voulu"],
+                        reglages["trait_pref"], evaluer_fn, jouer_fn, should_continue=should_continue,
+                    )
         except Exception:
             logger.warning("[FINALES-NP] Tirage « %s » interrompu par une exception", methode, exc_info=True)
             resultat = {"erreur": "impossible"}
@@ -317,7 +333,15 @@ def finale_np_tirage_lancer(action: dict | None = None) -> None:
             return
 
         from nicsoft.core.game_manager_modes.finales import launch_finale_tirage
-        launch_finale_tirage(resultat, methode, reglages)
+        lancee = launch_finale_tirage(resultat, methode, reglages)
+        if not lancee:
+            # Issue #513, point 2 : le tirage a réussi mais le lancement de
+            # la partie a été refusé (mode virtuel non actif) — le message
+            # d'erreur est déjà parti (launch_finale_tirage), mais l'écran
+            # « Nouvelle position » restait figé sur « Tirage en cours… »
+            # (en_cours déjà remis à faux ci-dessus, mais jamais réémis au
+            # navigateur faute d'un nouvel état). Redessiné ici.
+            set_app_state("finale_np", etat_ecran())
 
     threading.Thread(target=_calculer, daemon=True, name="finale_np_tirage_worker").start()
 

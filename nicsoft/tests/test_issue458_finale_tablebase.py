@@ -226,6 +226,65 @@ def test_petit_materiel_jamais_de_requete_reseau_sans_mat_pas_avant():
     assert appels["n"] == 0, "aucun appel réseau attendu pour un petit matériel sans mat_pas_avant"
 
 
+def test_petit_materiel_sans_tables_locales_utilise_le_service_en_ligne():
+    """Issue #513, point 8 : sans tables Syzygy locales (dossier absent/vide
+    — cas normal sous Windows, `probe_dtz` renvoie alors toujours None), un
+    matériel <=5 pièces doit quand même pouvoir être tiré via le service en
+    ligne, au lieu d'échouer tout de suite sans jamais l'essayer (défaut
+    #508 corrigé ici) — mêmes règles que >5 pièces (un appel à la fois)."""
+    appels = {"n": 0}
+
+    def requete_qui_reussit(*a, **k):
+        appels["n"] += 1
+        return _reponse("win", dtm=10)
+
+    with patch.object(ft.syzygy_tables, "probe_dtz", return_value=None), \
+         patch.object(ft, "_requete_lichess", side_effect=requete_qui_reussit):
+        random.seed(11)
+        res = ft.generer_position(MATERIEL_KR, "hasard", "hasard", 0, False, max_essais=10)
+    assert "erreur" not in res
+    assert appels["n"] >= 1, "le service en ligne doit avoir été essayé"
+
+
+def test_petit_materiel_sans_tables_locales_et_service_indisponible_echoue_vite():
+    """Même ménagement que pour >5 pièces (point 8) : un seul appel en
+    ligne tenté puis panne retenue pour le RESTE du tirage (`panne`) —
+    jamais une tentative par essai jusqu'à max_essais."""
+    appels = {"n": 0}
+
+    def requete_qui_echoue_toujours(*a, **k):
+        appels["n"] += 1
+        return None
+
+    with patch.object(ft.syzygy_tables, "probe_dtz", return_value=None), \
+         patch.object(ft, "_requete_lichess", side_effect=requete_qui_echoue_toujours):
+        random.seed(12)
+        res = ft.generer_position(MATERIEL_KR, "hasard", "hasard", 0, False, max_essais=30)
+    assert res["erreur"] == "service_indisponible"
+    assert appels["n"] == 1
+
+
+def test_mat_pas_avant_hors_atteinte_limite_les_appels_en_ligne():
+    """Issue #513, point 9a : une valeur de « Mat pas avant » hors
+    d'atteinte avec le matériel choisi (ici dame seule) ne doit jamais
+    déclencher un appel en ligne par essai (près de 200 mesurés pour un seul
+    tirage avant ce correctif) — au plus
+    config.FINALE_TABLEBASE_MAT_PAS_AVANT_MAX_APPELS, puis échec normal
+    (même message que max_essais atteint, qui nomme « Mat pas avant »)."""
+    appels = {"n": 0}
+
+    def requete_dtm_toujours_trop_rapide(*a, **k):
+        appels["n"] += 1
+        return _reponse("win", dtm=1)  # toujours bien en-deçà de la valeur demandée
+
+    with patch.object(ft.syzygy_tables, "probe_dtz", return_value=10), \
+         patch.object(ft, "_requete_lichess", side_effect=requete_dtm_toujours_trop_rapide):
+        random.seed(13)
+        res = ft.generer_position(MATERIEL_KQ, "hasard", "gagnant", 12, False, max_essais=500)
+    assert res["erreur"] == "impossible"
+    assert appels["n"] == ft.config.FINALE_TABLEBASE_MAT_PAS_AVANT_MAX_APPELS
+
+
 # ── Catégorie Lichess ────────────────────────────────────────────────────
 
 def test_cursed_win_compte_comme_nulle():

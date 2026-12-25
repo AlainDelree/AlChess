@@ -2810,6 +2810,20 @@
            interne si trop long). Rien de ce qui suit cette zone ne doit
            jamais se déplacer selon ce qu'elle affiche (point 4). -->
       <div id="finale-messages" class="finale-messages">
+        <!-- Issue #513, point 9 : ligne fixe signalant que la distance au
+             mat n'a pas pu être vérifiée en ligne pour la position tirée
+             actuelle (service hors connexion/refus pendant « Mat pas avant
+             N coups ») — DANS la zone à hauteur fixe #finale-messages pour
+             ne jamais déplacer les boutons qui suivent. Placée EN PREMIER
+             (avant les indicateurs "visibility:hidden" ci-dessous, qui
+             réservent toujours ~3 lignes d'espace même inactifs, .finale-
+             reflexion/min-height) : mesure en navigateur réel (1912×958/
+             2490×1290/1366×768, fr/de) ayant montré qu'un texte placé APRÈS
+             eux, dans cette zone haute de 5rem seulement, se retrouvait
+             presque entièrement masqué par le défilement interne (jamais
+             ramené en vue automatiquement) — en tête, elle reste toujours
+             entièrement visible. -->
+        <div id="finale-mat-pas-avant-non-verifie" class="lichess-info-banner lichess-banner-warning" style="display:none;" data-i18n="finales.playing.mat_pas_avant_non_verifie">Distance au mat non vérifiée (service hors connexion).</div>
         <div id="finale-reflexion-indicator" class="finale-reflexion" data-i18n="finales.ordinateur_reflechit">L'ordinateur réfléchit…</div>
         <!-- « Position au hasard » (issue #507, point 16) : même motif que
              l'indicateur ci-dessus (visibility, jamais display, pour ne

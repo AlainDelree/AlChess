@@ -64,6 +64,14 @@ FINALE_TABLEBASE_MAT_PAS_AVANT_DEFAUT = 4
 # FINALE_TABLEBASE_MAX_ESSAIS (jusqu'à 300 essais, sans cette limite).
 FINALE_TABLEBASE_TIRAGE_TIMEOUT_S = 15
 
+# Issue #513, point 9 : nombre maximal d'appels au service en ligne dédiés à
+# la vérification de « Mat pas avant N coups » (tirage par matériel, tables)
+# pour UN SEUL tirage — une valeur hors d'atteinte avec le matériel choisi
+# (ex. 12 coups avec une dame seule) pouvait sinon déclencher un appel par
+# essai (près de 200 pour un seul tirage, mesuré). Au-delà, le tirage échoue
+# normalement (comme si FINALE_TABLEBASE_MAX_ESSAIS était atteint).
+FINALE_TABLEBASE_MAT_PAS_AVANT_MAX_APPELS = 30
+
 # Mode "Finales aléatoires (Stockfish)" : matériel quelconque, verdict
 # ESTIMÉ (probabilités WDL /1000) — plafond d'essais/temps de recherche par
 # essai, seuils de catégorie gagnant/perdant/écrasant, marge exigée pour

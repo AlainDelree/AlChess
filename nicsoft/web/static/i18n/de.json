@@ -1410,5 +1410,6 @@
   "finales.playing.tirage_obj_gagnante": "gewinnend",
   "finales.playing.tirage_obj_nulle": "remis",
   "finales.playing.tirage_obj_avantage": "Vorteil (Schätzung)",
-  "finales.playing.tirage_obj_equilibre": "ausgeglichen (Schätzung)"
+  "finales.playing.tirage_obj_equilibre": "ausgeglichen (Schätzung)",
+  "finales.playing.mat_pas_avant_non_verifie": "Mattdistanz nicht überprüft (Online-Dienst nicht verfügbar)."
 }

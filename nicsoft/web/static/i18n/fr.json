@@ -1410,5 +1410,6 @@
   "finales.playing.tirage_obj_gagnante": "gagnante",
   "finales.playing.tirage_obj_nulle": "nulle",
   "finales.playing.tirage_obj_avantage": "avantage (estimation)",
-  "finales.playing.tirage_obj_equilibre": "équilibre (estimation)"
+  "finales.playing.tirage_obj_equilibre": "équilibre (estimation)",
+  "finales.playing.mat_pas_avant_non_verifie": "Distance au mat non vérifiée (service en ligne indisponible)."
 }

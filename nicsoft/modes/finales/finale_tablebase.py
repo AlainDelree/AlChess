@@ -573,6 +573,12 @@ def generer_position(
         position DÉJÀ retenue par tous les autres filtres, et SEULEMENT si
         `mat_pas_avant_coups` est demandé sur une position gagnante (sinon
         aucun appel réseau n'est jamais fait pour ce matériel) ;
+      - jusqu'à syzygy_tables.MAX_PIECES pièces mais SANS tables Syzygy
+        locales (dossier absent/vide, cas normal sous Windows — issue #513,
+        point 8, corrige #508 qui échouait alors tout de suite sans jamais
+        essayer le service) : repli sur le service en ligne pour CES
+        positions aussi, avec les MÊMES règles que >5 pièces ci-dessous (un
+        appel à la fois, arrêt au premier refus) ;
       - au-delà, un appel en ligne par essai, toujours SÉQUENTIEL (jamais
         en parallèle) — le matériel dépassant syzygy_tables.MAX_PIECES n'a
         aucun repli local possible ;
@@ -581,12 +587,20 @@ def generer_position(
         état LOCAL à cette fonction, jamais un état de process partagé) —
         au-delà de syzygy_tables.MAX_PIECES pièces, cet échec est alors
         immédiatement fatal (point 9 : jamais de position proposée dans ce
-        cas) ; en-dessous, le tirage continue localement, `mat_pas_avant_coups`
-        étant simplement ignoré s'il avait été demandé (`mat_pas_avant_ignore`) ;
+        cas) ; en-dessous AVEC des tables locales présentes, le tirage
+        continue localement, `mat_pas_avant_coups` étant simplement ignoré
+        s'il avait été demandé (`mat_pas_avant_ignore`) — SANS tables
+        locales, cet échec est tout aussi fatal qu'au-delà de
+        syzygy_tables.MAX_PIECES (plus aucun repli possible) ;
       - 15 secondes au plus pour TOUT le tirage (config.
         FINALE_TABLEBASE_TIRAGE_TIMEOUT_S, tous essais confondus), au-delà
         desquelles un message clair est retourné plutôt que de continuer
-        jusqu'à max_essais.
+        jusqu'à max_essais ; issue #513, point 9 : au plus
+        config.FINALE_TABLEBASE_MAT_PAS_AVANT_MAX_APPELS appels en ligne
+        dédiés à `mat_pas_avant_coups` par tirage (une valeur hors d'atteinte
+        avec ce matériel pouvait sinon déclencher un appel par essai, près de
+        200 pour un seul tirage) — échec "impossible" normal au-delà, comme
+        si max_essais était atteint.
 
     Retourne {"fen", "camp_alain", "trait_depart", "resultat", "source",
     "essais", "degrade", "degrade_raison", "mat_pas_avant_ignore",
@@ -612,13 +626,26 @@ def generer_position(
     debut = time.monotonic()
     timeout_global = config.FINALE_TABLEBASE_TIRAGE_TIMEOUT_S
     panne = False  # échec/refus réseau déjà rencontré PENDANT ce tirage
+    # Issue #513, point 9 : appels en ligne déjà faits pour vérifier "Mat
+    # pas avant N coups" PENDANT ce tirage — une valeur hors d'atteinte avec
+    # le matériel choisi (ex. 12 coups avec une dame seule) sonderait sinon
+    # le service une fois par essai (près de 200 appels mesurés pour un seul
+    # tirage).
+    appels_mat_pas_avant = 0
 
     def _interroger_essai(fen: str, board: chess.Board) -> dict | None:
-        """Juge UN essai — jamais d'appel réseau ici (point 8) : tables
-        locales si `petit_materiel`, sinon un appel en ligne séquentiel."""
+        """Juge UN essai — tables locales d'abord si `petit_materiel`.
+        Issue #513, point 8 : quand elles manquent (dossier absent/vide,
+        cas normal sous Windows — `syzygy_tables.probe_dtz` renvoie alors
+        toujours None), repli sur le service en ligne pour CES positions
+        aussi, avec les MÊMES règles que >5 pièces (un appel à la fois,
+        arrêt au premier refus pour le RESTE de ce tirage, `panne`
+        ci-dessus — jamais un second appel en ligne par essai)."""
         nonlocal panne
         if petit_materiel:
-            return _info_depuis_syzygy(board)
+            info = _info_depuis_syzygy(board)
+            if info is not None:
+                return info
         if panne:
             return None
         data = _requete_lichess("/standard", fen)
@@ -723,7 +750,20 @@ def generer_position(
             if petit_materiel:
                 if panne:
                     mat_pas_avant_ignore = True
+                elif appels_mat_pas_avant >= config.FINALE_TABLEBASE_MAT_PAS_AVANT_MAX_APPELS:
+                    # Issue #513, point 9 : budget d'appels épuisé (service
+                    # joignable mais valeur toujours hors d'atteinte) —
+                    # échoue normalement, message habituel qui nomme « Mat
+                    # pas avant » (voir finale_tablebase.reglages_tables_
+                    # actifs), plutôt que de continuer à sonder le service
+                    # essai après essai jusqu'à max_essais.
+                    return {
+                        "erreur": "impossible",
+                        "message": "Impossible de générer une position valable avec ce matériel et ces réglages.",
+                        "essais": essai,
+                    }
                 else:
+                    appels_mat_pas_avant += 1
                     data_dtm = _requete_lichess("/standard", fen)
                     if data_dtm is None:
                         panne = True

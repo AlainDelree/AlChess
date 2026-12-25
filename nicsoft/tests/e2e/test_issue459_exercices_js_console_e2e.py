@@ -1607,6 +1607,39 @@ def _open_finale_np_tirage_onglets(page):
     )
     assert page.evaluate("() => document.getElementById('screen-finale-playing').style.display") != "none"
 
+    # 5b. Issue #513, points 7/9 : le titre suit `data.tirage_resultat` et la
+    #     mention « distance au mat non vérifiée » suit `data.
+    #     mat_pas_avant_ignore` — à CHAQUE "finale_etat", jamais figés au
+    #     lancement. Fabriqué à partir du dernier état RÉEL déjà reçu
+    #     (_finaleLastEtat, voir app_finales.js), seuls les deux champs visés
+    #     étant modifiés — même convention que les autres scénarios de ce
+    #     fichier pour simuler un évènement serveur sans requête réelle
+    #     (`socket.listeners(event).forEach(h => h(data))`).
+    page.evaluate(
+        "() => { const data = Object.assign({}, _finaleLastEtat, "
+        "{tirage_resultat: 'nulle', mat_pas_avant_ignore: true}); "
+        "socket.listeners('finale_etat').forEach(h => h(data)); }"
+    )
+    titre_nulle = page.evaluate("() => document.getElementById('finale-playing-titre').textContent")
+    assert "Stockfish" in titre_nulle, titre_nulle
+    assert page.evaluate(
+        "() => document.getElementById('finale-mat-pas-avant-non-verifie').style.display"
+    ) == "block"
+    assert page.evaluate(
+        "() => document.getElementById('finale-mat-pas-avant-non-verifie').textContent"
+    ) == page.evaluate("() => t('finales.playing.mat_pas_avant_non_verifie')")
+
+    page.evaluate(
+        "() => { const data = Object.assign({}, _finaleLastEtat, "
+        "{tirage_resultat: 'gagnant', mat_pas_avant_ignore: false}); "
+        "socket.listeners('finale_etat').forEach(h => h(data)); }"
+    )
+    assert page.evaluate(
+        "() => document.getElementById('finale-mat-pas-avant-non-verifie').style.display"
+    ) == "none"
+    titre_gagnant = page.evaluate("() => document.getElementById('finale-playing-titre').textContent")
+    assert titre_gagnant != titre_nulle, "le titre doit suivre le verdict, jamais rester figé"
+
     # 6. « Enregistrer » : la position de DÉPART, partie inchangée ensuite.
     page.locator('#finale-tirage-enregistrer-btn').click()
     page.wait_for_selector("#finale-tirage-save-panel", state="visible", timeout=5000)

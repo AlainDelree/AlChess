@@ -22,6 +22,7 @@ jusqu'à 200 essais."""
 
 import queue as _queue
 import random
+import threading
 import time
 
 import chess
@@ -40,6 +41,7 @@ class _FakeBackend(ihm_port._NullBackend):
         super().__init__()
         self.events = []
         self.app_states = []
+        self.virtual_boards = []
 
     def get_action(self, timeout=0.0):
         try:
@@ -49,6 +51,9 @@ class _FakeBackend(ihm_port._NullBackend):
 
     def send_event(self, event_type, data):
         self.events.append((event_type, data))
+
+    def set_virtual_board(self, vb):
+        self.virtual_boards.append(vb)
 
     def set_app_state(self, state, data=None):
         self._app_state = state
@@ -334,4 +339,115 @@ def test_camps_inverses_sans_effet_a_l_etape_hasard(_finales_state_isolee, monke
     time.sleep(0.3)
     assert len(_tous_les_etats(backend)) == nb_avant  # ignoré : aucun nouvel état envoyé
     assert load_config()["finales_camps_inverses"] is False  # jamais modifié
+    _arreter_finale()
+
+
+# ── Issue #513, point 5 : coup/autre étape pendant la recherche (silence) ─
+
+def test_coup_joue_pendant_tirage_hasard_n_annule_rien_et_est_garde(_finales_state_isolee, monkeypatch):
+    """Un coup joué par Alain PENDANT la recherche de « Position au hasard »
+    n'annule rien côté tirage (jeton inchangé) — la recherche, elle, doit
+    s'annuler en SILENCE, et ce qu'Alain vient de jouer doit être gardé,
+    jamais remplacé par la position tirée qui arrive ensuite, en retard."""
+    backend = _finales_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn_hasard())
+    entry = finales_lib.add_finale(fen=FEN_FINALE, camp_alain="blancs", nom="Dame et roi", description="d")
+    set_virtual_mode(True)
+
+    debloquer = threading.Event()
+
+    def _tirage_lent(*a, **k):
+        debloquer.wait(timeout=5.0)
+        return {"fen": FEN_FINALE, "essais": 1, "verdict": "gagnant", "verdict_source": "local"}
+
+    monkeypatch.setattr(finales_launcher.finale_hasard, "generer_position_hasard", _tirage_lent)
+
+    finales_launcher.launch_finale({"id": entry["id"]})
+    assert _attendre(lambda: _dernier_etat(backend) is not None)
+    fen_avant = _dernier_etat(backend)["fen"]
+    vb = backend.virtual_boards[-1]
+
+    ihm_port.get_action_queue().put({"type": "finale_etape_choisir", "etape": "position_hasard"})
+    assert _attendre(lambda: _dernier_etat(backend).get("hasard_en_cours") is True)
+
+    coup = next(iter(chess.Board(fen_avant).legal_moves))
+    vb.post_move(coup.uci())
+    assert _attendre(
+        lambda: _dernier_etat(backend)["fen"] != fen_avant and not _dernier_etat(backend)["reflexion"]
+    )
+    etape_apres_coup = _dernier_etat(backend)["etape"]
+    fen_apres_coup = _dernier_etat(backend)["fen"]
+    assert etape_apres_coup == "partie_libre"  # jamais "position_hasard"
+
+    debloquer.set()  # le tirage se termine ENFIN, en retard
+    time.sleep(0.3)
+    # Annulation silencieuse : rien n'écrase ce qu'Alain vient de jouer.
+    assert _dernier_etat(backend)["etape"] == "partie_libre"
+    assert _dernier_etat(backend)["fen"] == fen_apres_coup
+    # "hasard_en_cours" n'est transmis que par les évènements de ce tirage
+    # lui-même (jamais mémorisé dans l'état, voir _augmenter) : son absence
+    # du dernier "finale_etat" réel (celui du coup d'Alain) est donc tout
+    # aussi probante qu'un "False" explicite — même lecture que
+    # app_finales.js ("!!data.hasard_en_cours").
+    assert not _dernier_etat(backend).get("hasard_en_cours")
+    _arreter_finale()
+
+
+def test_autre_etape_pendant_tirage_hasard_n_annule_rien_et_est_gardee(_finales_state_isolee, monkeypatch):
+    """Choisir une AUTRE étape (démonstration) PENDANT la recherche de
+    « Position au hasard » : même règle — la recherche s'annule en
+    silence, l'étape choisie par Alain n'est jamais remplacée par la
+    position tirée qui arrive ensuite."""
+    backend = _finales_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn_hasard())
+    entry = finales_lib.add_finale(fen=FEN_FINALE, camp_alain="blancs", nom="Dame et roi", description="d")
+    set_virtual_mode(True)
+
+    debloquer = threading.Event()
+
+    def _tirage_lent(*a, **k):
+        debloquer.wait(timeout=5.0)
+        return {"fen": FEN_FINALE, "essais": 1, "verdict": "gagnant", "verdict_source": "local"}
+
+    monkeypatch.setattr(finales_launcher.finale_hasard, "generer_position_hasard", _tirage_lent)
+
+    finales_launcher.launch_finale({"id": entry["id"]})
+    assert _attendre(lambda: _dernier_etat(backend) is not None)
+
+    ihm_port.get_action_queue().put({"type": "finale_etape_choisir", "etape": "position_hasard"})
+    assert _attendre(lambda: _dernier_etat(backend).get("hasard_en_cours") is True)
+
+    ihm_port.get_action_queue().put({"type": "finale_etape_choisir", "etape": "demonstration"})
+    assert _attendre(lambda: _dernier_etat(backend).get("etape") == "demonstration")
+
+    debloquer.set()  # le tirage se termine ENFIN, en retard
+    time.sleep(0.3)
+    assert _dernier_etat(backend)["etape"] == "demonstration"  # jamais "position_hasard"
+    _arreter_finale()
+
+
+# ── Issue #513, point 6 : exception traitée comme un échec normal ───────
+
+def test_exception_pendant_tirage_hasard_traitee_comme_echec_normal(_finales_state_isolee, monkeypatch):
+    backend = _finales_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn_hasard())
+    entry = finales_lib.add_finale(fen=FEN_FINALE, camp_alain="blancs", nom="Dame et roi", description="d")
+    set_virtual_mode(True)
+
+    def _tirage_exception(*a, **k):
+        raise RuntimeError("panne simulée")
+
+    monkeypatch.setattr(finales_launcher.finale_hasard, "generer_position_hasard", _tirage_exception)
+
+    finales_launcher.launch_finale({"id": entry["id"]})
+    assert _attendre(lambda: _dernier_etat(backend) is not None)
+    etat_avant = _dernier_etat(backend)
+
+    ihm_port.get_action_queue().put({"type": "finale_etape_choisir", "etape": "position_hasard"})
+    assert _attendre(lambda: _evenements(backend, "finale_erreur"))
+    assert _evenements(backend, "finale_erreur")[-1]["message_key"] == "finales.erreur.hasard_echec"
+    assert _attendre(lambda: _dernier_etat(backend).get("hasard_en_cours") is False)
+    etat_apres = _dernier_etat(backend)
+    assert etat_apres["etape"] == "partie_libre"
+    assert etat_apres["fen"] == etat_avant["fen"]
     _arreter_finale()

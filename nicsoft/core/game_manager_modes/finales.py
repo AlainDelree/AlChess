@@ -431,7 +431,7 @@ def launch_finale_posee(fen: str, camp_alain: str, nom_key: str) -> None:
         _demarrer_session_finale(entree, camps_inverses=False, nom_key=nom_key)
 
 
-def launch_finale_tirage(resultat: dict, methode: str, reglages: dict) -> None:
+def launch_finale_tirage(resultat: dict, methode: str, reglages: dict) -> bool:
     """Lance directement une partie depuis une position TIRÉE au hasard
     (écran « Nouvelle position », « Tirer au hasard » — issue #508) —
     entrée ad hoc sans "id" (jamais dans la bibliothèque, mêmes garanties
@@ -443,7 +443,14 @@ def launch_finale_tirage(resultat: dict, methode: str, reglages: dict) -> None:
     `reglages` (mêmes clés que core/game_manager_modes/finale_np.py::
     _tirage[methode]) sont conservés pour « Autre position » (point 14,
     voir finale_tirage_autre dans _handle_finale_action). Même garde-fou
-    mode virtuel que launch_finale()/launch_finale_posee."""
+    mode virtuel que launch_finale()/launch_finale_posee.
+
+    Retourne False (session NON démarrée, message d'erreur déjà envoyé) si
+    le mode virtuel n'est pas actif — issue #513, point 2 : l'appelant
+    (finale_np.py::finale_np_tirage_lancer) redessine alors lui-même
+    l'écran « Nouvelle position », resté sinon figé sur « Tirage en
+    cours… » (son indicateur `en_cours`, déjà remis à faux, n'était jamais
+    réémis au navigateur faute d'un nouvel état)."""
     global _finale_thread
     with _finale_launch_lock:
         if not get_virtual_mode():
@@ -452,7 +459,7 @@ def launch_finale_tirage(resultat: dict, methode: str, reglages: dict) -> None:
                 "virtuel requis (échiquier physique pas encore pris en charge)."
             )
             send_event("finale_erreur", {"message_key": "finales.erreur.echiquier_physique"})
-            return
+            return False
         entree = {
             "fen": resultat["fen"], "camp_alain": resultat["camp_alain"], "categorie": "finale",
             "origine": "tirage", "tirage_methode": methode, "tirage_resultat": resultat.get("resultat"),
@@ -460,9 +467,14 @@ def launch_finale_tirage(resultat: dict, methode: str, reglages: dict) -> None:
             # Issue #512, point 9 : voir _nouvelle_partie_pour_entree.
             "premier_coup_force_uci": resultat.get("premier_coup_force_uci"),
             "fen_avant_premier_coup_force": resultat.get("fen_avant_premier_coup_force"),
+            # Issue #513, point 9 : voir _augmenter — l'affichage de la
+            # mention "distance au mat non vérifiée" suit l'entrée, jamais
+            # recalculé, jusqu'à la prochaine position (« Autre position »).
+            "mat_pas_avant_ignore": bool(resultat.get("mat_pas_avant_ignore")),
         }
         nom_key = "finales.np.tirage.nom_tables" if methode == "tables" else "finales.np.tirage.nom_stockfish"
         _demarrer_session_finale(entree, camps_inverses=False, nom_key=nom_key)
+        return True
 
 
 class _IndiceCoordinator:
@@ -600,6 +612,7 @@ def _augmenter(etat_partie: dict, session: dict, lignes_demo: list, ligne_pref: 
     boucle principale de la partie libre/répétition sans filet après
     l'écart, qui a déjà l'état sous la main sans avoir besoin de le
     recalculer via _etat_unifie."""
+    entree = session.get("entree") or {}
     return {
         **etat_partie,
         "etape": session["etape"],
@@ -611,6 +624,23 @@ def _augmenter(etat_partie: dict, session: dict, lignes_demo: list, ligne_pref: 
         # celui envoyé au moment de l'échec) pour qu'il survive à toute
         # action sans rapport (ex. un coup joué entre-temps).
         "tirage_erreur": session.get("tirage_erreur"),
+        # Issue #513, point 7 : "origine"/"tirage_methode"/"tirage_resultat"
+        # portés par CHAQUE "finale_etat" (pas seulement l'état de lancement
+        # "finale_playing", figé une fois pour toutes) — le titre d'une
+        # position tirée (app_finales.js) doit suivre LA POSITION AFFICHÉE,
+        # y compris après « Autre position » (qui change entree["tirage_
+        # resultat"] en place, voir _lancer_tirage_autre) et après un
+        # rechargement de page (ce champ survit comme le reste de l'état,
+        # mémorisé par server.py::send_event). `entree` partagé par
+        # référence depuis _run_finale (session["entree"] = entree) : ses
+        # mutations ultérieures sont donc visibles ici sans rien de plus.
+        "origine": entree.get("origine"),
+        "tirage_methode": entree.get("tirage_methode"),
+        "tirage_resultat": entree.get("tirage_resultat"),
+        # Issue #513, point 9 : voir finale_tablebase.py::generer_position
+        # ("mat_pas_avant_ignore") — suit la même entrée, donc la même
+        # position affichée, jamais recalculé ici.
+        "mat_pas_avant_ignore": bool(entree.get("mat_pas_avant_ignore")),
     }
 
 
@@ -959,7 +989,16 @@ def _lancer_hasard(ctx: dict, rejouer: bool) -> None:
     récente (nouveau tirage, autre étape) ou après la fin de la session
     (retour au menu/autre finale, point 16, "ne doit rien laisser arriver
     ensuite") n'est NI appliqué NI envoyé — voir _demarrer_tirage_hasard
-    ci-dessous."""
+    ci-dessous.
+
+    Issue #513, point 5 : « hasard_jeton » seul ne suffit PAS à détecter un
+    coup joué par Alain ou le choix d'une AUTRE étape pendant la
+    recherche — ni l'un ni l'autre ne le modifie. L'étape/l'objet actifs
+    (et, pour une partie, son nombre de coups) sont donc aussi capturés ICI
+    et revérifiés au moment d'appliquer le résultat (même principe que
+    « Autre position », _lancer_tirage_autre) : annulation SILENCIEUSE si
+    quoi que ce soit a changé, jamais un écrasement de ce qu'Alain vient de
+    faire."""
     session = ctx["session"]
     partie_lock = ctx["partie_lock"]
     lignes_demo = ctx["lignes_demo"]
@@ -969,14 +1008,24 @@ def _lancer_hasard(ctx: dict, rejouer: bool) -> None:
         jeton = session["hasard_jeton"] + 1
         session["hasard_jeton"] = jeton
         session["hasard_en_cours"] = True
+        etape_avant = session["etape"]
+        partie_avant = session.get("partie")
+        demo_avant = session.get("demo")
+        repetition_avant = session.get("repetition")
+        nb_coups_avant = len(partie_avant.board.move_stack) if partie_avant else 0
         etat_en_cours = _etat_unifie(session, lignes_demo, ligne_pref)
     send_event("finale_etat", {**etat_en_cours, "reflexion": False, "hasard_en_cours": True})
 
     fen_rejouee = session.get("hasard_fen") if rejouer else None
-    _demarrer_tirage_hasard(ctx, jeton, fen_rejouee)
+    _demarrer_tirage_hasard(
+        ctx, jeton, fen_rejouee, etape_avant, partie_avant, demo_avant, repetition_avant, nb_coups_avant,
+    )
 
 
-def _demarrer_tirage_hasard(ctx: dict, jeton: int, fen_rejouee: str | None) -> None:
+def _demarrer_tirage_hasard(
+    ctx: dict, jeton: int, fen_rejouee: str | None, etape_avant: str,
+    partie_avant: "PartieFinale | None", demo_avant, repetition_avant, nb_coups_avant: int,
+) -> None:
     session        = ctx["session"]
     partie_lock    = ctx["partie_lock"]
     entree         = ctx["entree"]
@@ -990,26 +1039,49 @@ def _demarrer_tirage_hasard(ctx: dict, jeton: int, fen_rejouee: str | None) -> N
     vb             = ctx["vb"]
 
     def _calculer():
-        if fen_rejouee is not None:
-            resultat = {"fen": fen_rejouee, "essais": 0, "verdict": None, "verdict_source": None}
-        else:
-            def evaluer_fn(board):
-                if engine is None or not hasattr(engine, "evaluate"):
-                    return None
-                return engine.evaluate(board, depth=8).get("wdl")
+        try:
+            if fen_rejouee is not None:
+                resultat = {"fen": fen_rejouee, "essais": 0, "verdict": None, "verdict_source": None}
+            else:
+                def evaluer_fn(board):
+                    if engine is None or not hasattr(engine, "evaluate"):
+                        return None
+                    return engine.evaluate(board, depth=8).get("wdl")
 
-            def verifier_position(board, camp_alain):
-                return _verifier_position_hasard(board, camp_alain, evaluer_fn)
+                def verifier_position(board, camp_alain):
+                    return _verifier_position_hasard(board, camp_alain, evaluer_fn)
 
-            resultat = finale_hasard.generer_position_hasard(
-                entree["fen"], entree["camp_alain"], verifier_position,
-            )
+                resultat = finale_hasard.generer_position_hasard(
+                    entree["fen"], entree["camp_alain"], verifier_position,
+                )
+        except Exception:
+            # Issue #513, point 6 : une exception arrêtait le fil tout
+            # entier, laissant "Tirage en cours…" affiché pour toujours —
+            # traitée désormais comme un échec normal, même message que
+            # l'échec habituel (point 16 inchangé : la partie/l'étape en
+            # cours n'est jamais perdue).
+            logger.warning("[FINALES] « Position au hasard » interrompu par une exception", exc_info=True)
+            resultat = {"erreur": "impossible"}
 
         with partie_lock:
             valide = session.get("hasard_jeton") == jeton and not back_requested.is_set()
             if not valide:
                 return  # périmé (nouveau tirage/retour au menu/fin de session, point 16)
+            # Issue #513, point 5 : un coup joué par Alain (même partie,
+            # mais nombre de coups différent) ou le choix d'une autre étape
+            # (étape ou objet actif différent) pendant la recherche —
+            # annulation SILENCIEUSE, jamais appliquée ni affichée, voir
+            # docstring de _lancer_hasard.
+            session_inchangee = (
+                session.get("etape") == etape_avant
+                and session.get("partie") is partie_avant
+                and session.get("demo") is demo_avant
+                and session.get("repetition") is repetition_avant
+                and (partie_avant is None or len(session["partie"].board.move_stack) == nb_coups_avant)
+            )
             session["hasard_en_cours"] = False
+            if not session_inchangee:
+                return
             if "erreur" in resultat:
                 etat = _etat_unifie(session, lignes_demo, ligne_pref)
                 send_event("finale_etat", {**etat, "reflexion": False, "hasard_en_cours": False})
@@ -1047,7 +1119,15 @@ def _lancer_tirage_autre(ctx: dict) -> None:
     cours, point 7). Annulé (`should_continue`) si Alain joue un coup
     pendant la recherche (le nombre de coups de `session["partie"]` a
     changé) ou si la session se termine (retour au menu/autre finale) — la
-    partie en cours n'est JAMAIS perdue si le tirage échoue."""
+    partie en cours n'est JAMAIS perdue si le tirage échoue.
+
+    Issue #513, point 4 : une annulation causée par un coup joué par Alain
+    reste SILENCIEUSE (jamais le message d'échec « Impossible de tirer une
+    autre position », réservé aux vrais échecs) — revérifiée une seconde
+    fois ICI, au moment d'appliquer le résultat (pas seulement par
+    `should_continue` pendant la recherche, qui ne protège pas le TOUT
+    DERNIER essai : un coup joué pendant son calcul n'est revu qu'après
+    coup, une fois `resultat` déjà obtenu)."""
     session = ctx["session"]
     partie_lock = ctx["partie_lock"]
     entree = ctx["entree"]
@@ -1094,24 +1174,32 @@ def _lancer_tirage_autre(ctx: dict) -> None:
                 )
             else:
                 from nicsoft.core.game_manager_modes.finale_np import _build_tirage_engine
-                engine = _build_tirage_engine()
+                # Issue #513, point 3 : un Stockfish introuvable/invalide
+                # donnait le même message générique "impossible" que
+                # n'importe quel échec — distingué ici, même correctif que
+                # finale_np.py::finale_np_tirage_lancer.
+                try:
+                    engine = _build_tirage_engine()
+                except Exception:
+                    logger.warning("[FINALES] Stockfish indisponible pour « Autre position »", exc_info=True)
+                    resultat = {"erreur": "stockfish_indisponible"}
+                else:
+                    def evaluer_fn(board):
+                        if not hasattr(engine, "evaluate"):
+                            return None
+                        info = engine.evaluate(board, movetime=config.FINALE_STOCKFISH_GENERATION_TEMPS_S)
+                        return info.get("wdl") if info else None
 
-                def evaluer_fn(board):
-                    if not hasattr(engine, "evaluate"):
-                        return None
-                    info = engine.evaluate(board, movetime=config.FINALE_STOCKFISH_GENERATION_TEMPS_S)
-                    return info.get("wdl") if info else None
+                    def jouer_fn_tirage(board):
+                        if not hasattr(engine, "get_move_full_strength"):
+                            return None
+                        return engine.get_move_full_strength(board)
 
-                def jouer_fn_tirage(board):
-                    if not hasattr(engine, "get_move_full_strength"):
-                        return None
-                    return engine.get_move_full_strength(board)
-
-                resultat = finale_stockfish_hasard.generer_position(
-                    reglages.get("materiel") or {}, reglages.get("camp_alain_pref", "blancs"),
-                    reglages.get("resultat_voulu", "hasard"), reglages.get("trait_pref", "camp"),
-                    evaluer_fn, jouer_fn_tirage, should_continue=should_continue,
-                )
+                    resultat = finale_stockfish_hasard.generer_position(
+                        reglages.get("materiel") or {}, reglages.get("camp_alain_pref", "blancs"),
+                        reglages.get("resultat_voulu", "hasard"), reglages.get("trait_pref", "camp"),
+                        evaluer_fn, jouer_fn_tirage, should_continue=should_continue,
+                    )
         except Exception:
             logger.warning("[FINALES] « Autre position » interrompu par une exception", exc_info=True)
             resultat = {"erreur": "impossible"}
@@ -1125,8 +1213,20 @@ def _lancer_tirage_autre(ctx: dict) -> None:
         with partie_lock:
             valide = session.get("tirage_jeton") == jeton and not back_requested.is_set()
             if not valide:
-                return  # périmé (nouvelle demande/coup joué entre-temps/fin de session)
+                return  # périmé (nouvelle demande/retour au menu/fin de session)
+            partie_actuelle = session.get("partie")
+            # Issue #513, point 4 : revérifié ICI (pas seulement par
+            # should_continue pendant la recherche, voir docstring) — un coup
+            # joué par Alain, même pendant le tout dernier essai, annule
+            # SILENCIEUSEMENT (la boucle principale de _run_finale a déjà son
+            # propre "finale_etat" pour ce coup/la réponse de l'ordinateur,
+            # jamais écrasés par un évènement tardif de cette recherche).
+            coup_joue_pendant_recherche = (
+                partie_actuelle is None or len(partie_actuelle.board.move_stack) != nb_coups_avant
+            )
             session["tirage_en_cours"] = False
+            if coup_joue_pendant_recherche:
+                return
             if resultat is None or "erreur" in resultat:
                 # Issue #512, point 6 : message FIXE près du bouton « Autre
                 # position » (jamais un toast) — la partie en cours continue
@@ -1146,6 +1246,10 @@ def _lancer_tirage_autre(ctx: dict) -> None:
             # Issue #512, point 9 : voir _nouvelle_partie_pour_entree.
             entree["premier_coup_force_uci"] = resultat.get("premier_coup_force_uci")
             entree["fen_avant_premier_coup_force"] = resultat.get("fen_avant_premier_coup_force")
+            # Issue #513, point 9 : voir _augmenter — suit la position
+            # affichée (disparaît ici si CETTE nouvelle position a, elle, pu
+            # être vérifiée en ligne).
+            entree["mat_pas_avant_ignore"] = bool(resultat.get("mat_pas_avant_ignore"))
             session["partie"] = _nouvelle_partie_pour_entree(entree, False, jouer_fn_adv, juger_coup_fn)
             session["demo"] = None
             session["repetition"] = None
@@ -1581,6 +1685,13 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
     # coexistent (voir SessionRepetition.diverged, _etat_unifie).
     session = {
         "etape": None, "partie": None, "demo": None, "repetition": None,
+        # Issue #513, point 7 : référence PARTAGÉE vers `entree` (même objet
+        # que ctx["entree"] ci-dessous, jamais une copie) — ses mutations
+        # ultérieures (ex. "tirage_resultat" après « Autre position », voir
+        # _lancer_tirage_autre) restent visibles ici sans rien de plus, pour
+        # que _augmenter puisse toujours lire les champs "origine"/
+        # "tirage_methode"/"tirage_resultat"/"mat_pas_avant_ignore" à jour.
+        "entree": entree,
         # Issue #507, points 8-17 : jeton/position tirée/indicateur de
         # calcul propres à l'étape « Position au hasard » — voir
         # _lancer_hasard/_demarrer_tirage_hasard ci-dessus.
