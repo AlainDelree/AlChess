@@ -519,3 +519,52 @@ def test_bouton_ranger_largeur_bornee_et_sans_debordement(at_meslignes, locale, 
     assert scroll_width <= largeur + 1  # pas de débordement horizontal
     page.evaluate("async () => { await i18n.load('fr'); }")
     page.set_viewport_size({"width": 1400, "height": 900})
+
+
+# ── Absence d'erreur dans la console ────────────────────────────────────────
+# Même mécanisme de capture que test_issue459_exercices_js_console_e2e.py
+# (console.error + pageerror), mais SANS y toucher — ce fichier n'est pas à
+# modifier pendant cette issue (une autre issue le fait en même temps). Ce
+# test dédié couvre un parcours représentatif de la fonctionnalité : ranger,
+# case à cocher sous-groupe, repli/dépli, retrait.
+def test_parcours_complet_sans_erreur_console(at_meslignes):
+    page = at_meslignes
+    erreurs = []
+
+    def _on_console(msg):
+        if msg.type == "error":
+            erreurs.append(f"console.error: {msg.text}")
+
+    def _on_pageerror(exc):
+        erreurs.append(f"pageerror: {exc}")
+
+    page.on("console", _on_console)
+    page.on("pageerror", _on_pageerror)
+    try:
+        _check(page, "t517-a0")
+        _check(page, "t517-a1")
+        page.locator("#ex-drill-ranger-btn").click()
+        page.wait_for_selector("#ex-ranger-overlay.open", timeout=5000)
+        page.locator("#ex-ranger-input").fill("Lot console")
+        _stub_emit_sousgroupe(page)
+        page.locator("#ex-ranger-input").press("Enter")
+        assert _captured(page) == {
+            "ligne_ids": ["t517-a0", "t517-a1"], "sousgroupe": "Lot console",
+        }
+        rangement = {"t517-a0": "Lot console", "t517-a1": "Lot console"}
+        page.evaluate("(l) => exRenderMesLignes(l)", _lignes_test(rangement))
+        group_id = _group_id(page, GROUPE_PREPA)
+        sub_cb = page.locator(f"#{group_id}-cards .ex-drill-sub-check").first
+        sub_cb.click()
+        sub_cb.click()
+        arrow = page.locator(f"#{group_id}-arrow")
+        arrow.click()
+        arrow.click()
+        page.locator(f"#{group_id}").click()
+        page.locator(f"#{group_id}").click()
+    finally:
+        _unstub_emit(page)
+        page.remove_listener("console", _on_console)
+        page.remove_listener("pageerror", _on_pageerror)
+
+    assert erreurs == [], f"erreur(s) JavaScript détectée(s) : {erreurs}"
