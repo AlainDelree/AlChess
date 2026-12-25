@@ -66,8 +66,26 @@ def test_hachure_survit_sous_le_dernier_coup(at_menu, tmp_path):
     page.wait_for_function("() => _npData && _npData.camp_alain === 'blancs'", timeout=5000)
     assert not page.locator("#finale-np-jouer-btn").is_disabled()
 
-    page.locator('[data-action="finale_np_jouer_click"]').click()
-    page.wait_for_selector("#screen-finale-playing", state="visible", timeout=10000)
+    # Camp perdant (Alain seul avec son Roi) : le verdict informatif
+    # (#512, faux moteur) finit par juger la position perdante, ce qui
+    # déclenche une confirmation native `confirm()` avant de jouer (#512,
+    # point 9, voir _npConfirmer/app_finale_np.js) — jamais vérifiée ici
+    # (hors sujet de ce test), seulement acceptée, sinon Playwright la
+    # rejette par défaut en l'absence de handler et le clic ne fait rien.
+    page.wait_for_function(
+        "() => { const el = document.getElementById('finale-np-verdict'); "
+        "return el.textContent && el.textContent !== t('finales.np.verdict.calcul'); }",
+        timeout=5000,
+    )
+
+    def _accepter_dialogue(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter_dialogue)
+    try:
+        page.locator('[data-action="finale_np_jouer_click"]').click()
+        page.wait_for_selector("#screen-finale-playing", state="visible", timeout=10000)
+    finally:
+        page.remove_listener("dialog", _accepter_dialogue)
     page.wait_for_function(
         "() => document.getElementById('finale-board').children.length > 0", timeout=10000,
     )

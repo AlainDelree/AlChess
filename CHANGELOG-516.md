@@ -73,4 +73,12 @@ scénario e2e `finale_np_tirage`, rapporté instable sur machine lente (#514).
   scénarios `finale_np_tirage`/`finale_np`, fiabilisation du point 8.
 - `test_issue516_finale_hachures_dernier_coup_e2e.py` : nouveau fichier,
   point 7 de la partie B (position dédiée où la case quittée par le roi est
-  à la fois hachurée et celle du dernier coup, capture d'écran).
+  à la fois hachurée et celle du dernier coup, capture d'écran). Reprise de
+  worktree (seconde tentative de #516) : ce test échouait systématiquement
+  tel que livré par la première tentative — la position posée (Alain seul
+  contre Roi+Tour) est jugée perdante par le verdict informatif du faux
+  moteur, ce qui déclenche la confirmation native `confirm()` d'avant de
+  jouer une position perdante (#512, point 9) ; Playwright la rejette par
+  défaut faute de handler enregistré, donc « Jouer cette position » ne
+  faisait rien. Défaut du test, pas de l'application — corrigé en
+  attendant le verdict puis en acceptant ce dialogue.
