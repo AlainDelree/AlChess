@@ -112,6 +112,40 @@ def _current_finale_generation() -> int:
     return _finale_generation
 
 
+def _nouvelle_partie_pour_entree(entree: dict, camps_inverses: bool, jouer_fn_adversaire, juger_coup_fn) -> PartieFinale:
+    """Construit la PartieFinale de départ pour `entree` (issue #512, point
+    9) : une position tirée (« Tirer au hasard », écran « Nouvelle
+    position ») dont le trait de départ revenait à l'adversaire a ce
+    premier coup intégré DIRECTEMENT dans sa FEN (voir finale_tablebase.py/
+    finale_stockfish_hasard.py::generer_position, "jamais un coup à
+    pousser côté client") — invisible pour Alain, qui ne voyait jamais ce
+    coup dans sa liste ("2. Re5+" au lieu de "1... Ba4 2. Re5+"). Rejoué ici
+    dans l'historique affiché via `PartieFinale.depuis_demo` (même
+    mécanique que « Jouer à partir d'ici », #496) : jamais annulable par
+    « Reprendre mon coup », jamais compté comme un coup d'Alain — mêmes
+    garanties qu'un coup hérité d'une démonstration. `entree` sans
+    "fen_avant_premier_coup_force"/"premier_coup_force_uci" (bibliothèque,
+    position posée/importée, ou tirage dont le trait revenait déjà à
+    Alain) : comportement STRICTEMENT inchangé (nouvelle_partie())."""
+    fen_avant = entree.get("fen_avant_premier_coup_force")
+    coup_uci = entree.get("premier_coup_force_uci")
+    if fen_avant and coup_uci:
+        try:
+            board_avant = chess.Board(fen_avant)
+            move_force = chess.Move.from_uci(coup_uci)
+        except ValueError:
+            move_force = None
+        if move_force is not None and move_force in board_avant.legal_moves:
+            san_force = san_ep(board_avant, move_force)
+            board_apres = board_avant.copy()
+            board_apres.push(move_force)
+            return PartieFinale.depuis_demo(
+                fen_avant, entree["camp_alain"], entree.get("categorie", "finale"),
+                board_apres, [san_force], jouer_fn_adversaire, juger_coup_fn,
+            )
+    return nouvelle_partie(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
+
+
 def _finales_screen_payload() -> dict:
     """Données de l'écran de choix (deux listes seulement, issue #484 —
     « Hachures »/« Camps inversés » ont déménagé dans l'écran de la partie,
@@ -423,6 +457,9 @@ def launch_finale_tirage(resultat: dict, methode: str, reglages: dict) -> None:
             "fen": resultat["fen"], "camp_alain": resultat["camp_alain"], "categorie": "finale",
             "origine": "tirage", "tirage_methode": methode, "tirage_resultat": resultat.get("resultat"),
             "tirage_reglages": reglages,
+            # Issue #512, point 9 : voir _nouvelle_partie_pour_entree.
+            "premier_coup_force_uci": resultat.get("premier_coup_force_uci"),
+            "fen_avant_premier_coup_force": resultat.get("fen_avant_premier_coup_force"),
         }
         nom_key = "finales.np.tirage.nom_tables" if methode == "tables" else "finales.np.tirage.nom_stockfish"
         _demarrer_session_finale(entree, camps_inverses=False, nom_key=nom_key)
@@ -568,6 +605,12 @@ def _augmenter(etat_partie: dict, session: dict, lignes_demo: list, ligne_pref: 
         "etape": session["etape"],
         "lignes_demo": lignes_demo,
         "ligne_demo_choisie": ligne_pref[0],
+        # Issue #512, point 6 : dernier échec de "Autre position" ({"code",
+        # "reglages_actifs"} ou None) — message FIXE près du bouton (jamais
+        # un toast), porté par CHAQUE évènement "finale_etat" (pas seulement
+        # celui envoyé au moment de l'échec) pour qu'il survive à toute
+        # action sans rapport (ex. un coup joué entre-temps).
+        "tirage_erreur": session.get("tirage_erreur"),
     }
 
 
@@ -716,7 +759,7 @@ def _lancer_etape(
             camps_inverses = bool(load_config().get("finales_camps_inverses", False))
         else:
             camps_inverses = False
-        session["partie"] = nouvelle_partie(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
+        session["partie"] = _nouvelle_partie_pour_entree(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
         session["demo"] = None
         session["repetition"] = None
     elif etape == ETAPE_DEMONSTRATION:
@@ -1022,6 +1065,7 @@ def _lancer_tirage_autre(ctx: dict) -> None:
         session["tirage_jeton"] = session.get("tirage_jeton", 0) + 1
         jeton = session["tirage_jeton"]
         session["tirage_en_cours"] = True
+        session["tirage_erreur"] = None
         partie_avant = session.get("partie")
         nb_coups_avant = len(partie_avant.board.move_stack) if partie_avant else 0
         etat_en_cours = _etat_unifie(session, lignes_demo, ligne_pref)
@@ -1084,17 +1128,25 @@ def _lancer_tirage_autre(ctx: dict) -> None:
                 return  # périmé (nouvelle demande/coup joué entre-temps/fin de session)
             session["tirage_en_cours"] = False
             if resultat is None or "erreur" in resultat:
+                # Issue #512, point 6 : message FIXE près du bouton « Autre
+                # position » (jamais un toast) — la partie en cours continue
+                # d'être affichée et jouable, voir _augmenter.
+                from nicsoft.core.game_manager_modes.finale_np import _TIRAGE_ERREUR_CODES
+                code = (resultat or {}).get("erreur") or "impossible"
+                if code not in _TIRAGE_ERREUR_CODES:
+                    code = "impossible"
+                reglages_actifs = finale_tablebase.reglages_tables_actifs(reglages) if methode == "tables" else []
+                session["tirage_erreur"] = {"code": code, "reglages_actifs": reglages_actifs}
                 etat_err = _etat_unifie(session, lignes_demo, ligne_pref)
                 send_event("finale_etat", {**etat_err, "reflexion": False, "tirage_en_cours": False})
-                send_event("finale_erreur", {"message_key": "finales.erreur.tirage_echec"})
                 return
             entree["fen"] = resultat["fen"]
             entree["camp_alain"] = resultat["camp_alain"]
             entree["tirage_resultat"] = resultat.get("resultat")
-            session["partie"] = PartieFinale(
-                resultat["fen"], resultat["camp_alain"], False, jouer_fn_adv, juger_coup_fn,
-                categorie=entree.get("categorie", "finale"),
-            )
+            # Issue #512, point 9 : voir _nouvelle_partie_pour_entree.
+            entree["premier_coup_force_uci"] = resultat.get("premier_coup_force_uci")
+            entree["fen_avant_premier_coup_force"] = resultat.get("fen_avant_premier_coup_force")
+            session["partie"] = _nouvelle_partie_pour_entree(entree, False, jouer_fn_adv, juger_coup_fn)
             session["demo"] = None
             session["repetition"] = None
             session["etape"] = ETAPE_PARTIE_LIBRE
@@ -1537,7 +1589,9 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         # position » d'une partie issue d'un tirage (écran « Nouvelle
         # position ») — voir _lancer_tirage_autre ci-dessous. Non
         # pertinent (jamais lus) pour une finale de la bibliothèque.
-        "tirage_jeton": 0, "tirage_en_cours": False,
+        # Issue #512, point 6 : dernier échec de « Autre position »
+        # ({"code", "reglages_actifs"} ou None) — voir _augmenter.
+        "tirage_jeton": 0, "tirage_en_cours": False, "tirage_erreur": None,
     }
     if any(l["valide"] for l in lignes_demo):
         session["demo"] = finale_demo_session.demarrer_demo(
@@ -1546,7 +1600,7 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         session["etape"] = ETAPE_DEMONSTRATION
         ligne_pref[0] = session["demo"].ligne_fichier
     else:
-        session["partie"] = nouvelle_partie(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
+        session["partie"] = _nouvelle_partie_pour_entree(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
         session["etape"] = ETAPE_PARTIE_LIBRE
 
     # Issue #500, point 10 : verdict "aussi_valable"/"moins_bon" Stockfish

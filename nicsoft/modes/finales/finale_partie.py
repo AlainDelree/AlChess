@@ -53,7 +53,12 @@ corrigés au moins une fois dans ChessCoach :
   interdites : occupées par une pièce alliée, ou attaquées par l'autre camp
   (indépendant du trait, même principe que `_finale_restricted_king_squares`
   côté ChessCoach, réimplémenté ici à partir de `chess.BB_KING_ATTACKS`,
-  une constante publique de python-chess).
+  une constante publique de python-chess). Issue #512, point 10 : si AUCUN
+  camp n'est réduit à son seul roi (`camp_perdant` vaut None — la case à
+  cocher restait alors sans aucun effet visible), les hachures ciblent à la
+  place le roi de l'ADVERSAIRE D'ALAIN (`camp_alain`, propriété tenant
+  compte des camps inversés, CELLE-LÀ — voir `cases_hachurees`) — `camp_perdant`
+  lui-même reste inchangé partout ailleurs (règle des 50 coups notamment).
 - **« Montrer le coup que j'aurais dû jouer »** (issue #489) : jugement du
   dernier coup d'Alain (`juger_coup_fn`, injecté — voir finale_coup_du.py),
   calculé en DEUX TEMPS pour ne jamais retarder l'affichage de son coup
@@ -137,22 +142,34 @@ def determiner_camp_perdant(board: chess.Board) -> bool | None:
     return None
 
 
-def cases_hachurees(board: chess.Board, camp_perdant: bool | None) -> list[str]:
-    """Cases adjacentes au roi de `camp_perdant` qui lui sont interdites :
+def cases_hachurees(board: chess.Board, camp_perdant: bool | None, camp_alain: bool | None = None) -> list[str]:
+    """Cases adjacentes au roi du camp CIBLE qui lui sont interdites :
     occupées par une pièce alliée, ou attaquées par l'autre camp
-    (indépendamment du trait). Liste vide si `camp_perdant` est None ou si
-    ce roi est absent du plateau (ne devrait pas arriver en pratique)."""
-    if camp_perdant is None:
-        return []
-    case_roi = board.king(camp_perdant)
+    (indépendamment du trait). Camp cible : `camp_perdant` (roi seul au
+    départ) s'il est connu — propriété du matériel, inchangée par cette
+    issue, toujours utilisée telle quelle ailleurs (règle des 50 coups
+    notamment, voir docstring de module). Issue #512, point 10 : quand
+    AUCUN camp n'est réduit à son seul roi (`camp_perdant is None`), la
+    case à cocher restait sans aucun effet visible, prise par Alain pour
+    un bug — les hachures ciblent alors le roi de l'ADVERSAIRE D'ALAIN
+    (`not camp_alain`, fourni par l'appelant, jamais déduit ici). Liste
+    vide si aucun camp cible ne peut être déterminé (camp_alain absent
+    aussi) ou si ce roi est absent du plateau (ne devrait pas arriver en
+    pratique)."""
+    camp_cible = camp_perdant
+    if camp_cible is None:
+        if camp_alain is None:
+            return []
+        camp_cible = not camp_alain
+    case_roi = board.king(camp_cible)
     if case_roi is None:
         return []
     restreintes = []
     for case in chess.SquareSet(chess.BB_KING_ATTACKS[case_roi]):
         piece = board.piece_at(case)
-        if piece is not None and piece.color == camp_perdant:
+        if piece is not None and piece.color == camp_cible:
             restreintes.append(chess.square_name(case))
-        elif board.is_attacked_by(not camp_perdant, case):
+        elif board.is_attacked_by(not camp_cible, case):
             restreintes.append(chess.square_name(case))
     return restreintes
 
@@ -542,11 +559,17 @@ class PartieFinale:
             "coups": list(self.coups_san),
             "fin": self.fin,
             "cinquante_coups": self.cinquante_coups,
-            "hachures": cases_hachurees(self.board, self.camp_perdant),
+            "hachures": cases_hachurees(self.board, self.camp_perdant, self.camp_alain),
             # Issue #489 : trace permanente par coup (parallèle à "coups",
             # même index) et affichage courant — voir docstring de module.
             "coup_du": list(self.coup_du),
             "dernier_coup_du": self.dernier_coup_du,
+            # Issue #512, point 8 : dernier coup joué (Alain OU l'ordinateur),
+            # pour le colorer sur l'échiquier — toujours recalculé depuis
+            # `self.board.move_stack` (jamais une FEN reconstruite en cours
+            # de partie, voir docstring de module), donc déjà à jour après
+            # « Reprendre mon coup » et après un rechargement de page.
+            "dernier_coup_uci": self.board.move_stack[-1].uci() if self.board.move_stack else None,
         }
 
 

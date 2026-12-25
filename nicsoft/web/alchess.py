@@ -735,6 +735,8 @@ def _handle_menu_action(action):
         gm.finale_np_tirage_maj(action)
     elif atype == "finale_np_tirage_lancer":
         gm.finale_np_tirage_lancer(action)
+    elif atype == "finale_np_tirage_remettre_zero":
+        gm.finale_np_tirage_remettre_zero(action)
     elif atype == "start_exercice":
         gm.start_exercice(action)
     elif atype == "start_drill":

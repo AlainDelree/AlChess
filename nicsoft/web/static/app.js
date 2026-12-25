@@ -189,6 +189,9 @@ document.addEventListener("click", (e) => {
     case "finale_np_tirage_lancer":
       finaleNpTirageLancer();
       break;
+    case "finale_np_tirage_remettre_zero":
+      finaleNpTirageRemettreAZero();
+      break;
     case "back_menu":
       sendAction({ type: "back_menu" });
       break;

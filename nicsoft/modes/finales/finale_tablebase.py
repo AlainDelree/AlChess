@@ -136,6 +136,26 @@ def valider_materiel(materiel: dict) -> tuple[bool, str | None]:
     return True, None
 
 
+def reglages_tables_actifs(reglages: dict) -> list[str]:
+    """Issue #512, point 6 : codes (jamais de texte — règle i18n absolue)
+    des réglages de filtrage ACTIFS d'un tirage par matériel aux TABLES
+    (« Un seul bon coup »/« Mat pas avant ») — utilisé par l'écran
+    « Nouvelle position » ET par l'écran de la partie (« Autre position »
+    d'une position tirée) pour nommer, dans le message d'échec fixe, les
+    réglages qu'Alain pourrait assouplir. `reglages` : mêmes clés que
+    `generer_position` ci-dessous (`un_seul_coup`/`mat_pas_avant_coups`/
+    `resultat_voulu`) — jamais appelé pour la méthode Stockfish, qui n'a
+    aucun filtre de ce genre."""
+    cles = []
+    if reglages.get("un_seul_coup"):
+        resultat = reglages.get("resultat_voulu")
+        suffixe = "nulle" if resultat == "nulle" else "hasard" if resultat == "hasard" else "gagnant"
+        cles.append(f"un_seul_coup_{suffixe}")
+    if reglages.get("mat_pas_avant_coups"):
+        cles.append("mat_pas_avant")
+    return cles
+
+
 def _pieces_liste(materiel: dict) -> list[tuple[int, bool]]:
     """Liste (piece_type, color) hors rois, à partir du tableau de matériel."""
     pieces = []
@@ -569,8 +589,11 @@ def generer_position(
         jusqu'à max_essais.
 
     Retourne {"fen", "camp_alain", "trait_depart", "resultat", "source",
-    "essais", "degrade", "degrade_raison", "mat_pas_avant_ignore"} en cas de
-    succès, ou {"erreur": <code>, "message": <texte>, ...} sinon."""
+    "essais", "degrade", "degrade_raison", "mat_pas_avant_ignore",
+    "premier_coup_force_uci", "fen_avant_premier_coup_force"} (issue #512,
+    point 9 : les deux derniers champs sont None sauf si le trait de départ
+    revenait à l'adversaire, voir le commentaire "trait_pref" ci-dessus) en
+    cas de succès, ou {"erreur": <code>, "message": <texte>, ...} sinon."""
     if max_essais is None:
         max_essais = config.FINALE_TABLEBASE_MAX_ESSAIS
 
@@ -646,13 +669,21 @@ def generer_position(
             continue
 
         info_pour_filtres = info
+        premier_coup_force_uci = None
+        fen_avant_premier_coup_force = None
         if trait_color != camp_alain_color:
             # Le trait de départ revient à l'adversaire : il joue
             # immédiatement (coup déjà classé "le meilleur" par le service/
             # le repli local, voir _meilleur_coup_local) pour qu'Alain
             # hérite d'une position où c'est à LUI de jouer — jamais de
             # second appel réseau ici, même matériel/même source que
-            # ci-dessus (point 8 : un seul jugement par essai).
+            # ci-dessus (point 8 : un seul jugement par essai). Issue #512,
+            # point 9 : ce coup est conservé ici (`premier_coup_force_uci`/
+            # `fen_avant_premier_coup_force`) pour que l'appelant puisse le
+            # rejouer dans l'historique affiché (PartieFinale.depuis_demo)
+            # plutôt que de le laisser invisible, intégré directement dans
+            # la FEN retournée — "fen"/les filtres ci-dessous restent sur
+            # la position obtenue APRÈS ce coup, inchangés.
             coup = info.get("meilleur_coup_uci")
             if not coup:
                 continue
@@ -662,6 +693,8 @@ def generer_position(
                 continue
             if mv not in board.legal_moves:
                 continue
+            fen_avant_premier_coup_force = fen
+            premier_coup_force_uci = coup
             board.push(mv)
             if board.is_game_over():
                 continue
@@ -716,6 +749,12 @@ def generer_position(
             "degrade_raison": "lichess_injoignable" if (panne and petit_materiel) else None,
             "mat_pas_avant_ignore": mat_pas_avant_ignore,
             "dtm_verifie_en_ligne": bool(dtm_online_source),
+            # Issue #512, point 9 : None sauf si le trait de départ revenait
+            # à l'adversaire (voir ci-dessus) — l'appelant rejoue alors ce
+            # coup dans l'historique affiché plutôt que de ne garder que la
+            # FEN obtenue.
+            "premier_coup_force_uci": premier_coup_force_uci,
+            "fen_avant_premier_coup_force": fen_avant_premier_coup_force,
         }
 
     return {

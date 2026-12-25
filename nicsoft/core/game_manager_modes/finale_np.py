@@ -43,7 +43,6 @@ def _etat_initial() -> dict:
         "source":       None,   # None / "placee" / "importee"
         "fen":          None,
         "camp_alain":   "blancs",
-        "trait_touche": False,   # point 6 — "placee" seulement
         "pgn_texte":    None,
         "parties":      [],      # résumés (PartieImportee.resume())
         "partie_index": None,
@@ -100,6 +99,13 @@ def _tirage_etat_initial() -> dict:
         "stockfish": _tirage_reglages_defaut("stockfish"),
         "en_cours": False,
         "jeton": 0,
+        # Issue #512, point 6 : dernier échec de tirage ({"code",
+        # "reglages_actifs"} ou None) — message FIXE dans le formulaire
+        # (jamais un toast, qui pouvait disparaître avant qu'Alain ne
+        # revienne sur l'onglet après un tirage long), effacé seulement par
+        # un changement de réglage ou un nouveau tirage lancé (jamais par un
+        # simple rendu).
+        "erreur": None,
     }
 
 
@@ -143,8 +149,10 @@ def _valider_reglages_tirage(methode: str, data: dict) -> tuple[dict | None, str
 def _tirage_annuler_locked() -> None:
     """Invalide tout tirage en vol (appelant déjà sous `_np_lock`) — point 7 :
     placer une pièce ou importer un PGN pendant un tirage le rend périmé,
-    jamais appliqué/affiché ensuite."""
+    jamais appliqué/affiché ensuite. Issue #512, point 6 : efface aussi le
+    message d'échec fixe du tirage précédent, devenu sans objet."""
     _tirage["jeton"] += 1
+    _tirage["erreur"] = None
 
 
 def tirage_etat() -> dict:
@@ -154,6 +162,7 @@ def tirage_etat() -> dict:
             "tables": dict(_tirage["tables"]),
             "stockfish": dict(_tirage["stockfish"]),
             "en_cours": _tirage["en_cours"],
+            "erreur": _tirage["erreur"],
         }
 
 
@@ -161,7 +170,9 @@ def finale_np_tirage_maj(action: dict) -> None:
     """Change la méthode active et/ou les réglages de tirage de CETTE
     méthode (point 1/2/4) — chaque méthode garde les siens. Mémorisé tant
     que le programme tourne (même état de PROCESS que `_np`, point 6) ;
-    sans aucun effet sur la position posée/importée en mémoire."""
+    sans aucun effet sur la position posée/importée en mémoire. Issue #512,
+    point 6 : tout changement de réglage efface le message d'échec fixe du
+    dernier tirage (devenu sans objet, règle explicite de l'issue)."""
     methode = action.get("methode")
     if methode not in ("tables", "stockfish"):
         send_event("finale_np_erreur", {"message_key": "finales.np.tirage.erreur.reglages_invalides"})
@@ -173,6 +184,23 @@ def finale_np_tirage_maj(action: dict) -> None:
     with _np_lock:
         _tirage["methode"] = methode
         _tirage[methode] = reglages
+        _tirage["erreur"] = None
+    set_app_state("finale_np", etat_ecran())
+
+
+def finale_np_tirage_remettre_zero(action: dict | None = None) -> None:
+    """« Remettre à zéro » (issue #512, point 7) : les réglages des DEUX
+    méthodes (tables ET Stockfish) reviennent à leur valeur de départ —
+    jamais la méthode active elle-même (non demandé), ni un tirage en
+    cours (ignoré en silence si déjà en cours, même garde que
+    finale_np_tirage_lancer). Mémoire PROCESS uniquement (voir docstring de
+    module) : rien n'est jamais écrit dans config.json par cet écran."""
+    with _np_lock:
+        if _tirage["en_cours"]:
+            return
+        _tirage["tables"] = _tirage_reglages_defaut("tables")
+        _tirage["stockfish"] = _tirage_reglages_defaut("stockfish")
+        _tirage["erreur"] = None
     set_app_state("finale_np", etat_ecran())
 
 
@@ -222,6 +250,7 @@ def finale_np_tirage_lancer(action: dict | None = None) -> None:
         _tirage["jeton"] += 1
         jeton = _tirage["jeton"]
         _tirage["en_cours"] = True
+        _tirage["erreur"] = None
     set_app_state("finale_np", etat_ecran())
 
     def _calculer():
@@ -274,11 +303,17 @@ def finale_np_tirage_lancer(action: dict | None = None) -> None:
             return  # périmé (point 7 : Alain a quitté l'écran pendant le calcul)
 
         if resultat is None or "erreur" in resultat:
-            set_app_state("finale_np", etat_ecran())
             code = (resultat or {}).get("erreur") or "impossible"
             if code not in _TIRAGE_ERREUR_CODES:
                 code = "impossible"
-            send_event("finale_np_erreur", {"message_key": f"finales.np.tirage.erreur.{code}"})
+            # Issue #512, point 6 : message FIXE dans le formulaire (jamais un
+            # toast, qui pouvait disparaître avant qu'Alain ne revienne sur
+            # l'onglet après un tirage long) — reste affiché jusqu'à un
+            # changement de réglage ou un nouveau tirage lancé.
+            reglages_actifs = finale_tablebase.reglages_tables_actifs(reglages) if methode == "tables" else []
+            with _np_lock:
+                _tirage["erreur"] = {"code": code, "reglages_actifs": reglages_actifs}
+            set_app_state("finale_np", etat_ecran())
             return
 
         from nicsoft.core.game_manager_modes.finales import launch_finale_tirage
@@ -408,6 +443,7 @@ def etat_ecran() -> dict:
             "tables": dict(_tirage["tables"]),
             "stockfish": dict(_tirage["stockfish"]),
             "en_cours": _tirage["en_cours"],
+            "erreur": _tirage["erreur"],
         }
 
     trait = None
@@ -469,8 +505,9 @@ def finale_np_poser_fen(action: dict) -> None:
     client — revalidée une seconde fois ici, jamais de confiance aveugle
     dans ce qui vient du navigateur). Remet à zéro tout import en cours.
     Point 6 : le trait est remis à suivre `camp_alain` (comme à l'arrivée
-    sur une position neuve), jusqu'à ce qu'Alain le change lui-même sur
-    CET écran (voir finale_np_set_trait)."""
+    sur une position neuve) — reste synchronisé tant qu'Alain reste sur
+    cet écran (issue #512, point 4 : « Je joue » gagne toujours, voir
+    finale_np_set_camp_alain)."""
     fen = (action.get("fen") or "").strip()
     try:
         chess.Board(fen)
@@ -481,7 +518,6 @@ def finale_np_poser_fen(action: dict) -> None:
         _tirage_annuler_locked()  # issue #508, point 7
         _np["source"]       = "placee"
         _np["fen"]          = fen
-        _np["trait_touche"] = False
         _set_fen_trait_locked(_np.get("camp_alain", "blancs") == "blancs")
         _np["pgn_texte"]    = None
         _np["parties"]      = []
@@ -492,10 +528,11 @@ def finale_np_poser_fen(action: dict) -> None:
 
 
 def finale_np_set_camp_alain(action: dict) -> None:
-    """« Je joue » : Blancs/Noirs. Pour une position placée à la main dont
-    le trait n'a pas encore été touché sur cet écran (point 6), le trait
-    suit automatiquement — pour une position importée, le trait ne change
-    jamais ici (vient de la partie, voir finale_np_set_trait)."""
+    """« Je joue » : Blancs/Noirs. Pour une position placée à la main, le
+    trait suit TOUJOURS (issue #512, point 4 : même si Alain avait choisi
+    le trait lui-même sur cet écran — « Je joue » gagne toujours) ; pour
+    une position importée, le trait ne change jamais ici (vient de la
+    partie, voir finale_np_set_trait)."""
     camp = action.get("camp")
     if camp not in ("blancs", "noirs"):
         return
@@ -503,7 +540,7 @@ def finale_np_set_camp_alain(action: dict) -> None:
         if not _np.get("fen"):
             return
         _np["camp_alain"] = camp
-        if _np.get("source") == "placee" and not _np.get("trait_touche"):
+        if _np.get("source") == "placee":
             _set_fen_trait_locked(camp == "blancs")
     _apres_changement_position()
 
@@ -512,17 +549,17 @@ def finale_np_set_trait(action: dict) -> None:
     """« Trait » — modifiable seulement pour une position PLACÉE (point 6) ;
     sans effet pour une position importée (ignoré en silence, le client ne
     propose d'ailleurs pas ce contrôle dans ce cas, voir etat_ecran()
-    ["trait_modifiable"]). Peut rendre la position illégale (ex. l'autre
-    roi se retrouve en échec) — détecté seulement au moment de jouer/
-    enregistrer (point 9), jamais bloqué ici : Alain doit pouvoir continuer
-    à ajuster la position."""
+    ["trait_modifiable"]). Ne change jamais « Je joue » (issue #512, point
+    4 — seul « Je joue » entraîne « Trait », jamais l'inverse). Peut rendre
+    la position illégale (ex. l'autre roi se retrouve en échec) — détecté
+    seulement au moment de jouer/enregistrer (point 9), jamais bloqué ici :
+    Alain doit pouvoir continuer à ajuster la position."""
     trait = action.get("trait")
     if trait not in ("blancs", "noirs"):
         return
     with _np_lock:
         if _np.get("source") != "placee" or not _np.get("fen"):
             return
-        _np["trait_touche"] = True
         _set_fen_trait_locked(trait == "blancs")
     _apres_changement_position()
 
@@ -585,7 +622,6 @@ def finale_np_choisir_partie(action: dict) -> None:
         _np["source"]       = "importee"
         _np["ply"]          = 0 if depart_propre else len(partie.ucis)
         _np["fen"]          = partie.fens[_np["ply"]]
-        _np["trait_touche"] = True  # sans effet ici (import) — cohérence interne seulement
     _apres_changement_position()
 
 

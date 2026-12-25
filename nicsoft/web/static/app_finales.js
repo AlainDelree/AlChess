@@ -235,6 +235,23 @@ function finaleMarkCoupDu(jugement) {
   });
 }
 
+// Dernier coup joué (issue #512, point 8) : case de départ ET d'arrivée,
+// Alain OU l'ordinateur — `uciMove` vient de data.dernier_coup_uci
+// (PartieFinale/SessionDemo/SessionRepetition.etat(), toujours recalculé
+// depuis l'historique réel du plateau côté serveur, donc déjà à jour après
+// « Reprendre mon coup » et après un rechargement de page, point 9 compris
+// pour le premier coup forcé d'une position tirée).
+function finaleMarkDernierCoup(uciMove) {
+  document.querySelectorAll('#finale-board .finale-dernier-coup').forEach(sq => sq.classList.remove("finale-dernier-coup"));
+  if (!uciMove) return;
+  const from = uciMove.slice(0, 2);
+  const to   = uciMove.slice(2, 4);
+  [from, to].forEach(alg => {
+    const sq = document.getElementById(`finale-sq-${_algToCoord(alg)}`);
+    if (sq) sq.classList.add("finale-dernier-coup");
+  });
+}
+
 // Indicateur "l'ordinateur réfléchit" (#482/#487) : place réservée dans le
 // panneau (main.css, min-height) — visibility plutôt que display, pour que
 // son apparition/disparition À CHAQUE coup ne déplace jamais les boutons
@@ -324,6 +341,7 @@ function finaleInitPlaying(data) {
   finaleMarkReflexion(false);
   finaleMarkIndice(null);
   finaleMarkCoupDu(null);
+  finaleMarkDernierCoup(null);
   const reprendreBtn = document.getElementById("finale-reprendre-btn");
   if (reprendreBtn) reprendreBtn.disabled = false;
   if (typeof data.hachures_pref === "boolean") _finaleHachures = data.hachures_pref;
@@ -508,7 +526,17 @@ function finaleTirageReglages() {
 
 function finaleTirageOuvrirEnregistrer() {
   const panel = document.getElementById("finale-tirage-save-panel");
-  if (panel) panel.style.display = panel.style.display === "none" ? "block" : "none";
+  if (!panel) return;
+  const ouvre = panel.style.display === "none";
+  panel.style.display = ouvre ? "block" : "none";
+  if (ouvre) {
+    // Issue #512, point 12 : le formulaire s'ouvrait plus bas dans
+    // .finale-col-left (overflow-y:auto, voir main.css) que la partie déjà
+    // visible à l'écran — défiler pour le montrer EN ENTIER, puis donner le
+    // focus au champ "Nom" directement.
+    panel.scrollIntoView({ block: "nearest" });
+    document.getElementById("finale-tirage-save-nom")?.focus();
+  }
 }
 
 function finaleTirageSetSaveListe(liste) {
@@ -677,6 +705,21 @@ function finaleRenderEtape(data) {
   }
   const tirageEnCoursIndicator = document.getElementById("finale-tirage-en-cours-indicator");
   if (tirageEnCoursIndicator) tirageEnCoursIndicator.style.visibility = tirageEnCours ? "visible" : "hidden";
+
+  // Issue #512, point 6 : message FIXE près du bouton « Autre position »
+  // (jamais un toast) — porté par CHAQUE évènement finale_etat tant qu'il
+  // n'a pas été effacé côté serveur (nouveau réglage/tirage, voir
+  // finales.py::_lancer_tirage_autre).
+  const tirageErreurEl = document.getElementById("finale-tirage-erreur");
+  if (tirageErreurEl) {
+    if (enTirage && data.tirage_erreur) {
+      tirageErreurEl.textContent = _finaleTirageErreurTexte(data.tirage_erreur);
+      tirageErreurEl.style.display = "block";
+    } else {
+      tirageErreurEl.style.display = "none";
+      tirageErreurEl.textContent = "";
+    }
+  }
 
   const navWrap = document.getElementById("finale-demo-nav");
   if (navWrap) navWrap.style.display = data.etape === "demonstration" ? "block" : "none";
@@ -1005,6 +1048,10 @@ socket.on("finale_etat", (data) => {
   // inchangée (verdict tardif, #505 point A) : ne touche ni l'indice ni
   // "Voir le coup", potentiellement affiché par-dessus la même position.
   if (_finalePositionChangee) finaleMarkIndice(null);
+  // Dernier coup joué (issue #512, point 8) : même garde que le plateau/
+  // l'indice ci-dessus — un "finale_etat" tardif à position INCHANGÉE (#505
+  // point A) ne doit jamais effacer la mise en évidence déjà affichée.
+  if (_finalePositionChangee) finaleMarkDernierCoup(data.dernier_coup_uci);
   // « Montrer le coup que j'aurais dû jouer » (issue #489) : affichage
   // courant (case rouge) tiré de data.dernier_coup_du — PartieFinale ne le
   // transmet jamais pour une position périmée (voir finale_partie.py et
@@ -1043,6 +1090,27 @@ socket.on("finale_etat", (data) => {
 socket.on("finale_erreur", (data) => {
   afficherToast(t((data && data.message_key) || "toast.erreur_inattendue"), "warning");
 });
+
+// Issue #512, point 6 : composition du message d'échec fixe de « Autre
+// position » — mêmes codes/clés que _npTirageReglageLabel/_npTirageErreurTexte
+// (app_finale_np.js, chargé APRÈS ce fichier, voir en-tête de module —
+// jamais partagé directement, courte duplication volontaire).
+function _finaleTirageReglageLabel(code) {
+  if (code === "un_seul_coup_gagnant") return t("finales.np.tirage.filtre_un_seul_coup_gagnant");
+  if (code === "un_seul_coup_nulle") return t("finales.np.tirage.filtre_un_seul_coup_nulle");
+  if (code === "un_seul_coup_hasard") return t("finales.np.tirage.filtre_un_seul_coup_hasard");
+  if (code === "mat_pas_avant") return t("finales.np.tirage.filtre_mat_pas_avant_court");
+  return code;
+}
+
+function _finaleTirageErreurTexte(erreur) {
+  let texte = t("finales.np.tirage.erreur." + erreur.code);
+  const reglages = (erreur.reglages_actifs || []).map(_finaleTirageReglageLabel);
+  if (reglages.length) {
+    texte += " " + t("finales.np.tirage.erreur.reglages_actifs", { reglages: reglages.join(", ") });
+  }
+  return texte;
+}
 
 // Indice "coup à jouer" (#487) : n'arrive que pour une position encore
 // d'actualité et le trait d'Alain (voir _IndiceCoordinator côté serveur) —

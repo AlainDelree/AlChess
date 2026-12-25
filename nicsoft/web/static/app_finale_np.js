@@ -25,16 +25,32 @@ let _npPendingSave    = null;   // {nom, description, liste} en attente de confi
 let _npPendingSaveAction = "finale_np_enregistrer"; // type d'action à renvoyer en cas de doublon confirmé — issue #508 : aussi "finale_tirage_enregistrer" (écran finale-playing, voir app_finales.js::finaleTirageSaveConfirmer)
 let _npSaveListe      = "finales";
 let _npTirageOuvert   = false;  // panneau « Tirer au hasard » (issue #508) — local, jamais transmis au serveur
+// Issue #512, point 2 : position/couleur pour lesquelles `_npVerdict`
+// reste valable — `data.fen` encode déjà le trait (champ "turn" de la
+// FEN), donc inutile de suivre `data.trait` séparément. Remis à
+// `undefined` ("calcul en cours") SEULEMENT quand cette clé change —
+// jamais à chaque rendu local (ouvrir/fermer un panneau ne doit ni
+// effacer le verdict déjà affiché, ni rouvrir à tort la confirmation
+// "position perdante/nulle" qui en dépend, voir _npConfirmationNecessaire).
+let _npVerdictKey     = null;
 
 // ── Rendu principal (socket.on("app_state"), app.js) ────────────────────────
 
 function finaleNpRender(data) {
   _npData = data || {};
-  _npVerdict = undefined;
+  const verdictKey = _npData.fen ? (_npData.fen + "|" + _npData.camp_alain) : null;
+  if (verdictKey !== _npVerdictKey) {
+    _npVerdictKey = verdictKey;
+    _npVerdict = undefined;
+  }
 
   const vueImport = _npImportOverride === true
     || (_npImportOverride !== false && (_npData.parties || []).length > 0);
-  const vuePosition = !!_npData.fen;
+  // Issue #512, point 1 : la position posée reste masquée tant que le
+  // panneau d'import OU celui de tirage est ouvert (jamais les deux en
+  // même temps en pratique, voir finaleNpOuvrirImport/finaleNpOuvrirTirage
+  // ci-dessous) — elle réapparaît dès que les deux se referment.
+  const vuePosition = !!_npData.fen && !vueImport && !_npTirageOuvert;
 
   const importEl = document.getElementById("finale-np-import-panel");
   if (importEl) importEl.style.display = vueImport ? "block" : "none";
@@ -70,13 +86,22 @@ function finaleNpPlacerPieces() {
     // resté ouvert (vide, au-dessus de la position) — sans ce reset,
     // _npImportOverride restait collé à "true" (ouvert explicitement via
     // finaleNpOuvrirImport) même après que le serveur a vidé data.parties.
+    // Issue #512, point 1 : « Appliquer » referme aussi le panneau de
+    // tirage s'il était ouvert, pour que la position posée réapparaisse.
     _npImportOverride = null;
+    _npTirageOuvert = false;
     sendAction({ type: "finale_np_poser_fen", fen: fen });
   }, fenActuelle);
 }
 
+// Issue #512, point 1 : « Importer un PGN »/« Tirer au hasard » sont
+// mutuellement exclusifs — ouvrir l'un referme l'autre (jamais les deux
+// panneaux affichés en même temps) sans jamais effacer le texte PGN déjà
+// collé ni les réglages de tirage déjà choisis (readressés tels quels si
+// Alain rouvre ce panneau ensuite).
 function finaleNpOuvrirImport() {
   _npImportOverride = true;
+  _npTirageOuvert = false;
   finaleNpRender(_npData);
 }
 
@@ -96,12 +121,23 @@ function finaleNpAnnulerImport() {
 // "finale_np_tirage_maj" et lancer le tirage via "finale_np_tirage_lancer".
 
 const FINALE_TIRAGE_PIECES = ["dame", "tour", "fou", "cavalier", "pion"];
+// Point 3 : icône de la pièce de LA LIGNE (jamais un roi, qui n'a sa place
+// nulle part dans ce formulaire — un roi par camp est déjà implicite).
+const FINALE_TIRAGE_PIECE_ICONES = {
+  dame: { blancs: "♕", noirs: "♛" },
+  tour: { blancs: "♖", noirs: "♜" },
+  fou: { blancs: "♗", noirs: "♝" },
+  cavalier: { blancs: "♘", noirs: "♞" },
+  pion: { blancs: "♙", noirs: "♟" },
+};
 const FINALE_TIRAGE_MAX_PAR_CAMP_STOCKFISH = { dame: 1, tour: 2, fou: 2, cavalier: 2, pion: 8 };
 const FINALE_TIRAGE_MAX_TOTAL_TABLES = 7;   // rois compris
 const FINALE_TIRAGE_MAX_PIONS_TABLES = 8;   // par camp
 
 function finaleNpOuvrirTirage() {
   _npTirageOuvert = true;
+  // Issue #512, point 1 : voir finaleNpOuvrirImport — mutuellement exclusif.
+  _npImportOverride = false;
   finaleNpRender(_npData);
 }
 
@@ -154,14 +190,16 @@ function finaleNpTirageAdjustMateriel(piece, camp, delta) {
   _npTirageEnvoyerMaj({ materiel: materiel });
 }
 
+// Issue #512, point 4 : « Je joue » entraîne toujours « Trait » avec lui,
+// même si Alain avait choisi le trait lui-même au préalable — « Au
+// hasard » entraîne « Trait : Au hasard » (jamais "camp", pour que ce soit
+// bien visible comme un choix "au hasard" propre, pas juste "suit Je
+// joue"). Jamais l'inverse (voir finaleNpTirageSetTrait ci-dessous).
 function finaleNpTirageSetCamp(camp) {
-  _npTirageEnvoyerMaj({ camp_alain_pref: camp });
+  _npTirageEnvoyerMaj({ camp_alain_pref: camp, trait_pref: camp === "hasard" ? "hasard" : "camp" });
 }
 
-// Point 3 : le trait suit « Je joue » tant qu'Alain ne l'a jamais changé
-// lui-même (trait_pref === "camp", réglage par défaut) — un clic ici fixe
-// une valeur explicite, définitivement découplée (voir
-// core/game_manager_modes/finale_np.py, _TRAIT_PREF).
+// « Trait » ne change jamais « Je joue » (issue #512, point 4).
 function finaleNpTirageSetTrait(trait) {
   _npTirageEnvoyerMaj({ trait_pref: trait });
 }
@@ -181,6 +219,33 @@ function finaleNpTirageSetMatPasAvant(valeur) {
 
 function finaleNpTirageLancer() {
   sendAction({ type: "finale_np_tirage_lancer" });
+}
+
+// Issue #512, point 7 : réglages des DEUX méthodes remis à zéro — jamais
+// la méthode active elle-même, jamais écrit dans config.json (mémoire de
+// PROCESS, voir finale_np.py).
+function finaleNpTirageRemettreAZero() {
+  sendAction({ type: "finale_np_tirage_remettre_zero" });
+}
+
+// Issue #512, point 6 : code -> libellé court réutilisé dans le message
+// d'échec fixe pour nommer les réglages actifs qu'Alain pourrait
+// assouplir — mêmes codes que finale_tablebase.py::reglages_tables_actifs.
+function _npTirageReglageLabel(code) {
+  if (code === "un_seul_coup_gagnant") return t("finales.np.tirage.filtre_un_seul_coup_gagnant");
+  if (code === "un_seul_coup_nulle") return t("finales.np.tirage.filtre_un_seul_coup_nulle");
+  if (code === "un_seul_coup_hasard") return t("finales.np.tirage.filtre_un_seul_coup_hasard");
+  if (code === "mat_pas_avant") return t("finales.np.tirage.filtre_mat_pas_avant_court");
+  return code;
+}
+
+function _npTirageErreurTexte(erreur) {
+  let texte = t("finales.np.tirage.erreur." + erreur.code);
+  const reglages = (erreur.reglages_actifs || []).map(_npTirageReglageLabel);
+  if (reglages.length) {
+    texte += " " + t("finales.np.tirage.erreur.reglages_actifs", { reglages: reglages.join(", ") });
+  }
+  return texte;
 }
 
 function _npTirageMaterielRow(piece, materiel, methode) {
@@ -208,7 +273,7 @@ function _npTirageMaterielRow(piece, materiel, methode) {
     group.className = "cfg-elo-row finale-tirage-materiel-group";
     const icone = document.createElement("span");
     icone.className = "finale-tirage-materiel-camp";
-    icone.textContent = camp === "blancs" ? "♔" : "♚";
+    icone.textContent = FINALE_TIRAGE_PIECE_ICONES[piece][camp];
     group.appendChild(icone);
     const moins = document.createElement("button");
     moins.className = "cfg-elo-btn";
@@ -291,6 +356,15 @@ function _npRenderTirage(data) {
     if (chk) chk.checked = !!reglages.un_seul_coup;
     const matPasAvant = document.getElementById("finale-np-tirage-mat-pas-avant");
     if (matPasAvant) matPasAvant.value = reglages.mat_pas_avant_coups || 0;
+    // Issue #512, point 5 : le libellé suit le résultat visé choisi —
+    // concerne seulement le tout premier coup d'Alain (voir la description
+    // fixe sous la case, jamais recalculée ici).
+    const unSeulCoupLabel = document.getElementById("finale-np-tirage-un-seul-coup-label");
+    if (unSeulCoupLabel) {
+      const suffixe = reglages.resultat_voulu === "nulle" ? "nulle"
+        : reglages.resultat_voulu === "hasard" ? "hasard" : "gagnant";
+      unSeulCoupLabel.textContent = t("finales.np.tirage.filtre_un_seul_coup_" + suffixe);
+    }
   }
 
   const enCours = !!tirage.en_cours;
@@ -298,6 +372,20 @@ function _npRenderTirage(data) {
   if (lancerBtn) lancerBtn.disabled = enCours;
   const enCoursEl = document.getElementById("finale-np-tirage-en-cours");
   if (enCoursEl) enCoursEl.style.visibility = enCours ? "visible" : "hidden";
+
+  // Issue #512, point 6 : message FIXE (jamais un toast) — reste affiché
+  // jusqu'à un changement de réglage ou un nouveau tirage (voir
+  // finale_np.py, qui efface alors `tirage.erreur`).
+  const erreurEl = document.getElementById("finale-np-tirage-erreur");
+  if (erreurEl) {
+    if (tirage.erreur) {
+      erreurEl.textContent = _npTirageErreurTexte(tirage.erreur);
+      erreurEl.style.display = "block";
+    } else {
+      erreurEl.style.display = "none";
+      erreurEl.textContent = "";
+    }
+  }
 }
 
 // Fichier choisi (issue #505, point 4) : lu CÔTÉ NAVIGATEUR (FileReader) —
@@ -337,7 +425,14 @@ function _npRenderPartiesListe(data) {
       + "border:1px solid " + (p.index === data.partie_index ? "#e94560" : "#0f3460") + ";"
       + (p.valide ? " cursor:pointer;" : "");
     if (p.valide) {
-      row.onclick = () => sendAction({ type: "finale_np_choisir_partie", index: p.index });
+      row.onclick = () => {
+        // Issue #512, point 1 : choisir une partie importée referme le
+        // panneau d'import (et celui de tirage, par cohérence) pour que la
+        // position de cette partie apparaisse tout de suite.
+        _npImportOverride = false;
+        _npTirageOuvert = false;
+        sendAction({ type: "finale_np_choisir_partie", index: p.index });
+      };
     }
 
     const titre = document.createElement("span");
@@ -507,12 +602,12 @@ function finaleNpSetTrait(trait) {
 // Calculé en arrière-plan côté serveur — l'écran reste utilisable pendant
 // le calcul (point 8) ; un verdict arrivé après un changement de position/
 // couleur/trait n'est jamais affiché (le serveur ne l'envoie alors même
-// pas, voir finale_np.py::_NpVerdictCoordinator) — ici, `finaleNpRender`
-// remet systématiquement `_npVerdict` à `undefined` ("en calcul") à chaque
-// nouvelle donnée reçue, donc un verdict reçu AVANT la donnée qu'il
-// concernait (ordre improbable mais possible sur le réseau) ne peut pas
-// non plus s'afficher à tort : socket.on ci-dessous écrit toujours dans
-// _npVerdict APRÈS que finaleNpRender ait déjà tourné pour ce changement.
+// pas, voir finale_np.py::_NpVerdictCoordinator). Issue #512, point 2 :
+// `finaleNpRender` ne remet `_npVerdict` à `undefined` ("en calcul") QUE
+// lorsque `_npVerdictKey` (fen+camp_alain) change réellement — un
+// évènement serveur sans rapport (ex. réglages de tirage modifiés, panneau
+// ouvert/fermé localement) laisse le verdict déjà reçu affiché tel quel,
+// et ne rouvre donc plus à tort la confirmation "position perdante/nulle".
 socket.on("finale_np_verdict", (data) => {
   _npVerdict = (data && data.verdict) || null;
   if (_npData && _npData.fen && !_npData.probleme) _npRenderVerdict();

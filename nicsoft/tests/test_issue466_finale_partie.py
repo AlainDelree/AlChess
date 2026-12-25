@@ -329,15 +329,54 @@ def test_hachures_position_connue():
     assert set(partie.etat()["hachures"]) == {"g7", "g8", "h7"}
 
 
-def test_hachures_aucun_camp_perdant_liste_vide():
-    """Position hors du cas "camp perdant" (aucun camp n'a QUE son roi,
-    les deux ont une pièce en plus) : aucune hachure, jamais une exception."""
+def test_hachures_aucun_camp_perdant_repli_sur_le_roi_adverse():
+    """Issue #512, point 10 : hors du cas "camp perdant" (aucun camp n'a
+    QUE son roi, les deux ont une pièce en plus), les hachures ciblent
+    désormais le roi de l'ADVERSAIRE D'ALAIN plutôt que de rester vides en
+    permanence (la case restait alors sans aucun effet visible, prise par
+    Alain pour un bug)."""
     fen = "7k/8/6K1/8/8/8/5p2/5N2 w - - 0 1"  # cavalier blanc, pion noir
     board = chess.Board(fen)
     assert fp.determiner_camp_perdant(board) is None
     partie = fp.PartieFinale(fen, "blancs", False, _jamais_appele)
-    assert partie.camp_perdant is None
-    assert partie.etat()["hachures"] == []
+    assert partie.camp_perdant is None  # inchangé (règle des 50 coups, etc.)
+    assert set(partie.etat()["hachures"]) == {"g7", "h7"}  # roi NOIR (adversaire d'Alain, "blancs")
+
+
+def test_hachures_sans_camp_alain_fourni_liste_vide():
+    """`cases_hachurees` appelée directement sans `camp_alain` (ancien
+    comportement, encore valable pour un futur appelant qui ne le fournirait
+    pas) : liste vide, jamais une exception — comportement de repli minimal,
+    voir sa docstring."""
+    fen = "7k/8/6K1/8/8/8/5p2/5N2 w - - 0 1"
+    board = chess.Board(fen)
+    assert fp.cases_hachurees(board, None) == []
+
+
+# ── Dernier coup joué (issue #512, point 8) ─────────────────────────────
+
+def test_dernier_coup_uci_absent_avant_tout_coup():
+    partie = fp.PartieFinale("7k/8/6K1/8/8/8/8/1Q6 w - - 0 1", "blancs", False, _jamais_appele)
+    assert partie.etat()["dernier_coup_uci"] is None
+
+
+def test_dernier_coup_uci_coup_dalain():
+    partie = fp.PartieFinale(
+        "7k/8/8/8/8/8/8/KQ6 w - - 0 1", "blancs", False, lambda board: None,
+    )
+    etat = partie.jouer_coup_alain(chess.Move.from_uci("b1b7"))
+    assert etat["dernier_coup_uci"] == "b1b7"
+
+
+def test_dernier_coup_uci_coup_de_lordinateur():
+    """Le dernier coup suit `self.board.move_stack` quel que soit le
+    joueur (Alain OU l'ordinateur) — ici le coup de l'ordinateur, joué
+    juste après celui d'Alain."""
+    partie = fp.PartieFinale(
+        "7k/8/8/8/8/8/8/KQ6 w - - 0 1", "blancs", False, _jouer_fn_scripte(["h8g8"]),
+    )
+    etat = partie.jouer_coup_alain(chess.Move.from_uci("b1b7"))  # pas de mat : l'adversaire répond
+    assert etat["dernier_coup_uci"] == "h8g8"
 
 
 # ── Moteur indisponible : jamais d'exception ────────────────────────────

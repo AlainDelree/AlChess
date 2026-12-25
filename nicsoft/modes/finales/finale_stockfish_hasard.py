@@ -200,9 +200,12 @@ def generer_position(
 
     Retourne {"fen", "camp_alain", "trait_depart", "resultat", "wdl"
     ({"gain","nulle","perte"}, point de vue d'Alain, position renvoyée),
-    "essais"} en cas de succès, ou {"erreur": <code>, "message": <texte>}
-    sinon — jamais de "source"/"degrade" (pas de repli/service en ligne
-    ici, contrairement au mode tables)."""
+    "essais", "premier_coup_force_uci", "fen_avant_premier_coup_force"}
+    (issue #512, point 9 : les deux derniers champs sont None sauf si le
+    trait de départ revenait à l'adversaire) en cas de succès, ou
+    {"erreur": <code>, "message": <texte>} sinon — jamais de "source"/
+    "degrade" (pas de repli/service en ligne ici, contrairement au mode
+    tables)."""
     if max_essais is None:
         max_essais = config.FINALE_STOCKFISH_MAX_ESSAIS
 
@@ -235,10 +238,17 @@ def generer_position(
             continue
 
         trait_depart = trait_color
+        premier_coup_force_uci = None
+        fen_avant_premier_coup_force = None
         if trait_color != camp_alain_color:
             coup = jouer_fn(board)
             if coup is None or coup not in board.legal_moves:
                 continue
+            # Issue #512, point 9 : conservé pour que l'appelant rejoue ce
+            # coup dans l'historique affiché (PartieFinale.depuis_demo),
+            # même principe que finale_tablebase.generer_position.
+            fen_avant_premier_coup_force = board.fen()
+            premier_coup_force_uci = coup.uci()
             board.push(coup)
             if board.is_game_over():
                 continue
@@ -266,6 +276,10 @@ def generer_position(
             "resultat": info["categorie"],
             "wdl": {"gain": info["gain"], "nulle": info["nulle"], "perte": info["perte"]},
             "essais": essai,
+            # Issue #512, point 9 : None sauf si le trait de départ revenait
+            # à l'adversaire (voir ci-dessus).
+            "premier_coup_force_uci": premier_coup_force_uci,
+            "fen_avant_premier_coup_force": fen_avant_premier_coup_force,
         }
 
     return {

@@ -1600,6 +1600,16 @@
    .finale-aide-item, nom distinct pour ne jamais lier leur style au cas où
    l'un des deux évoluerait seul plus tard. */
 .finale-etape-item { margin-bottom: 0.75rem; }
+/* Issue #512, point 11 : largeur commune à « Recommencer l'étape »,
+   « Autre position »/« Réglages du tirage »/« Enregistrer » (position
+   tirée) et aux deux boutons de l'étape « Position au hasard » — calée sur
+   le texte le plus long des trois langues pour "Recommencer l'étape"
+   (la référence demandée par l'issue) ; un texte plus long (ex. "↺ Diese
+   Stellung erneut spielen" en allemand) passe sur deux lignes plutôt que
+   d'élargir le bouton (word-wrap déjà le comportement par défaut de .btn,
+   voir sa définition : aucun white-space:nowrap). Centrée (text-align),
+   remplace le `width:auto` en ligne porté par chacun de ces boutons. */
+.finale-etape-btn-largeur { flex: 0 0 auto; width: 13rem; max-width: 100%; text-align: center; }
 .finale-ligne-menu label { display: block; font-size: 0.8rem; color: #3a5a7a; margin-bottom: 0.2rem; }
 .finale-ligne-select { width: 100%; font-size: 0.8rem; }
 /* Raison de grisage d'une répétition sans recette valide (issue #500,
@@ -1669,6 +1679,16 @@
    clair réel, illisible sur ce fond). */
 .finale-aide-item { margin-bottom: 0.75rem; }
 .finale-aide-desc { color: #3a5a7a; font-size: 0.78rem; margin: 0.15rem 0 0; }
+/* Dernier coup joué, Alain OU l'ordinateur (issue #512, point 8) : jaune
+   transparent, distinct de .finale-indice (bleu)/.finale-coup-du (rouge)/
+   .finale-hachure (gris, background-image seulement, jamais en conflit) et
+   de la case sélectionnée/des coups légaux (virt-*). Définie AVANT les deux
+   classes suivantes dans ce fichier : sur une case qui porte aussi l'une
+   d'elles (ex. le dernier coup est justement le coup fautif signalé), leur
+   `background` (même propriété, même spécificité, !important des deux
+   côtés) l'emporte à la cascade — plus significatives, elles doivent rester
+   visibles par-dessus. */
+.finale-dernier-coup { background: rgba(255, 235, 59, 0.45) !important; }
 /* Indice "coup à jouer" (issue #487) : bleu, distinct des hachures
    (grises), de la case sélectionnée (verte, .virt-selected) et des coups
    légaux (pastille noire, .virt-legal/.virt-legal-capture). Alpha

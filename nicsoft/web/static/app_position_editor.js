@@ -119,8 +119,19 @@ function _peRenderBoard() {
 function peClickSquare(file, rank) {
   if (_peTool === null) return;
   const key = `${file}-${rank}`;
-  if (_peTool === "") delete _peGrid[key];
-  else _peGrid[key] = _peTool;
+  if (_peTool === "") {
+    delete _peGrid[key];
+  } else {
+    // Issue #512, point 14 : un seul roi par camp — en placer un second le
+    // déplace au lieu de le dupliquer (la validation finale, absence de
+    // roi, reste côté serveur, inchangée).
+    if (_peTool === "K" || _peTool === "k") {
+      for (const k in _peGrid) {
+        if (_peGrid[k] === _peTool) delete _peGrid[k];
+      }
+    }
+    _peGrid[key] = _peTool;
+  }
   _peRenderBoard();
 }
 
@@ -221,7 +232,12 @@ function peOpen(onApply, initialFen) {
   } else {
     peReset();
   }
-  document.getElementById("pe-overlay")?.classList.add("open");
+  const overlay = document.getElementById("pe-overlay");
+  overlay?.classList.add("open");
+  // Issue #512, point 15 : toujours rouvrir en haut — sans ce reset,
+  // .pe-box (overflow-y:auto, voir main.css) restait défilée là où un
+  // précédent "Annuler" tout en bas l'avait laissée.
+  overlay?.querySelector(".pe-box")?.scrollTo(0, 0);
 }
 
 function peClose() {

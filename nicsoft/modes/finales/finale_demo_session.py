@@ -198,7 +198,11 @@ class SessionDemo:
             "fullmove_depart": self.fullmove_depart,
             "coups": list(self.coups_san[: self.cursor]),
             "fin": self.fin,
-            "hachures": cases_hachurees(self.board, self.camp_perdant),
+            "hachures": cases_hachurees(self.board, self.camp_perdant, self.camp_alain),
+            # Issue #512, point 8/9 : voir PartieFinale.etat() — même calcul,
+            # toujours depuis `self.board.move_stack` (jamais tronqué par un
+            # retour en arrière, voir docstring de classe).
+            "dernier_coup_uci": self.board.move_stack[-1].uci() if self.board.move_stack else None,
             "demo_cursor": self.cursor,
             "demo_peut_reculer": self.cursor > 0,
             "demo_peut_avancer": self.fin is None,

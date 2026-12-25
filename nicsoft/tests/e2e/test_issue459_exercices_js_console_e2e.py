@@ -155,6 +155,8 @@ Lancer : pytest nicsoft/tests/e2e/test_issue459_exercices_js_console_e2e.py -v
 """
 import pytest
 
+from nicsoft import config
+
 pytestmark = pytest.mark.slow
 
 
@@ -383,10 +385,15 @@ def _open_position_editor_onglets(page):
     """Pose puis efface une pièce sur une case vide de la position initiale
     (e4, `#pe-sq-4-3`, vide tant qu'aucun coup n'est joué), charge un
     préréglage (`roi_tour_vs_roi` — vérifie que le FEN affiché change en
-    conséquence, purement client, aucun aller-retour socket), puis ferme
-    sans appliquer (`pe_cancel` → `peClose()` : `_peOnApply` n'est jamais
-    invoqué). Remet la source de position de la retranscription sur
-    « Position initiale » avant de rendre la main (état de base)."""
+    conséquence, purement client, aucun aller-retour socket), place un
+    second roi blanc (issue #512, point 14 : déplace le premier plutôt que
+    de le dupliquer), vérifie l'emplacement des boutons « Annuler »/
+    « Appliquer » (point 16) et le libellé du préréglace "Dame+Roi vs Dame"
+    (point 17), rouvre après défilement pour vérifier le retour en haut
+    (point 15), puis ferme sans appliquer (`pe_cancel` → `peClose()` :
+    `_peOnApply` n'est jamais invoqué). Remet la source de position de la
+    retranscription sur « Position initiale » avant de rendre la main
+    (état de base)."""
     page.locator('#pe-palette button[data-piece="Q"]').click()
     page.locator("#pe-sq-4-3").click()
 
@@ -398,6 +405,40 @@ def _open_position_editor_onglets(page):
         "() => document.getElementById('pe-fen-display').value.startsWith('4k3/8/8/8/8/8/8/3RK3')",
         timeout=5000,
     )
+
+    # Issue #512, point 14 : un seul roi blanc à la fois — en placer un
+    # second ailleurs déplace le premier plutôt que de le dupliquer.
+    page.locator('#pe-palette button[data-piece="K"]').click()
+    page.locator("#pe-sq-4-3").click()  # e4, roi blanc (déplace celui du préréglage, e1)
+    nb_rois_blancs = page.evaluate(
+        "() => Object.values(_peGrid).filter((p) => p === 'K').length"
+    )
+    assert nb_rois_blancs == 1, "un second roi blanc aurait dû déplacer le premier, jamais le dupliquer"
+    assert page.evaluate("() => _peGrid['4-3']") == "K"
+
+    # Issue #512, point 16 : « Annuler »/« Appliquer » déménagés sous
+    # l'échiquier (.pe-board-col), jamais en bas de .pe-controls-col.
+    assert page.evaluate(
+        "() => document.querySelector('.pe-board-col .pe-final-actions') !== null"
+    )
+    assert page.evaluate(
+        "() => document.querySelector('.pe-controls-col .pe-final-actions')"
+    ) is None
+
+    # Issue #512, point 17 : la position du préréglage "Dame+Roi vs Dame"
+    # contient aussi le roi noir.
+    assert page.evaluate(
+        "() => document.querySelector('[data-action=\"pe_preset\"][data-preset=\"dame_roi_vs_dame\"]').textContent"
+    ) == "♕♔ vs ♛♚"
+
+    # Issue #512, point 15 : rouvrir après avoir défilé tout en bas revient
+    # TOUJOURS en haut (jamais là où « Annuler » avait laissé le défilement).
+    page.evaluate("() => { document.querySelector('.pe-box').scrollTop = 99999; }")
+    page.locator('button[data-action="pe_cancel"]').click()
+    page.wait_for_selector("#pe-overlay.open", state="hidden", timeout=5000)
+    page.locator("#retrans-pos-editeur").click()
+    page.wait_for_selector("#pe-overlay.open", state="visible", timeout=5000)
+    assert page.evaluate("() => document.querySelector('.pe-box').scrollTop") == 0
 
     page.locator('button[data-action="pe_cancel"]').click()
     page.wait_for_selector("#pe-overlay.open", state="hidden", timeout=5000)
@@ -982,6 +1023,17 @@ def _open_finales_onglets(page):
         "(n) => document.getElementById('finale-moves-list').children.length > n",
         arg=coups_avant, timeout=10000,
     )
+    # Issue #512, point 8 : le dernier coup joué (ici celui d'Alain, AVANT
+    # même la réponse du faux moteur) est surligné en jaune transparent sur
+    # ses deux cases, et seulement ces deux-là.
+    assert page.evaluate(
+        "([de, vers]) => document.getElementById('finale-sq-' + de).classList.contains('finale-dernier-coup') "
+        "&& document.getElementById('finale-sq-' + vers).classList.contains('finale-dernier-coup')",
+        [de, vers],
+    )
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-board .finale-dernier-coup').length"
+    ) == 2
     # Issue #487, point A : place réservée (visibility, jamais display) —
     # son apparition ne déplace plus jamais les boutons.
     page.wait_for_function(
@@ -1019,6 +1071,17 @@ def _open_finales_onglets(page):
         timeout=5000,
     )
     assert not page.locator("#finale-reprendre-btn").is_disabled()
+    # Issue #512, point 8 : la réponse de l'ordinateur devient à son tour
+    # le "dernier coup" surligné — jamais plus celui d'Alain, et toujours
+    # exactement deux cases (jamais accumulées).
+    assert not page.evaluate(
+        "([de, vers]) => document.getElementById('finale-sq-' + de).classList.contains('finale-dernier-coup') "
+        "&& document.getElementById('finale-sq-' + vers).classList.contains('finale-dernier-coup')",
+        [de, vers],
+    ), "le surlignage du dernier coup n'a pas suivi la réponse de l'ordinateur"
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-board .finale-dernier-coup').length"
+    ) == 2
     # Aucune fuite différée du coup/de la reprise ignorés ci-dessus : le
     # compte reste stable une fois la réponse retombée.
     page.wait_for_timeout(300)
@@ -1145,6 +1208,17 @@ def _open_finales_onglets(page):
         "(n) => document.getElementById('finale-moves-list').children.length === n",
         arg=coups_avant, timeout=10000,
     )
+    # Issue #512, point 8 : le surlignage reste cohérent après « Reprendre
+    # mon coup » (jamais plus les cases du coup annulé, jamais vide ni en
+    # double, puisque l'adversaire a lui-même déjà ouvert la partie ici).
+    assert not page.evaluate(
+        "([de, vers]) => document.getElementById('finale-sq-' + de).classList.contains('finale-dernier-coup') "
+        "&& document.getElementById('finale-sq-' + vers).classList.contains('finale-dernier-coup')",
+        [de, vers],
+    ), "le coup annulé par « Reprendre mon coup » est resté surligné"
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-board .finale-dernier-coup').length"
+    ) == 2
     # Issue #490, partie B : « Reprendre mon coup » efface aussi la trace
     # ET l'affichage courant du coup dû (finale_partie.py, même
     # comportement que ChessCoach — voir docs/contexte/finales.md, étape
@@ -1269,21 +1343,42 @@ def _open_finale_np_onglets(page):
     )
     assert page.evaluate("() => document.getElementById('finale-np-verdict').textContent") != ""
 
-    # 3. « Je joue »/« Trait » (point 6) : le trait suit par défaut la
-    #    couleur d'Alain tant qu'il n'a pas été touché sur cet écran.
+    # Issue #512, point 1/2 : ouvrir/fermer le panneau de tirage masque la
+    # position posée pendant que c'est ouvert, sans jamais effacer le
+    # verdict déjà reçu (qui ne devait plus se remettre à "calcul en
+    # cours" à chaque rendu local, bug signalé par Alain après essais).
+    verdict_avant = page.evaluate("() => document.getElementById('finale-np-verdict').textContent")
+    page.locator('[data-action="finale_np_ouvrir_tirage"]').click()
+    page.wait_for_selector("#finale-np-tirage-panel", state="visible", timeout=5000)
+    assert page.evaluate(
+        "() => document.getElementById('finale-np-position-panel').style.display"
+    ) == "none", "la position posée aurait dû être masquée pendant que le panneau de tirage est ouvert"
+    page.locator('[data-action="finale_np_annuler_tirage"]').click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-np-position-panel').style.display !== 'none'", timeout=5000,
+    )
+    assert page.evaluate("() => document.getElementById('finale-np-verdict').textContent") == verdict_avant, (
+        "le verdict déjà reçu n'aurait pas dû être effacé par l'ouverture/fermeture du panneau de tirage"
+    )
+
+    # 3. « Je joue »/« Trait » (issue #512, point 4) : « Je joue » entraîne
+    #    TOUJOURS « Trait » avec lui, même après qu'Alain a lui-même modifié
+    #    le trait juste avant — jamais l'inverse.
     page.locator('[data-action="finale_np_camp"][data-camp="blancs"]').click()
     page.wait_for_function("() => _npData && _npData.camp_alain === 'blancs'", timeout=5000)
     assert page.evaluate("() => _npData.trait") == "blancs"
     page.locator('[data-action="finale_np_trait"][data-trait="noirs"]').click()
     page.wait_for_function("() => _npData && _npData.trait === 'noirs'", timeout=5000)
-    # Changer « Je joue » vers une couleur DÉJÀ égale au trait actuel, puis
-    # revenir à l'autre : si le suivi automatique était resté actif à tort
-    # après avoir touché le trait, ce second changement l'aurait resynchronisé.
+    assert page.evaluate("() => _npData.camp_alain") == "blancs", "« Trait » ne doit jamais changer « Je joue »"
+    # « Je joue » reprend la main sur le trait MÊME après qu'Alain l'a
+    # lui-même modifié juste avant (ligne ci-dessus) — jamais figé une fois
+    # "touché", contrairement au comportement d'avant cette issue.
     page.locator('[data-action="finale_np_camp"][data-camp="noirs"]').click()
     page.wait_for_function("() => _npData && _npData.camp_alain === 'noirs'", timeout=5000)
+    assert page.evaluate("() => _npData.trait") == "noirs"
     page.locator('[data-action="finale_np_camp"][data-camp="blancs"]').click()
     page.wait_for_function("() => _npData && _npData.camp_alain === 'blancs'", timeout=5000)
-    assert page.evaluate("() => _npData.trait") == "noirs", "le trait touché n'aurait plus dû suivre « Je joue »"
+    assert page.evaluate("() => _npData.trait") == "blancs", "« Je joue » aurait dû entraîner le trait avec lui"
 
     # 4. Enregistrement (point 13) — « Finales » d'abord, puis un doublon
     #    EXACT (même position/trait, même liste) signalé avant écriture.
@@ -1395,13 +1490,15 @@ def _open_finale_np_onglets(page):
 
 
 def _open_finale_np_tirage_onglets(page):
-    """Parcourt « Tirer au hasard » (issue #508, étape 5b 2/2) : panneau de
-    réglages (méthode, matériel, « Je joue »/« Trait »/« Équilibre voulu »,
-    filtres propres aux tables), puis lancement — avec Stockfish
-    uniquement (`ALCHESS_FINALES_FAKE_ENGINE=1`, posé par server_url pour
-    toute la session e2e) : jamais la méthode « tables », qui interrogerait
-    de vraies tables Syzygy locales. Puis les actions en partie : « Autre
-    position », « Réglages du tirage », « Enregistrer »."""
+    """Parcourt « Tirer au hasard » (issue #508, étape 5b 2/2 ; étendu
+    #512) : panneau de réglages (méthode, matériel, « Je joue »/« Trait »/
+    « Résultat visé », filtres propres aux tables, libellé dynamique de
+    « Un seul bon coup », message d'échec fixe, « Remettre à zéro »), puis
+    lancement — avec Stockfish uniquement (`ALCHESS_FINALES_FAKE_ENGINE=1`,
+    posé par server_url pour toute la session e2e) : jamais la méthode
+    « tables », qui interrogerait de vraies tables Syzygy locales. Puis les
+    actions en partie : « Autre position », « Réglages du tirage »,
+    « Enregistrer »."""
     # 1. Panneau fermé par défaut, ouvert par le bouton dédié.
     assert page.evaluate(
         "() => document.getElementById('finale-np-tirage-panel').style.display"
@@ -1419,8 +1516,12 @@ def _open_finale_np_tirage_onglets(page):
         '[data-action="finale_np_tirage_materiel"][data-piece="dame"]'
         '[data-camp="blancs"][data-delta="1"]'
     ).click()
+    # Issue #512 : avant le retour serveur (matériel par défaut, sans clé
+    # "dame"), lire `.materiel.dame.blancs` directement lèverait — accès
+    # protégé (`?.`), comme ailleurs dans ce fichier (`_npData &&
+    # _npData.tirage &&`), pour ne jamais dépendre d'un ordre de rendu.
     page.wait_for_function(
-        "() => _npData.tirage.stockfish.materiel.dame.blancs === 1", timeout=5000,
+        "() => _npData.tirage.stockfish.materiel.dame?.blancs === 1", timeout=5000,
     )
     page.locator('[data-action="finale_np_tirage_camp"][data-camp="noirs"]').click()
     page.wait_for_function(
@@ -1450,6 +1551,40 @@ def _open_finale_np_tirage_onglets(page):
     page.wait_for_function(
         "() => _npData.tirage.tables.mat_pas_avant_coups === 6", timeout=5000,
     )
+
+    # Issue #512, point 5 : le libellé de la case suit le résultat visé —
+    # resté "hasard" (jamais changé pour "tables" dans ce scénario).
+    assert page.evaluate(
+        "() => document.getElementById('finale-np-tirage-un-seul-coup-label').textContent"
+    ) == page.evaluate("() => t('finales.np.tirage.filtre_un_seul_coup_hasard')")
+
+    # Issue #512, point 6 : message d'échec fixe — vérifié directement en
+    # fabriquant `tirage.erreur` (jamais un vrai tirage raté ici, qui
+    # dépendrait de vraies tables Syzygy/d'un vrai réseau, hors de portée
+    # d'un test e2e) : seul le câblage d'affichage est en jeu.
+    page.evaluate(
+        "() => { _npData.tirage.erreur = {code: 'impossible', reglages_actifs: ['mat_pas_avant']}; "
+        "_npRenderTirage(_npData); }"
+    )
+    assert page.evaluate("() => document.getElementById('finale-np-tirage-erreur').style.display") == "block"
+    erreur_texte = page.evaluate("() => document.getElementById('finale-np-tirage-erreur').textContent")
+    assert page.evaluate("() => t('finales.np.tirage.erreur.impossible')") in erreur_texte
+    assert page.evaluate("() => t('finales.np.tirage.filtre_mat_pas_avant_court')") in erreur_texte
+    page.evaluate("() => { _npData.tirage.erreur = null; _npRenderTirage(_npData); }")
+    assert page.evaluate("() => document.getElementById('finale-np-tirage-erreur').style.display") == "none"
+
+    # Issue #512, point 7 : « Remettre à zéro » restaure les réglages par
+    # défaut de la méthode (ici "tables", modifiée ci-dessus) — jamais la
+    # méthode active elle-même. Valeur par défaut de "Mat pas avant" lue
+    # depuis la config (config.FINALE_TABLEBASE_MAT_PAS_AVANT_DEFAUT, jamais
+    # 0) plutôt que recopiée en dur ici, pour ne jamais se désynchroniser.
+    page.locator('[data-action="finale_np_tirage_remettre_zero"]').click()
+    page.wait_for_function(
+        "(defaut) => _npData.tirage.tables.un_seul_coup === false "
+        "&& _npData.tirage.tables.mat_pas_avant_coups === defaut",
+        arg=config.FINALE_TABLEBASE_MAT_PAS_AVANT_DEFAUT, timeout=5000,
+    )
+    assert page.evaluate("() => _npData.tirage.methode") == "tables"  # méthode active inchangée
 
     # 4. Retour à Stockfish (seule méthode lancée dans ce scénario) puis
     #    tirage — WDL fixe du faux moteur (voir finale_np.py,

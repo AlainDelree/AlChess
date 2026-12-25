@@ -177,7 +177,10 @@ def test_poser_fen_invalide_erreur_et_etat_inchange(_np_state_isolee):
 
 # ── « Je joue »/« Trait » (point 6) ──────────────────────────────────────
 
-def test_camp_alain_synchronise_trait_jusqu_a_ce_qu_il_soit_touche(_np_state_isolee):
+def test_camp_alain_entraine_toujours_le_trait(_np_state_isolee):
+    """Issue #512, point 4 : « Je joue » entraîne TOUJOURS « Trait » avec
+    lui, même si Alain avait déjà choisi le trait lui-même au préalable —
+    jamais l'inverse (voir test_trait_ne_change_jamais_je_joue)."""
     backend = _np_state_isolee
     np_mod.finale_np_poser_fen({"fen": FEN_DEPART})
 
@@ -187,11 +190,24 @@ def test_camp_alain_synchronise_trait_jusqu_a_ce_qu_il_soit_touche(_np_state_iso
     np_mod.finale_np_set_trait({"trait": "noirs"})
     assert _dernier_etat_np(backend)["trait"] == "noirs"
 
-    # Changer « Je joue » (même vers une couleur déjà égale au trait actuel,
-    # puis vers l'autre) ne doit plus resynchroniser le trait une fois touché.
+    # « Je joue » reste prioritaire : le trait suit À CHAQUE changement de
+    # camp, même après qu'Alain l'a lui-même modifié juste avant.
     np_mod.finale_np_set_camp_alain({"camp": "noirs"})
-    np_mod.finale_np_set_camp_alain({"camp": "blancs"})
     assert _dernier_etat_np(backend)["trait"] == "noirs"
+    np_mod.finale_np_set_camp_alain({"camp": "blancs"})
+    assert _dernier_etat_np(backend)["trait"] == "blancs"
+
+
+def test_trait_ne_change_jamais_je_joue(_np_state_isolee):
+    """Issue #512, point 4 : « Trait » ne modifie jamais « Je joue »."""
+    backend = _np_state_isolee
+    np_mod.finale_np_poser_fen({"fen": FEN_DEPART})
+    np_mod.finale_np_set_camp_alain({"camp": "blancs"})
+
+    np_mod.finale_np_set_trait({"trait": "noirs"})
+    etat = _dernier_etat_np(backend)
+    assert etat["trait"] == "noirs"
+    assert etat["camp_alain"] == "blancs"
 
 
 def test_trait_sans_effet_pour_une_position_importee(_np_state_isolee):

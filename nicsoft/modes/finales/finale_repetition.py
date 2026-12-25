@@ -363,7 +363,9 @@ class SessionRepetition:
             "dernier_coup_du": None,
             "fin": self.fin,
             "cinquante_coups": None,
-            "hachures": cases_hachurees(self.board, self.camp_perdant),
+            "hachures": cases_hachurees(self.board, self.camp_perdant, self.camp_alain),
+            # Issue #512, point 8 : voir PartieFinale.etat().
+            "dernier_coup_uci": self.board.move_stack[-1].uci() if self.board.move_stack else None,
             "rep_mode": self.mode,
             "rep_erreurs": self.erreurs,
             "rep_aides": self.aides,

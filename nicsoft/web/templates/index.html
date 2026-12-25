@@ -2522,6 +2522,7 @@
   <div id="finale-np-tirage-panel" class="card finale-np-tirage-panel" style="display:none;">
     <div class="ouvertures-header">
       <h3 data-i18n="finales.np.tirage.titre">Tirer au hasard</h3>
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="finale_np_tirage_remettre_zero" data-i18n="finales.np.tirage.btn.remettre_a_zero">↺ Remettre à zéro</button>
       <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="finale_np_annuler_tirage" data-i18n="common.annuler">✖ Annuler</button>
     </div>
 
@@ -2547,7 +2548,8 @@
       <button class="btn color-btn" id="finale-np-tirage-trait-hasard" data-action="finale_np_tirage_trait" data-trait="hasard" data-i18n="finales.np.tirage.au_hasard">Au hasard</button>
     </div>
 
-    <div class="pe-section-label" data-i18n="finales.np.tirage.equilibre_titre">Équilibre voulu</div>
+    <div class="pe-section-label" data-i18n="finales.np.tirage.resultat_titre">Résultat visé</div>
+    <p class="finale-aide-desc" data-i18n="finales.np.tirage.resultat_desc">Résultat si les deux camps jouent le mieux possible.</p>
     <div class="pe-turn-row">
       <button class="btn color-btn" id="finale-np-tirage-resultat-1" data-action="finale_np_tirage_resultat" data-resultat="gagnant"></button>
       <button class="btn color-btn" id="finale-np-tirage-resultat-2" data-action="finale_np_tirage_resultat" data-resultat="nulle"></button>
@@ -2557,8 +2559,9 @@
     <div id="finale-np-tirage-filtres-tables">
       <label class="menu-card-chk-label">
         <input type="checkbox" id="finale-np-tirage-un-seul-coup" onchange="finaleNpTirageSetUnSeulCoup(this.checked)">
-        <span data-i18n="finales.np.tirage.filtre_un_seul_coup">Un seul bon coup</span>
+        <span id="finale-np-tirage-un-seul-coup-label" data-i18n="finales.np.tirage.filtre_un_seul_coup_gagnant">Un seul coup garde l'avantage initial</span>
       </label>
+      <p class="finale-aide-desc" data-i18n="finales.np.tirage.filtre_un_seul_coup_desc">Concerne seulement votre tout premier coup.</p>
       <div class="pe-section-label" data-i18n="finales.np.tirage.filtre_mat_pas_avant">Mat pas avant (coups complets, 0 = aucun)</div>
       <input type="number" id="finale-np-tirage-mat-pas-avant" class="cfg-input" min="0" max="50" style="width:5rem;" onchange="finaleNpTirageSetMatPasAvant(this.value)">
     </div>
@@ -2567,6 +2570,7 @@
       <button id="finale-np-tirage-lancer-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="finale_np_tirage_lancer" data-i18n="finales.np.tirage.btn.lancer">🎲 Tirer au hasard</button>
     </div>
     <div id="finale-np-tirage-en-cours" class="finale-reflexion" style="visibility:hidden;" data-i18n="finales.tirage.en_cours">Tirage en cours…</div>
+    <div id="finale-np-tirage-erreur" class="lichess-info-banner lichess-banner-warning" style="display:none;"></div>
   </div>
 
   <!-- 2. Import PGN : fichier ou texte collé, puis liste des parties. -->
@@ -2734,14 +2738,14 @@
       <span data-i18n="finales.camps_inverses_label">Camps inversés</span>
     </label>
 
-    <button id="finale-recommencer-etape-btn" class="btn btn-continuer finale-etape-item" style="flex:0 0 auto; width:auto;" onclick="finaleRecommencerEtape()" data-i18n="finales.btn.recommencer_etape">↺ Recommencer l'étape</button>
+    <button id="finale-recommencer-etape-btn" class="btn btn-continuer finale-etape-item finale-etape-btn-largeur" onclick="finaleRecommencerEtape()" data-i18n="finales.btn.recommencer_etape">↺ Recommencer l'étape</button>
 
     <!-- « Position au hasard » (issue #507, point 11) : remplace le bouton
          ci-dessus à cette étape seulement — deux tirages possibles, avant
          ET après la fin de la partie. -->
     <div id="finale-hasard-btns" class="finale-etape-item" style="display:none; flex-wrap:wrap; gap:0.4rem;">
-      <button id="finale-hasard-autre-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleHasardAutre()" data-i18n="finales.btn.hasard_autre">🎲 Autre position au hasard</button>
-      <button id="finale-hasard-rejouer-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleHasardRejouer()" data-i18n="finales.btn.hasard_rejouer">↺ Rejouer cette position</button>
+      <button id="finale-hasard-autre-btn" class="btn btn-continuer finale-etape-btn-largeur" onclick="finaleHasardAutre()" data-i18n="finales.btn.hasard_autre">🎲 Autre position au hasard</button>
+      <button id="finale-hasard-rejouer-btn" class="btn btn-continuer finale-etape-btn-largeur" onclick="finaleHasardRejouer()" data-i18n="finales.btn.hasard_rejouer">↺ Rejouer cette position</button>
     </div>
 
     <!-- Position issue d'un tirage (écran « Nouvelle position », issue
@@ -2749,9 +2753,9 @@
          rejoue la MÊME position) — jamais affichés pour une finale de la
          bibliothèque ou une position posée/importée. -->
     <div id="finale-tirage-btns" class="finale-etape-item" style="display:none; flex-wrap:wrap; gap:0.4rem;">
-      <button id="finale-tirage-autre-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleTirageAutre()" data-i18n="finales.btn.tirage_autre">🎲 Autre position</button>
-      <button id="finale-tirage-reglages-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleTirageReglages()" data-i18n="finales.btn.tirage_reglages">⚙ Réglages du tirage</button>
-      <button id="finale-tirage-enregistrer-btn" class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleTirageOuvrirEnregistrer()" data-i18n="finales.np.btn.enregistrer">💾 Enregistrer</button>
+      <button id="finale-tirage-autre-btn" class="btn btn-continuer finale-etape-btn-largeur" onclick="finaleTirageAutre()" data-i18n="finales.btn.tirage_autre">🎲 Autre position</button>
+      <button id="finale-tirage-reglages-btn" class="btn btn-continuer finale-etape-btn-largeur" onclick="finaleTirageReglages()" data-i18n="finales.btn.tirage_reglages">⚙ Réglages du tirage</button>
+      <button id="finale-tirage-enregistrer-btn" class="btn btn-continuer finale-etape-btn-largeur" onclick="finaleTirageOuvrirEnregistrer()" data-i18n="finales.np.btn.enregistrer">💾 Enregistrer</button>
     </div>
     <div id="finale-tirage-save-panel" class="finale-np-save-panel" style="display:none;">
       <div class="pe-section-label" data-i18n="finales.np.save.nom">Nom</div>
@@ -2816,6 +2820,9 @@
              14) : même motif, même clé partagée que l'écran « Nouvelle
              position » (finales.tirage.en_cours). -->
         <div id="finale-tirage-en-cours-indicator" class="finale-reflexion" style="visibility:hidden;" data-i18n="finales.tirage.en_cours">Tirage en cours…</div>
+        <!-- Issue #512, point 6 : échec de « Autre position » — message FIXE
+             (jamais un toast), la partie en cours reste affichée et jouable. -->
+        <div id="finale-tirage-erreur" class="lichess-info-banner lichess-banner-warning" style="display:none;"></div>
         <div id="finale-cinquante-banner" class="lichess-info-banner" style="display:none;"></div>
         <div id="finale-fin-panel" style="display:none;">
           <h3 id="finale-fin-titre" data-i18n="finales.fin.titre">Partie terminée</h3>
@@ -2882,7 +2889,7 @@
           <input type="checkbox" id="finale-playing-hachures" onchange="finaleSaveHachuresPref(this.checked)">
           <span data-i18n="finales.hachures_label">Hachures</span>
         </label>
-        <p class="finale-aide-desc" data-i18n="finales.hachures_desc">Les cases où le roi seul ne peut pas aller.</p>
+        <p class="finale-aide-desc" data-i18n="finales.hachures_desc">Les cases interdites au roi seul, ou à défaut au roi adverse.</p>
       </div>
 
       <div class="finale-aide-item">
@@ -3138,6 +3145,13 @@
       <div class="pe-board-col">
         <div id="pe-board" class="board pe-board"></div>
         <div id="pe-error" class="pe-error" style="display:none;"></div>
+        <!-- Issue #512, point 16 : sous l'échiquier (espace libre, voir
+             .pe-board-col ci-dessous) — toujours visibles sans défiler,
+             contrairement à leur ancienne place en bas de .pe-controls-col. -->
+        <div class="pe-final-actions">
+          <button class="btn btn-continuer pe-btn-mb0" data-action="pe_cancel" data-i18n="common.annuler">✖ Annuler</button>
+          <button class="btn btn-reprendre pe-btn-mb0" data-action="pe_apply" data-i18n="position_editor.btn.appliquer">✔ Appliquer</button>
+        </div>
       </div>
 
       <div class="pe-controls-col">
@@ -3158,7 +3172,7 @@
 
         <div class="pe-section-label" data-i18n="position_editor.presets">Finales prêtes à l'emploi</div>
         <div class="pe-presets-row">
-          <button class="btn pe-btn-mb0" data-action="pe_preset" data-preset="dame_roi_vs_dame" data-i18n="position_editor.preset.dame_roi_vs_dame">♕♔ vs ♛</button>
+          <button class="btn pe-btn-mb0" data-action="pe_preset" data-preset="dame_roi_vs_dame" data-i18n="position_editor.preset.dame_roi_vs_dame">♕♔ vs ♛♚</button>
           <button class="btn pe-btn-mb0" data-action="pe_preset" data-preset="roi_tour_vs_roi" data-i18n="position_editor.preset.roi_tour_vs_roi">♖♔ vs ♚</button>
           <button class="btn pe-btn-mb0" data-action="pe_preset" data-preset="roi_pion_vs_roi" data-i18n="position_editor.preset.roi_pion_vs_roi">♙♔ vs ♚</button>
         </div>
@@ -3173,11 +3187,6 @@
         <div class="pe-fen-row">
           <input type="text" id="pe-fen-display" class="cfg-input" readonly>
           <button class="btn pe-btn-mb0" data-action="pe_copy_fen" data-i18n="position_editor.btn.copier_fen">📋 Copier</button>
-        </div>
-
-        <div class="pe-final-actions">
-          <button class="btn btn-continuer pe-btn-mb0" data-action="pe_cancel" data-i18n="common.annuler">✖ Annuler</button>
-          <button class="btn btn-reprendre pe-btn-mb0" data-action="pe_apply" data-i18n="position_editor.btn.appliquer">✔ Appliquer</button>
         </div>
       </div>
     </div>
