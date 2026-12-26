@@ -1645,7 +1645,6 @@
   <!-- Liste des ouvertures groupées -->
   <!-- Barre drill compacte -->
   <div id="ex-drill-bar" class="ex-drill-bar">
-    <span id="ex-drill-count" class="ex-drill-count"></span>
     <button id="ex-drill-ranger-btn" class="btn" style="flex:0 0 auto; width:auto; margin:0;"
       disabled onclick="exOuvrirRangerPanel()" data-i18n="exercices.ranger.btn">📁 Ranger</button>
     <button class="btn ex-drill-btn-menu" data-action="back">← Menu</button>
@@ -1659,9 +1658,22 @@
       <span data-i18n="exercices.drill.priorite_neuves">Jouer en priorité les lignes jamais jouées</span>
     </label>
     <span class="aide-panier-icone" data-action="ex_aide_drill_priorite" data-i18n-title="exercices.drill.aide_icone_title" title="Aide sur les priorités du Drill">?</span>
+    <!-- Issue #519 : compteur juste à gauche du bouton Drill, bien lisible
+         (margin-left:auto sur le span, CSS, pousse la paire compteur+bouton
+         vers la droite de la barre sans affecter le groupe de contrôles
+         précédent). -->
+    <span id="ex-drill-count" class="ex-drill-count"></span>
     <button id="ex-drill-btn" class="btn btn-reprendre ex-drill-btn-launch" data-action="ex_lancer_drill" data-i18n="exercices.drill">🎲 Drill</button>
   </div>
   <div id="ex-ouvertures-list" class="ex-ouvertures-list"></div>
+
+  <!-- Flèche "remonter en haut" (issue #519) — fixe, affichée seulement une
+       fois descendu dans la page (_exUpdateScrollTopBtn, app_exercices.js) ;
+       enfant de #screen-exercices, donc jamais visible sur un autre écran
+       (display:none hérité quand cet écran est masqué). -->
+  <button id="ex-scroll-top-btn" class="ex-scroll-top-btn" type="button"
+    onclick="exScrollToTop()" data-i18n-title="exercices.scroll_top"
+    title="Remonter en haut de la page">↑</button>
 
 </div>
 
@@ -1733,6 +1745,13 @@
       <h2 data-i18n="exercices.h2.progression">PROGRESSION</h2>
       <div id="ex-run-moves-count" class="exr-run-moves-count">Coup 0</div>
       <div id="ex-run-variete" class="exr-run-variete"></div>
+      <!-- Compteurs du Drill en cours (issue #519) — jamais pour une ligne
+           seule ni le catalogue (masqué/affiché par _exUpdateDrillProgress,
+           app_exercices.js, d'après exercice_init/exercice_end_of_line). -->
+      <div id="ex-run-drill-progress" class="exr-run-drill-progress" style="display:none;">
+        <div id="ex-run-drill-played" class="exr-run-drill-line"></div>
+        <div id="ex-run-drill-seen" class="exr-run-drill-line"></div>
+      </div>
     </div>
 
     <div class="card exr-card-actions">

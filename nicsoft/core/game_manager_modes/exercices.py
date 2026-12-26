@@ -257,6 +257,9 @@ def _run_drill(config: dict) -> None:
             # (une sélection mixte Blancs/Noirs n'en a plus un seul).
             "human_color": session.human_color_str,
             "variete":     len(lignes),
+            # Compteurs du Drill (issue #519) — à zéro au tout début, mis à
+            # jour ensuite par exercice_end_of_line (DrillSession._drill_progress).
+            "drill_progress": session._drill_progress(),
         })
 
         try:

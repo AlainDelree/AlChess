@@ -720,6 +720,19 @@ class ExerciceSession:
         pendant toute la session, rien à ajouter ici."""
         return None
 
+    def _on_line_completed(self, key: str) -> None:
+        """Hook appelé par _finalize_line_stats ci-dessous pour CHAQUE ligne
+        réellement terminée et comptée (jamais sur abandon ni passage "non
+        compté" - déjà filtré par l'appelant) : no-op hors Drill (issue
+        #519). Voir DrillSession._on_line_completed pour les compteurs
+        "Lignes jouées"/"Lignes vues au moins une fois"."""
+
+    def _drill_progress(self) -> dict | None:
+        """Compteurs du Drill en cours (issue #519) : None hors Drill (ligne
+        seule/catalogue), jamais affichés pour elles. Voir
+        DrillSession._drill_progress."""
+        return None
+
     def _record_stats_wrong(self, move: chess.Move) -> None:
         """Un coup hors théorie complet (jamais un simple survol/repose de
         pièce) — mémorisé pour le passage en cours sur cette position."""
@@ -840,6 +853,14 @@ class ExerciceSession:
                     key = l.get("source")
                     if key:
                         self._stats.record_line(key, l.get("nom", ""), flawless, duration)
+                        # Compteurs du Drill en cours (issue #519) — même
+                        # ligne "réellement terminée et comptée" que
+                        # ci-dessus, jamais recalculée séparément : les DEUX
+                        # points d'appel de _finalize_line_stats (fin après
+                        # un coup d'Alain ou de l'adversaire, _play_line_loop)
+                        # passent forcément par ici, jamais deux fois pour la
+                        # même ligne.
+                        self._on_line_completed(key)
         bilan = {
             "flawless":     flawless,
             "errors":       [b for b in self._this_line_bilan if b["attempts"] > 1],
@@ -1303,6 +1324,9 @@ class ExerciceSession:
                 drill_line_source = self._drill_line_source()
                 if drill_line_source is not None:
                     end_payload["drill_line_source"] = drill_line_source
+                drill_progress = self._drill_progress()
+                if drill_progress is not None:
+                    end_payload["drill_progress"] = drill_progress
                 send_event("exercice_end_of_line", end_payload)
                 # Attendre action (rejouer, continuer ou retour)
                 result = self._wait_action_end()
@@ -1405,6 +1429,9 @@ class ExerciceSession:
                     drill_line_source = self._drill_line_source()
                     if drill_line_source is not None:
                         end_payload["drill_line_source"] = drill_line_source
+                    drill_progress = self._drill_progress()
+                    if drill_progress is not None:
+                        end_payload["drill_progress"] = drill_progress
                     send_event("exercice_end_of_line", end_payload)
                     result = self._wait_action_end()
                     if result == "RETRY":
@@ -1770,6 +1797,17 @@ class DrillSession(ExerciceSession):
         # l'échiquier) pour éviter un second tirage à la place de celui déjà
         # fait.
         self._primed = False
+        # Compteurs du Drill EN COURS (issue #519) — propres à CETTE session,
+        # jamais lus depuis l'historique persisté de "Mes statistiques" :
+        # repartent de zéro à chaque lancement, mis à jour uniquement par
+        # _on_line_completed (appelé depuis _finalize_line_stats, jamais sur
+        # abandon ni passage "non compté"). "_drill_lines_seen" est un
+        # ensemble de clés "source" (dédoublonne naturellement une même
+        # ligne terminée plusieurs fois) ; "_drill_lines_played" compte
+        # chaque fin de ligne comptée, même répétée.
+        self._drill_lines_played = 0
+        self._drill_lines_seen: set[str] = set()
+        self._drill_total_lines = len(lignes)
 
     def _apply_current_camp(self) -> None:
         """Pose self.human_color d'après `_current_line_ligne` (issue #499)
@@ -1935,3 +1973,24 @@ class DrillSession(ExerciceSession):
         if ligne is None:
             return None
         return ligne.get("source") or None
+
+    def _on_line_completed(self, key: str) -> None:
+        """Compteurs du Drill (issue #519) — "lignes jouées" augmente à
+        CHAQUE fin de ligne comptée, même pour une ligne déjà vue ;
+        "lignes vues" est un ensemble de clés "source", qui dédoublonne
+        naturellement. Jamais appelé sur abandon ni passage "non compté"
+        (filtré par _finalize_line_stats avant son appel)."""
+        self._drill_lines_played += 1
+        self._drill_lines_seen.add(key)
+
+    def _drill_progress(self) -> dict:
+        """Snapshot des compteurs du Drill en cours, envoyé au client dès le
+        lancement (à zéro) puis après chaque fin de ligne comptée (issue
+        #519) — le pourcentage "vues" est calculé côté client (arrondi vers
+        le bas), jamais ici : seuls les comptes bruts, seule donnée dont la
+        définition doit rester celle du serveur."""
+        return {
+            "played": self._drill_lines_played,
+            "seen":   len(self._drill_lines_seen),
+            "total":  self._drill_total_lines,
+        }

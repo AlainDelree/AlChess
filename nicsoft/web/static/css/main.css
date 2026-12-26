@@ -2009,12 +2009,54 @@
 .ex-tab-btn-active-init { background: #e8c840; color: #d8e4f0; }
 .ex-tab-btn-inactive-init { background: #c2d4e8; color: #3a5a7a; }
 .ex-drill-bar { display: none; width: 100%; max-width: 60rem; background: #c2d4e8; border:1px solid #a0b8d0; border-radius: 0.5rem; padding: 0.5rem 0.75rem; margin-bottom: 0.5rem; align-items: center; gap: 0.5rem; }
-.ex-drill-count { font-size: 0.82rem; color: #3a5a7a; flex: 1; }
+/* Issue #519 : juste à gauche du bouton Drill (dernier enfant de la barre,
+   voir index.html) — margin-left:auto le pousse, avec lui, vers la droite
+   de la barre, sans toucher le groupe de contrôles qui précède (inchangé,
+   toujours tassé à gauche). Pas de flex-wrap sur .ex-drill-bar : chaque
+   `.btn` (main.css, width:100%) y a pour flex-basis la largeur du
+   conteneur — un wrap ferait alors retomber CHAQUE bouton sur sa propre
+   ligne (un conteneur jamais assez large pour un 2e bouton à 100%),
+   constaté à l'essai (captures Playwright, voir rapport de clôture) ;
+   comportement de rétrécissement déjà en place avant cette issue (chaque
+   bouton se tasse à son contenu, jamais de débordement constaté aux
+   tailles mesurées), inchangé ici. */
+.ex-drill-count { font-size: 0.88rem; font-weight: 700; color: #1a2a3a; white-space: nowrap; margin-left: auto; flex: 0 0 auto; }
 .ex-drill-btn-menu { padding: 0.4375rem 0.875rem; font-size: 0.82rem; background: #c2d4e8; color: #1a2a3a; border:1px solid #333; }
 .ex-drill-btn-launch { padding: 0.4375rem 1.125rem; font-size: 0.85rem; }
 .ex-drill-priority { display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: #3a5a7a; white-space: nowrap; cursor: pointer; }
 .ex-drill-priority input { cursor: pointer; }
 .ex-ouvertures-list { width: 100%; max-width: 60rem; }
+
+/* Flèche "remonter en haut" de l'écran de sélection Exercices (issue #519)
+   — fixe, cachée par défaut (_exUpdateScrollTopBtn bascule son display).
+   z-index sous #screen-ex-weakpoints (z-index:50, même fichier, plus haut)
+   : jamais visible par-dessus l'écran "Mes statistiques", qui reste un
+   enfant de #screen-exercices affiché en overlay par-dessus lui. */
+.ex-scroll-top-btn {
+  display: none;
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: #0f3460;
+  color: #e0e0e0;
+  border: 1px solid #1f4a80;
+  font-size: 1.3rem;
+  line-height: 1;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 40;
+  box-shadow: 0 0.125rem 0.5rem rgba(0,0,0,0.35);
+}
+.ex-scroll-top-btn:hover { background: #16213e; }
+
+/* Compteurs du Drill en cours (issue #519), carte PROGRESSION de l'écran
+   d'exercice — jamais affiché pour une ligne seule/le catalogue. */
+.exr-run-drill-progress { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid #0f3460; }
+.exr-run-drill-line { font-size: 0.8rem; color: #8aa; margin-bottom: 0.25rem; }
 
 /* ── Écran "Exercice en cours" (issue #229) ── */
 .exr-col-left { display: flex; flex-direction: column; gap: 0.5rem; }

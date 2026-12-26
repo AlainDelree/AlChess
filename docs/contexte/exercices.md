@@ -189,3 +189,15 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes statisti
   (app_exercices.js, calcul unique carte + fin de Drill) à la place de
   "Ligne N" ; `_line_label()` (stats.py, bilan/copie/remise à zéro d'une
   ligne) le préfixe devant la description/les coups existants.
+- **Compteurs du Drill EN COURS** (« Lignes jouées »/« Lignes vues au moins
+  une fois », issue #519) : propres à la session (`DrillSession
+  ._drill_lines_played/_drill_lines_seen/_drill_total_lines`), jamais lus
+  depuis l'historique persisté. `_on_line_completed`/`_drill_progress` sont
+  des hooks no-op sur `ExerciceSession` (même pattern que
+  `_drill_line_source`) : `_on_line_completed` n'est appelé que par
+  `_finalize_line_stats`, au même point que `ExerciceStats.record_line`
+  (jamais sur abandon/passage « non compté », jamais deux fois — les 2
+  points d'appel de `_play_line_loop` partagent ce code). Joint à
+  "exercice_init" (à zéro) et "exercice_end_of_line" sous `drill_progress` ;
+  le pourcentage (arrondi vers le bas) est calculé côté client
+  (`_exUpdateDrillProgress`, app_exercices.js), jamais ici.

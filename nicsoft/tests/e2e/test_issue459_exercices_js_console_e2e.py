@@ -139,6 +139,20 @@ Retour au menu laissé au `finally` générique du test (`_go_menu`), qui
 traverse `back_menu` normalement même depuis `#screen-finale-playing`
 (état actif, voir `_ACTIVE_GAME_STATES`).
 
+Issue #519 : extension du scénario "exercices" existant — l'onglet ★ Mes
+lignes scrolle désormais la page puis remonte (exerce la flèche "↑" fixe,
+#ex-scroll-top-btn, jamais un nouvel écran en soi). Nouveau scénario dédié
+"exercices_drill_running" (écran #screen-exercice-running, atteint par le
+même procédé que le scénario "exercices" ci-dessus pour #screen-exercices —
+évènement "app_state" simulé, jamais un vrai Drill lancé) : "exercice_init"
+d'un Drill avec compteurs à zéro (#ex-run-drill-progress), une fin de ligne
+("exercice_end_of_line" avec drill_progress mis à jour), puis "exercice_init"
+d'une ligne seule pour vérifier que le bloc disparaît. Les assertions de
+contenu (textes, pourcentage arrondi vers le bas) sont dans
+test_issue519_exercices_ui_e2e.py ; le calcul serveur (played/seen/total)
+dans test_issue519_drill_progress.py (sans navigateur) — ce fichier-ci ne
+vérifie que l'ABSENCE d'erreur JS pendant ces nouveaux échanges.
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -170,6 +184,20 @@ def _go_menu(page):
         page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
 
 
+def _declencher_evenement_socket_client(page, event, data):
+    """Simule un évènement serveur côté client (issue #519) — même procédé
+    que test_issue441_drill_titre_bravo_e2e.py/test_issue497_mes_statistiques_e2e.py :
+    jamais un vrai Drill lancé pour atteindre #screen-exercice-running."""
+    page.evaluate(
+        "([event, data]) => { "
+        "const cbs = socket.listeners(event) || []; "
+        "if (cbs.length === 0) throw new Error('aucun listener pour ' + event); "
+        "cbs.forEach((cb) => cb(data)); "
+        "}",
+        [event, data],
+    )
+
+
 def _open_exercices(page):
     """Menu → Ouvertures → carte Exercices (même chemin que
     test_smoke_e2e.py::go_exercices, dupliqué ici pour ne pas coupler les
@@ -184,8 +212,10 @@ def _open_exercices(page):
 def _open_exercices_onglets(page):
     """Parcourt les sous-écrans de l'écran Exercices : onglet ★ Mes lignes
     (bascule la barre Drill en visible), overlay 📊 Mes statistiques (aller-
-    retour réel socket "exercice_bilan_get"/"exercice_bilan_data"), puis
-    remet l'onglet Blancs par défaut avant de rendre la main (état de base)."""
+    retour réel socket "exercice_bilan_get"/"exercice_bilan_data"), issue
+    #519 : défilement de la page puis remontée (flèche "↑" fixe,
+    #ex-scroll-top-btn — purement client, aucun échange socket), puis remet
+    l'onglet Blancs par défaut avant de rendre la main (état de base)."""
     page.locator("#ex-tab-mes-lignes").click()
     page.wait_for_selector("#ex-drill-bar", state="visible", timeout=5000)
 
@@ -194,8 +224,56 @@ def _open_exercices_onglets(page):
     page.evaluate("() => exCloseWeakpoints()")
     page.wait_for_selector("#screen-ex-weakpoints", state="hidden", timeout=5000)
 
+    # Issue #519 : flèche "remonter en haut" — purement client
+    # (_exUpdateScrollTopBtn), exercée ici même sans liste assez longue pour
+    # réellement déborder (le scénario dédié "exercices_drill_running" et
+    # test_issue519_exercices_ui_e2e.py couvrent le rendu/comportement réel).
+    page.evaluate("() => window.scrollTo(0, 400)")
+    page.evaluate("() => _exUpdateScrollTopBtn()")
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.evaluate("() => _exUpdateScrollTopBtn()")
+
     page.locator("#ex-tab-white").click()
     page.wait_for_selector("#ex-drill-bar", state="hidden", timeout=5000)
+
+
+def _open_exercices_drill_running(page):
+    """Issue #519 — écran "Exercice en cours" atteint comme dans
+    test_issue441_drill_titre_bravo_e2e.py (évènement "app_state" simulé),
+    jamais un vrai Drill lancé (pas de mes_lignes.json de test)."""
+    page.evaluate("() => { _virtualMode = false; }")
+    _declencher_evenement_socket_client(page, "app_state", {"state": "exercice_running"})
+    page.wait_for_selector("#screen-exercice-running", state="visible", timeout=5000)
+
+
+def _open_exercices_drill_running_onglets(page):
+    """Compteurs du Drill en cours (#ex-run-drill-progress, issue #519) :
+    "exercice_init" d'un Drill avec compteurs à zéro, une fin de ligne
+    ("exercice_end_of_line" avec drill_progress mis à jour), puis retour à
+    une ligne seule (le bloc doit disparaître) — contenu/pourcentage vérifiés
+    dans test_issue519_exercices_ui_e2e.py, ce scénario ne garantit ici que
+    l'absence d'erreur JS."""
+    _declencher_evenement_socket_client(page, "exercice_init", {
+        "ouverture": {
+            "id": "drill_multi", "nom": "Drill (5 lignes)",
+            "camp_suggere": "white", "drill_lignes": 5, "drill_groupe": None,
+        },
+        "human_color": "white", "variete": 5,
+        "drill_progress": {"played": 0, "seen": 0, "total": 5},
+    })
+    page.wait_for_selector("#ex-run-drill-progress", state="visible", timeout=5000)
+
+    _declencher_evenement_socket_client(page, "exercice_end_of_line", {
+        "fen": "", "moves": 2, "nom": "Drill (5 lignes)", "can_continue": False,
+        "drill_progress": {"played": 1, "seen": 1, "total": 5},
+    })
+
+    _declencher_evenement_socket_client(page, "exercice_init", {
+        "ouverture": {"id": "o1", "nom": "Ouverture seule", "eco": "", "camp_suggere": "white"},
+        "human_color": "white", "variete": 3,
+    })
+    page.wait_for_selector("#ex-run-drill-progress", state="hidden", timeout=5000)
+    page.evaluate("() => { _virtualMode = false; }")
 
 
 def _open_retranscription(page):
@@ -1988,6 +2066,7 @@ def _open_finale_np_tirage_onglets(page):
 # de capture console/pageerror ci-dessous.
 SCENARIOS = [
     ("exercices", _open_exercices, _open_exercices_onglets),
+    ("exercices_drill_running", _open_exercices_drill_running, _open_exercices_drill_running_onglets),
     ("retranscription", _open_retranscription, _open_retranscription_onglets),
     ("outils", _open_outils, _open_outils_onglets),
     ("opening_explorer", _open_opening_explorer, _open_opening_explorer_onglets),

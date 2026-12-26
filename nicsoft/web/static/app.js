@@ -1771,6 +1771,11 @@ socket.on("app_state", (data) => {
         exRenderOuvertures(data.ouvertures);
       }
     }
+    // Issue #519 : la flèche "remonter en haut" doit refléter tout de suite
+    // la position réelle de la page au moment où cet écran redevient
+    // visible (retour d'un Drill notamment) — pas seulement au prochain
+    // évènement "scroll".
+    _exUpdateScrollTopBtn();
   }
   // Mettre à jour la source classeur selon l'état entrant
   if (data.state === "labo") {

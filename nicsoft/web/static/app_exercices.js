@@ -144,6 +144,7 @@ function exSelectTab(tab) {
   } else {
     exRenderOuvertures(_exOuvertures);
   }
+  _exUpdateScrollTopBtn();
 }
 
 function exUpdateVariete() {
@@ -620,8 +621,34 @@ function exOuvrirLigneSurLichess(o, eventName) {
 let _exSavedScrollY = 0;
 window.addEventListener("scroll", () => {
   const scr = document.getElementById("screen-exercices");
-  if (scr && getComputedStyle(scr).display !== "none") _exSavedScrollY = window.scrollY;
+  if (scr && getComputedStyle(scr).display !== "none") {
+    _exSavedScrollY = window.scrollY;
+    _exUpdateScrollTopBtn();
+  }
 }, { passive: true });
+
+// Flèche "remonter en haut" (issue #519) — affichée seulement une fois
+// descendu dans la page (_EX_SCROLL_TOP_THRESHOLD), sur les 3 onglets de
+// #screen-exercices (même écran, même barre de défilement de la PAGE que
+// ci-dessus) ; jamais sur un autre écran (le bouton est un enfant de
+// #screen-exercices, voir index.html). Masquée explicitement pendant
+// l'overlay "Mes statistiques" (exOpenWeakpoints/exCloseWeakpoints
+// ci-dessous), qui reste un enfant de ce même écran affiché par-dessus.
+const _EX_SCROLL_TOP_THRESHOLD = 200;
+
+function _exUpdateScrollTopBtn() {
+  const btn = document.getElementById("ex-scroll-top-btn");
+  if (!btn) return;
+  const scr = document.getElementById("screen-exercices");
+  const wpScr = document.getElementById("screen-ex-weakpoints");
+  const visible = !!(scr && getComputedStyle(scr).display !== "none")
+    && !(wpScr && getComputedStyle(wpScr).display !== "none");
+  btn.style.display = (visible && window.scrollY > _EX_SCROLL_TOP_THRESHOLD) ? "flex" : "none";
+}
+
+function exScrollToTop() {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
 
 // Capture/restitution de la sélection Drill (cases cochées) autour d'une
 // reconstruction complète de la liste (retour d'un Drill, remise à zéro) —
@@ -842,6 +869,7 @@ function exRenderMesLignes(lignes) {
   exDrillUpdateCount();
   _exRestoreSelectionState(_selState);
   window.scrollTo(0, _exSavedScrollY);
+  _exUpdateScrollTopBtn();
 }
 
 function exDrillToggleGroup(groupId, checked) {
@@ -1102,11 +1130,13 @@ function exOpenWeakpoints() {
   const scr = document.getElementById("screen-ex-weakpoints");
   if (scr) scr.style.display = "flex";
   exRefreshBilan();
+  _exUpdateScrollTopBtn();
 }
 
 function exCloseWeakpoints() {
   const scr = document.getElementById("screen-ex-weakpoints");
   if (scr) scr.style.display = "none";
+  _exUpdateScrollTopBtn();
 }
 
 function exRefreshBilan() {
@@ -1526,6 +1556,35 @@ function _exApplyHumanColor(campStr) {
   if (botEl) botEl.textContent = campStr === "white" ? t("exercices.vous_blancs") : t("exercices.vous_noirs");
 }
 
+// Compteurs du Drill en cours (issue #519) — `progress` = {played, seen,
+// total} venu du serveur (DrillSession._drill_progress, seule source :
+// jamais recalculé ici), ou null/undefined hors Drill (ligne seule,
+// catalogue) pour masquer le bloc. Le pourcentage est arrondi vers le bas
+// (Math.floor), pour n'afficher 100 % que si TOUTES les lignes ont été
+// vues — calcul client, seuls les comptes bruts viennent du serveur.
+function _exUpdateDrillProgress(progress) {
+  const box = document.getElementById("ex-run-drill-progress");
+  if (!box) return;
+  if (!progress) { box.style.display = "none"; return; }
+  box.style.display = "";
+  const played = progress.played || 0;
+  const seen   = progress.seen   || 0;
+  const total  = progress.total  || 0;
+  const pct    = total > 0 ? Math.floor((seen * 100) / total) : 0;
+  const playedEl = document.getElementById("ex-run-drill-played");
+  const seenEl   = document.getElementById("ex-run-drill-seen");
+  if (playedEl) {
+    playedEl.textContent = played === 1
+      ? t("exercices.drill_progress.ligne_jouee", {n: played})
+      : t("exercices.drill_progress.lignes_jouees", {n: played});
+  }
+  if (seenEl) {
+    seenEl.textContent = total === 1
+      ? t("exercices.drill_progress.ligne_vue", {seen, total, pct})
+      : t("exercices.drill_progress.lignes_vues", {seen, total, pct});
+  }
+}
+
 socket.on("exercice_init", (data) => {
   _exLaunching = false;
   // Efface le feedback résiduel d'un exercice précédent (ex. erreur "livre
@@ -1549,6 +1608,10 @@ socket.on("exercice_init", (data) => {
   exBuildBoard();
   const o = data.ouverture;
   _exIsDrill = !!o.drill_lignes;
+  // Compteurs du Drill (issue #519) — affichés à zéro dès le début du
+  // Drill, masqués pour une ligne seule/le catalogue (data.drill_progress
+  // absent dans ces cas, voir _run_exercice/_run_drill côté serveur).
+  _exUpdateDrillProgress(_exIsDrill ? data.drill_progress : null);
   // Bouton « Recommencer cette ligne (non comptée) » — Drill uniquement
   // (issue #493), jamais pour une ligne jouée seule ni le catalogue
   // d'ouvertures (_exIsDrill, posé juste au-dessus).
@@ -1781,6 +1844,10 @@ socket.on("exercice_end_of_line", (data) => {
   if (data.bilan) instr += _exBilanLigneHtml(data.bilan);
   exSetInstructions(instr);
   exShowLineDoneCheck();
+  // Compteurs du Drill (issue #519) — mis à jour dès la fin de la ligne
+  // (data.drill_progress absent hors Drill, voir _play_line_loop côté
+  // serveur, _finalize_line_stats/_on_line_completed).
+  _exUpdateDrillProgress(_exIsDrill ? data.drill_progress : null);
   // Issue #491 : à la fin d'une ligne de Drill, révéler (seulement
   // maintenant — jamais avant, voir server-side _drill_line_source)
   // le nom de la ligne tirée, pour ne pas influencer Alain pendant la

@@ -96,6 +96,13 @@ class _FakeSession:
         ce double n'a pas de ligne réelle."""
         pass
 
+    def _drill_progress(self):
+        """Double de DrillSession._drill_progress (issue #519) — appelée
+        par _run_drill juste après prime_first_line() pour joindre les
+        compteurs à zéro à "exercice_init" ; ce double n'a pas de ligne
+        réelle, renvoie un snapshot neutre."""
+        return {"played": 0, "seen": 0, "total": 0}
+
     @property
     def human_color_str(self):
         return "white" if self.human_color == chess.WHITE else "black"
