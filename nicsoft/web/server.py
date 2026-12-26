@@ -636,12 +636,23 @@ def on_connect():
             "indice_pref":           bool(cfg.get("finales_indice", False)),
             "coup_du_pref":          bool(cfg.get("finales_coup_du", True)),
             "adversaire_varie_pref": bool(cfg.get("finales_adversaire_varie", True)),
+            "montrer_resultat_pref": bool(cfg.get("finales_montrer_resultat", True)),
+            "signaler_erreurs_pref": bool(cfg.get("finales_signaler_erreurs", False)),
         })
         emit("app_state", init_payload)
         with _game_state_lock:
             finale_etat = _game_state.get("finale_etat")
         if finale_etat:
             emit("finale_etat", finale_etat)
+        # Issue #518, partie A, point 1 : verdict de la position de DÉPART
+        # (« Montrer le résultat »), calculé en arrière-plan une seule fois
+        # par session — mémorisé comme "finale_etat" ci-dessus (voir
+        # send_event) pour qu'un rechargement de page pendant le calcul, ou
+        # juste après, le redonne sans jamais le relancer.
+        with _game_state_lock:
+            finale_resultat_depart = _game_state.get("finale_resultat_depart")
+        if finale_resultat_depart is not None:
+            emit("finale_resultat_depart", finale_resultat_depart)
     # Rafraîchissement sur l'écran « Nouvelle position » (issue #505, point
     # 12) : position/réglages déjà en mémoire process (jamais dans
     # _game_state, voir finale_np.py). Issue #507, point 2 : le verdict,
@@ -2049,6 +2060,12 @@ def send_event(event_type: str, data: dict) -> None:
             # effacé par set_app_state() dès qu'on quitte "finale_playing"
             # pour ne jamais resservir l'état d'une finale terminée.
             _game_state["finale_etat"] = data
+        elif event_type == "finale_resultat_depart":
+            # Issue #518, partie A, point 1 : mémorisé comme "finale_etat"
+            # ci-dessus — un rechargement de page pendant le calcul (ou
+            # juste après) ne doit jamais le relancer, voir on_connect().
+            # Effacé par set_app_state() dès qu'on quitte "finale_playing".
+            _game_state["finale_resultat_depart"] = data
         elif event_type == "finale_np_verdict":
             # Issue #507, point 2 : mémorisé comme "finale_etat" ci-dessus —
             # un rechargement de page sur l'écran "Nouvelle position" ne
@@ -2127,6 +2144,7 @@ def set_app_state(state: str, data: dict = None) -> None:
         with _game_state_lock:
             _game_state.pop("finale_etat", None)
             _game_state.pop("finale_init_payload", None)
+            _game_state.pop("finale_resultat_depart", None)
     elif data:
         # Issue #507, point 6 : mémorise le payload de LANCEMENT de la
         # session ("nom"/"nom_key"/"categorie"/"camps_inverses_dispo"/

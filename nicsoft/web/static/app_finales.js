@@ -35,6 +35,14 @@ let _finaleHasardRaison       = null;  // "mat"/"posee" si indisponible, sinon n
 let _finaleOrigine               = null;  // "tirage" seulement pour une position tirée
 let _finaleTirageMethode         = null;  // "tables"/"stockfish"
 let _finaleAdversaireVarieDispo  = true;  // point 12 : toujours false pour une position tirée avec les tables
+// Issue #518, partie A : deux aides de plus, pour une position placée/
+// importée/tirée seulement (_finaleAidesResultatDispo, figé au lancement
+// de la session comme _finaleCampsInversesDispo/_finaleHasardDispo).
+let _finaleMontrerResultat    = true;
+let _finaleSignalerErreurs    = false;
+let _finaleAidesResultatDispo = false;
+let _finaleTitreBase          = "";    // titre SANS le résultat (nom/"Position posée"/etc.) — jamais réécrit après le lancement
+let _finaleResultatDepart     = null;  // {type, resultat, cp, source} reçu via "finale_resultat_depart", ou null tant qu'il n'est pas prêt/pas pertinent
 
 // Issue #513, point 7 : texte du titre d'une position TIRÉE — fonction PURE
 // (jamais de lecture/écriture d'état), appelée à la fois par
@@ -43,13 +51,62 @@ let _finaleAdversaireVarieDispo  = true;  // point 12 : toujours false pour une 
 // que le titre suive toujours la position RÉELLEMENT affichée plutôt qu'un
 // verdict figé au lancement (ex. « Autre position » qui fait passer
 // gagnant<->nulle).
-function _finaleTirageTitre(methode, resultat) {
+// Issue #518, partie A, point 1 : `montrerResultat` (case « Montrer le
+// résultat », _finaleMontrerResultat) gouverne désormais aussi ce titre —
+// décochée, le titre de la position tirée ne contient plus aucun objectif
+// (même texte de base, sans le "— {objectif}"), exactement comme pour une
+// position posée/importée (_finaleTitreAvecResultat ci-dessous).
+function _finaleTirageTitre(methode, resultat, montrerResultat) {
   const estTables = methode === "tables";
+  if (!montrerResultat) {
+    return t(estTables ? "finales.playing.tirage_titre_tables_masque" : "finales.playing.tirage_titre_stockfish_masque");
+  }
   const objKey = resultat === "nulle"
     ? (estTables ? "finales.playing.tirage_obj_nulle" : "finales.playing.tirage_obj_equilibre")
     : (estTables ? "finales.playing.tirage_obj_gagnante" : "finales.playing.tirage_obj_avantage");
   const titreKey = estTables ? "finales.playing.tirage_titre_tables" : "finales.playing.tirage_titre_stockfish";
   return t(titreKey, { objectif: t(objKey) });
+}
+
+// Libellé du résultat de départ (point 1) — "gagnante"/"nulle"/"perdante"
+// (tables, type "sur") ou "estimée gagnante" etc. (Stockfish, type
+// "estime") ; null si inconnu (moteur absent, pas encore calculé) ou non
+// pertinent — jamais de message d'erreur dans ce cas (juste pas de
+// suffixe, voir docstring de finale_verdict_estime.py).
+function _finaleResultatLabel(resultatDepart) {
+  if (!resultatDepart || !resultatDepart.resultat) return null;
+  const base = t("finales.resultat." + resultatDepart.resultat);
+  if (resultatDepart.type === "estime") return t("finales.resultat.estime_prefixe", { resultat: base });
+  return base;
+}
+
+// Ajoute le résultat au titre de BASE (_finaleTitreBase, jamais réécrit
+// après le lancement) — décochée, ou résultat pas encore connu/inconnu :
+// titre de base tel quel, SANS aucun flash du résultat avant de le cacher
+// (appelée seulement une fois les deux connus, jamais avant).
+function _finaleTitreAvecResultat(titreBase) {
+  if (!_finaleMontrerResultat) return titreBase;
+  const label = _finaleResultatLabel(_finaleResultatDepart);
+  if (!label) return titreBase;
+  return t("finales.resultat.suffixe", { titre: titreBase, resultat: label });
+}
+
+// Recalcule SEULEMENT _finaleNomOrigine (jamais le DOM — à la charge de
+// l'appelant, qui peut avoir besoin de l'envelopper davantage, voir
+// l'étape « Position au hasard »/finales.playing.hasard_titre dans
+// socket.on("finale_etat") ci-dessous) depuis l'état courant : au
+// lancement, à chaque "finale_etat" (point 1 : suit le résultat RÉEL
+// affiché pour une position tirée, comme tirage_resultat), à l'arrivée du
+// verdict en arrière-plan ("finale_resultat_depart") et au changement de
+// case (effet immédiat, sans attendre le serveur).
+function _finaleRebuildTitre(tirageResultatCourant) {
+  if (_finaleOrigine === "tirage") {
+    _finaleNomOrigine = _finaleTirageTitre(_finaleTirageMethode, tirageResultatCourant, _finaleMontrerResultat);
+  } else if (_finaleAidesResultatDispo) {
+    _finaleNomOrigine = _finaleTitreAvecResultat(_finaleTitreBase);
+  } else {
+    _finaleNomOrigine = _finaleTitreBase;
+  }
 }
 
 // ── Réglage « Hachures » (config.json, jamais localStorage — #478/#481/#484) ─
@@ -104,6 +161,47 @@ function finaleToggleAdversaireVarie(checked) {
   socket.emit("config_save", { finales_adversaire_varie: _finaleAdversaireVarie });
 }
 
+// ── Réglages « Montrer le résultat »/« Signaler mes erreurs » (config.json,
+// issue #518, partie A) — positions placées/importées/tirées seulement. ──
+
+// Effet immédiat (point 1) : le verdict de départ (_finaleResultatDepart,
+// déjà reçu ou non) ne change pas, seul le titre affiché est recalculé
+// tout de suite — jamais besoin d'un aller-retour serveur (contrairement
+// à l'Indice/« coup que j'aurais dû jouer », qui, eux, déclenchent un
+// nouveau calcul).
+function finaleToggleMontrerResultat(checked) {
+  _finaleMontrerResultat = !!checked;
+  socket.emit("config_save", { finales_montrer_resultat: _finaleMontrerResultat });
+  _finaleRebuildTitre(_finaleLastEtat ? _finaleLastEtat.tirage_resultat : null);
+  const titre = document.getElementById("finale-playing-titre");
+  if (titre) titre.textContent = _finaleNomOrigine;
+}
+
+// Case décochée : aucun calcul côté serveur (relu FRAIS à chaque coup
+// d'Alain, voir core/game_manager_modes/finales.py) — masque tout de
+// suite un message déjà affiché, sans attendre le prochain "finale_etat"
+// (même esprit que finaleToggleIndice/finaleToggleCoupDu).
+function finaleToggleSignalerErreurs(checked) {
+  _finaleSignalerErreurs = !!checked;
+  socket.emit("config_save", { finales_signaler_erreurs: _finaleSignalerErreurs });
+  if (!_finaleSignalerErreurs) {
+    const erreurEl = document.getElementById("finale-erreur-signalee");
+    if (erreurEl) { erreurEl.style.display = "none"; erreurEl.textContent = ""; }
+  }
+}
+
+// Verdict de la position de DÉPART (point 1), calculé en arrière-plan par
+// le serveur — jamais retardé le lancement de la partie (voir
+// core/game_manager_modes/finales.py::_run_finale) : arrive après coup,
+// complète le titre dès que prêt, sans jamais l'avoir montré entre-temps
+// (_finaleResultatDepart valait null jusqu'ici, voir finaleInitPlaying).
+socket.on("finale_resultat_depart", (data) => {
+  _finaleResultatDepart = (data && data.resultat_depart) || null;
+  _finaleRebuildTitre(_finaleLastEtat ? _finaleLastEtat.tirage_resultat : null);
+  const titre = document.getElementById("finale-playing-titre");
+  if (titre) titre.textContent = _finaleNomOrigine;
+});
+
 // ── Écran de choix (deux listes) ─────────────────────────────────────────────
 
 function _finaleEntryRow(entree) {
@@ -128,6 +226,42 @@ function _finaleEntryRow(entree) {
     desc.textContent = entree.description;
     row.appendChild(desc);
   }
+
+  // Issue #518, partie B, point 4 : ✏️/🗑 uniquement sur les entrées
+  // D'ALAIN (jamais sur une position fournie avec AlChess, voir
+  // finales.est_fournie côté serveur, repris tel quel dans "fournie") — un
+  // clic dessus ne lance jamais la finale (stopPropagation).
+  if (!entree.fournie) {
+    const spacer = document.createElement("span");
+    spacer.style.cssText = "flex:1 1 auto;";
+    row.appendChild(spacer);
+
+    const nom = entree.nom || entree.id || "";
+
+    const btnEdit = document.createElement("button");
+    btnEdit.className = "btn";
+    btnEdit.style.cssText = "flex:0 0 auto; width:auto; padding:0.2rem 0.5rem;";
+    btnEdit.textContent = "✏️";
+    btnEdit.title = t("finales.gestion.renommer");
+    btnEdit.setAttribute("data-i18n-title", "finales.gestion.renommer");
+    btnEdit.onclick = (ev) => {
+      ev.stopPropagation();
+      finaleGestionOuvrirRenommer(entree.id, nom, entree.description || "");
+    };
+    row.appendChild(btnEdit);
+
+    const btnDel = document.createElement("button");
+    btnDel.className = "btn btn-warning";
+    btnDel.style.cssText = "flex:0 0 auto; width:auto; padding:0.2rem 0.5rem;";
+    btnDel.textContent = "🗑";
+    btnDel.title = t("finales.gestion.supprimer");
+    btnDel.setAttribute("data-i18n-title", "finales.gestion.supprimer");
+    btnDel.onclick = (ev) => {
+      ev.stopPropagation();
+      finaleGestionConfirmerSuppression(entree.id, nom);
+    };
+    row.appendChild(btnDel);
+  }
   return row;
 }
 
@@ -145,6 +279,89 @@ function _finaleRenderOneListe(containerId, entries) {
 function finaleRenderListes(data) {
   _finaleRenderOneListe("finales-liste-finales", data.finales);
   _finaleRenderOneListe("finales-liste-mats", data.mats);
+  // La liste vient d'être redessinée (nouvel ajout/retrait/renommage, ou
+  // simple arrivée sur l'écran) : tout formulaire de renommage resté
+  // ouvert de la fois précédente n'a plus de sens, voir
+  // finaleGestionOuvrirRenommer ci-dessous.
+  finaleGestionRenommerAnnuler();
+}
+
+// ── Renommer/supprimer une position d'Alain (issue #518, partie B) ──────────
+
+let _finaleGestionEditId = null;        // id de l'entrée en cours de renommage, ou null
+let _finaleGestionPendingRenommer = null; // {id, nom, description} en attente de confirmation de doublon
+
+function finaleGestionOuvrirRenommer(id, nom, description) {
+  _finaleGestionEditId = id;
+  const panel = document.getElementById("finale-gestion-renommer-panel");
+  const champNom = document.getElementById("finale-gestion-renommer-nom");
+  const champDesc = document.getElementById("finale-gestion-renommer-description");
+  if (!panel || !champNom || !champDesc) return;
+  champNom.value = nom || "";
+  champDesc.value = description || "";
+  panel.style.display = "block";
+  panel.scrollIntoView({ block: "nearest" });
+  champNom.focus();
+}
+
+function finaleGestionRenommerAnnuler() {
+  _finaleGestionEditId = null;
+  _finaleGestionPendingRenommer = null;
+  const panel = document.getElementById("finale-gestion-renommer-panel");
+  if (panel) panel.style.display = "none";
+}
+
+function finaleGestionRenommerConfirmer() {
+  if (!_finaleGestionEditId) return;
+  const nom = (document.getElementById("finale-gestion-renommer-nom").value || "").trim();
+  const description = (document.getElementById("finale-gestion-renommer-description").value || "").trim();
+  if (!nom) {
+    afficherToast(t("finales.np.erreur.nom_requis"), "warning");
+    return;
+  }
+  _finaleGestionPendingRenommer = { id: _finaleGestionEditId, nom, description };
+  sendAction({ type: "finale_renommer", id: _finaleGestionEditId, nom, description });
+}
+
+// Avertissement « ce nom existe déjà » (point 5, même mécanique de
+// confirmation que le doublon de position de l'écran « Nouvelle position »,
+// voir socket.on("finale_np_doublon"), app_finale_np.js).
+socket.on("finale_gestion_doublon", (data) => {
+  if (!data || !_finaleGestionPendingRenommer || _finaleGestionPendingRenommer.id !== data.id) return;
+  if (confirm(t("finales.gestion.confirm_doublon", { nom: data.nom }))) {
+    sendAction({
+      type: "finale_renommer", id: data.id, force: true,
+      nom: data.nom_demande, description: data.description_demandee,
+    });
+  } else {
+    _finaleGestionPendingRenommer = null;
+  }
+});
+
+socket.on("finale_gestion_erreur", (data) => {
+  afficherToast(t((data && data.message_key) || "toast.erreur_inattendue"), "warning");
+});
+
+// Suppression — confirmation avec le nom de la position, « Annuler » par
+// défaut (point 6) : réutilise la fenêtre modale générique déjà partagée
+// par tout AlChess (#modal-overlay, voir app.js::ouvrirModal/fermerModal),
+// avec le focus posé explicitement sur « Annuler » pour qu'un simple
+// Entrée n'efface jamais une position par accident.
+function finaleGestionConfirmerSuppression(id, nom) {
+  document.getElementById("modal-title").textContent = t("finales.gestion.confirm_suppr_titre");
+  const sub = document.getElementById("modal-subtitle");
+  if (sub) sub.textContent = nom;
+  const btn = document.getElementById("modal-confirm");
+  btn.textContent = t("finales.gestion.supprimer_btn");
+  btn.className = "btn btn-warning";
+  btn.onclick = () => { fermerModal(); sendAction({ type: "finale_supprimer", id: id }); };
+  const std  = document.getElementById("modal-btns-standard");
+  const coul = document.getElementById("modal-btns-couleur");
+  if (std)  std.style.display  = "flex";
+  if (coul) coul.style.display = "none";
+  document.getElementById("modal-overlay").classList.add("open");
+  const cancel = document.getElementById("modal-cancel");
+  if (cancel) cancel.focus();
 }
 
 // Choisir une entrée lance directement la partie, sans bouton "Démarrer" —
@@ -323,7 +540,29 @@ function finaleInitPlaying(data) {
   // #screen-finale-np) : le serveur transmet une clé i18n (data.nom_key)
   // plutôt qu'un texte en dur, jamais traduit pour une finale de la
   // bibliothèque (data.nom, texte libre d'Alain, inchangé).
-  _finaleNomOrigine = data.nom_key ? t(data.nom_key) : (data.nom || "");
+  _finaleTitreBase = data.nom_key ? t(data.nom_key) : (data.nom || "");
+  _finaleNomOrigine = _finaleTitreBase;
+  // Issue #518, partie A, point 1 : « Montrer le résultat »/« Signaler mes
+  // erreurs » — jamais pour une finale de la BIBLIOTHÈQUE
+  // (_finaleAidesResultatDispo, figé pour toute la session, voir
+  // core/game_manager_modes/finales.py::_demarrer_session_finale). Le
+  // verdict de départ (_finaleResultatDepart) arrive PLUS TARD (calcul en
+  // arrière-plan, "finale_resultat_depart") — jamais ici, pour ne jamais
+  // montrer le résultat un instant avant de le cacher.
+  if (typeof data.montrer_resultat_pref === "boolean") _finaleMontrerResultat = data.montrer_resultat_pref;
+  if (typeof data.signaler_erreurs_pref === "boolean") _finaleSignalerErreurs = data.signaler_erreurs_pref;
+  _finaleAidesResultatDispo = !!data.aides_resultat_dispo;
+  _finaleResultatDepart = null;
+  const aideResultatEl = document.getElementById("finale-aide-montrer-resultat");
+  if (aideResultatEl) aideResultatEl.style.display = _finaleAidesResultatDispo ? "" : "none";
+  const aideErreursEl = document.getElementById("finale-aide-signaler-erreurs");
+  if (aideErreursEl) aideErreursEl.style.display = _finaleAidesResultatDispo ? "" : "none";
+  const chkResultat = document.getElementById("finale-playing-montrer-resultat");
+  if (chkResultat) chkResultat.checked = _finaleMontrerResultat;
+  const chkErreurs = document.getElementById("finale-playing-signaler-erreurs");
+  if (chkErreurs) chkErreurs.checked = _finaleSignalerErreurs;
+  const erreurBanner = document.getElementById("finale-erreur-signalee");
+  if (erreurBanner) { erreurBanner.style.display = "none"; erreurBanner.textContent = ""; }
   // Issue #508, point 14 : le titre d'une position tirée annonce aussi
   // l'objectif — repris du verdict du TIRAGE lui-même (data.tirage_resultat,
   // "gagnant"/"nulle" dans les deux méthodes). Issue #513, point 7 : ce
@@ -333,9 +572,7 @@ function finaleInitPlaying(data) {
   // (qui peut changer gagnant<->nulle) et après un rechargement de page.
   _finaleOrigine = data.origine || null;
   _finaleTirageMethode = data.tirage_methode || null;
-  if (_finaleOrigine === "tirage") {
-    _finaleNomOrigine = _finaleTirageTitre(_finaleTirageMethode, data.tirage_resultat);
-  }
+  _finaleRebuildTitre(data.tirage_resultat);
   if (titre) titre.textContent = _finaleNomOrigine;
   // Issue #507 : figés pour toute la session (jamais transmis par
   // "finale_etat", voir core/game_manager_modes/finales.py::
@@ -1035,10 +1272,10 @@ socket.on("finale_etat", (data) => {
   // position RÉELLEMENT affichée — recalculé à CHAQUE "finale_etat" depuis
   // data.tirage_resultat (jamais figé au lancement, qui restait alors faux
   // après « Autre position » quand le verdict change gagnant<->nulle, ou
-  // après un rechargement de page).
-  if (data.origine === "tirage") {
-    _finaleNomOrigine = _finaleTirageTitre(data.tirage_methode, data.tirage_resultat);
-  }
+  // après un rechargement de page). Issue #518, partie A, point 1 :
+  // _finaleRebuildTitre() applique aussi « Montrer le résultat » (tirée,
+  // et posée/importée via _finaleResultatDepart).
+  _finaleRebuildTitre(data.tirage_resultat);
 
   // Titre (issue #507, point 13) : à l'étape « Position au hasard »,
   // indique clairement que la position est tirée au hasard, avec le nom
@@ -1093,6 +1330,35 @@ socket.on("finale_etat", (data) => {
   if (chkIndice)   chkIndice.disabled   = !aidesLibres;
   if (chkCoupDu)    chkCoupDu.disabled    = !aidesLibres;
   if (chkAdvVarie) chkAdvVarie.disabled = !aidesLibres || !_finaleAdversaireVarieDispo;
+  // Issue #518, partie A, point 2 : « Signaler mes erreurs » ne fonctionne
+  // que quand Alain joue librement — grisée, avec la raison, dans les
+  // autres étapes (même garde que les 3 cases ci-dessus) ; "Montrer le
+  // résultat" n'a lui aucune notion d'étape (porte sur la position de
+  // DÉPART, jamais grisé).
+  const chkErreurs = document.getElementById("finale-playing-signaler-erreurs");
+  const raisonErreurs = document.getElementById("finale-signaler-erreurs-raison");
+  if (chkErreurs) chkErreurs.disabled = !aidesLibres;
+  if (raisonErreurs) raisonErreurs.style.display = aidesLibres ? "none" : "block";
+  // Message fixe (jamais un toast) — EN PREMIER dans #finale-messages,
+  // toujours visible sans défiler (voir index.html). Persiste jusqu'au
+  // coup SUIVANT d'Alain ou « Reprendre mon coup » (data.erreur_signalee
+  // déjà remis à None à ce moment côté serveur, voir _run_finale/
+  // _handle_finale_action) — jamais recalculé ici.
+  const erreurEl = document.getElementById("finale-erreur-signalee");
+  if (erreurEl) {
+    if (data.erreur_signalee) {
+      const avant = t("finales.resultat." + data.erreur_signalee.avant);
+      const apres = t("finales.resultat." + data.erreur_signalee.apres);
+      erreurEl.textContent = t(
+        data.erreur_signalee.estimation ? "finales.erreur_signalee.texte_estimation" : "finales.erreur_signalee.texte",
+        { avant, apres },
+      );
+      erreurEl.style.display = "block";
+    } else {
+      erreurEl.style.display = "none";
+      erreurEl.textContent = "";
+    }
+  }
 
   finaleRenderEtape(data);
   finaleRenderDemoNav(data);

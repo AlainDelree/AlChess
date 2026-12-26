@@ -705,6 +705,10 @@ def _handle_menu_action(action):
         gm.launch_finales_menu()
     elif atype == "start_finale":
         gm.launch_finale(action)
+    elif atype == "finale_renommer":
+        gm.finale_renommer(action)
+    elif atype == "finale_supprimer":
+        gm.finale_supprimer(action)
     elif atype == "mode" and action.get("value") == "finale_np":
         # Garde-fou serveur (#400) : même principe que pour "finales" —
         # le lancement RÉEL d'une partie (finale_np_jouer) revérifie lui

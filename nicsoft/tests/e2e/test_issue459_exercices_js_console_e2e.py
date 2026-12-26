@@ -154,6 +154,7 @@ refermé, retour à l'écran menu.
 Lancer : pytest nicsoft/tests/e2e/test_issue459_exercices_js_console_e2e.py -v
 """
 import io
+import re
 
 import chess.pgn
 import pytest
@@ -1519,11 +1520,151 @@ def _open_finale_np_onglets(page):
         "() => document.getElementById('finale-playing-titre').textContent"
     ) == titre_attendu
 
+    # Issue #518, partie A, points 1/2 : « Montrer le résultat »/« Signaler
+    # mes erreurs » — ici une position SANS "id" (posée/importée, voir
+    # finale_np.launch_finale_posee), donc les deux cases doivent être
+    # visibles (jamais pour une finale de la bibliothèque, voir plus haut
+    # dans ce même scénario, _open_finales_onglets). « Montrer le résultat »
+    # cochée par défaut, « Signaler mes erreurs » décochée — ni l'une ni
+    # l'autre grisée ici (l'étape initiale est "partie_libre", aucune
+    # recette PGN dans le dossier isolé de ce test, même remarque que
+    # plus haut).
+    assert page.evaluate(
+        "() => document.getElementById('finale-aide-montrer-resultat').style.display"
+    ) != "none"
+    assert page.evaluate(
+        "() => document.getElementById('finale-aide-signaler-erreurs').style.display"
+    ) != "none"
+    assert page.locator("#finale-playing-montrer-resultat").is_checked()
+    assert not page.locator("#finale-playing-signaler-erreurs").is_checked()
+    assert not page.locator("#finale-playing-signaler-erreurs").is_disabled()
+
+    # Décocher « Montrer le résultat » : effet immédiat, purement local
+    # (aucun flash du résultat avant de le masquer, voir
+    # app_finales.js::_finaleTitreAvecResultat) — le titre perd son éventuel
+    # suffixe de résultat. Ici, position à 32 pièces (hors tables) ET faux
+    # moteur sans `evaluate()` (ALCHESS_FINALES_FAKE_ENGINE, voir
+    # core/game_manager_modes/finales.py::_build_jouer_fn) : le résultat
+    # reste "inconnu" (finale_verdict_estime.TYPE_INCONNU), donc le titre ne
+    # change pas visuellement dans ce cas précis — seule l'absence
+    # d'erreur JS/le câblage de la case comptent ici (le texte AVEC
+    # résultat, lui, est déjà vérifié côté Python,
+    # test_issue518_finales_resultat_erreurs.py).
+    page.locator("#finale-playing-montrer-resultat").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-playing-montrer-resultat').checked === false",
+        timeout=5000,
+    )
+    page.locator("#finale-playing-montrer-resultat").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-playing-montrer-resultat').checked === true",
+        timeout=5000,
+    )
+
+    # « Signaler mes erreurs » : cochée, un coup légal d'Alain (faux moteur
+    # sans `evaluate()`, voir plus haut — le jugement en arrière-plan reste
+    # donc toujours `None`, jamais de bannière) ne doit provoquer aucune
+    # erreur JS ; la bannière reste masquée.
+    page.locator("#finale-playing-signaler-erreurs").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-playing-signaler-erreurs').checked === true",
+        timeout=5000,
+    )
+    page.wait_for_function(
+        "() => _chessInstance && _chessInstance.turn() === _finaleCampAlain",
+        timeout=10000,
+    )
+    de_np, vers_np = page.evaluate(
+        "() => { const m = _chessInstance.moves({verbose: true})[0]; "
+        "return [_algToCoord(m.from), _algToCoord(m.to)]; }"
+    )
+    page.locator(f"#finale-sq-{de_np}").click()
+    page.locator(f"#finale-sq-{vers_np}").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-moves-list').children.length > 0",
+        timeout=10000,
+    )
+    assert page.evaluate(
+        "() => document.getElementById('finale-erreur-signalee').style.display"
+    ) == "none"
+    page.locator("#finale-playing-signaler-erreurs").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-playing-signaler-erreurs').checked === false",
+        timeout=5000,
+    )
+
     # 7. Persistance en session (point 12) : « Choisir une autre finale »
     #    (retour aux listes), puis réouverture de « Nouvelle position » —
     #    la même position importée doit encore être là.
     page.locator('#screen-finale-playing button[onclick="finaleChoisirAutre()"]').click()
     page.wait_for_selector("#screen-finales", state="visible", timeout=5000)
+
+    # Issue #518, partie B, points 4/5/6 : ✏️/🗑 sur les deux entrées
+    # D'ALAIN enregistrées plus haut (étape 4, "Test e2e #505"/"Test e2e
+    # #505 bis") — jamais sur une entrée FOURNIE (première ligne de la
+    # liste, toujours présente, voir _SEED_FINALES). Renomme la première,
+    # supprime la seconde (confirmation avec son nom, « Annuler » par
+    # défaut — vérifié par le focus, jamais cliqué ici) ; un clic sur l'un
+    # de ces deux boutons ne doit jamais lancer la finale (stopPropagation,
+    # voir app_finales.js::_finaleEntryRow).
+    premiere_ligne = page.locator("#finales-liste-finales > div").first
+    assert premiere_ligne.locator("button").count() == 0, (
+        "une entrée FOURNIE ne doit jamais avoir de bouton ✏️/🗑"
+    )
+    # Deux lignes voisines partagent le même préfixe ("Test e2e #505" est
+    # un préfixe de "Test e2e #505 bis") : chacune est retrouvée par le
+    # texte EXACT de son nom (premier <span>), jamais par un simple
+    # "contains" (has_text), qui matcherait les deux à la fois.
+    ligne_renommer = page.locator("#finales-liste-finales > div").filter(
+        has=page.locator("span", has_text=re.compile(r"^Test e2e #505$")),
+    )
+    ligne_supprimer = page.locator("#finales-liste-finales > div").filter(
+        has=page.locator("span", has_text=re.compile(r"^Test e2e #505 bis$")),
+    )
+    assert ligne_renommer.locator("button").count() == 2
+    assert ligne_supprimer.locator("button").count() == 2
+
+    ligne_renommer.locator("button").first.click()
+    page.wait_for_selector("#finale-gestion-renommer-panel", state="visible", timeout=5000)
+    # Le clic n'a jamais lancé la finale (resté sur l'écran de choix).
+    assert page.locator("#screen-finales").is_visible()
+    page.fill("#finale-gestion-renommer-nom", "Test e2e #505 renommé")
+    page.locator('button[onclick="finaleGestionRenommerConfirmer()"]').click()
+    try:
+        page.wait_for_function(
+            """() => Array.from(document.querySelectorAll('#finales-liste-finales > div > span'))
+                .some(el => el.textContent === 'Test e2e #505 renommé')""",
+            timeout=5000,
+        )
+    except Exception:
+        print("DEBUG noms:", page.evaluate(
+            "() => Array.from(document.querySelectorAll('#finales-liste-finales > div > span')).map(e=>e.textContent)"
+        ))
+        print("DEBUG toast:", page.evaluate("() => document.getElementById('toast').textContent"))
+        print("DEBUG editId:", page.evaluate("() => _finaleGestionEditId"))
+        print("DEBUG panel display:", page.evaluate("() => document.getElementById('finale-gestion-renommer-panel').style.display"))
+        raise
+    assert page.evaluate(
+        "() => document.getElementById('finale-gestion-renommer-panel').style.display"
+    ) == "none"
+
+    ligne_supprimer = page.locator("#finales-liste-finales > div").filter(
+        has=page.locator("span", has_text=re.compile(r"^Test e2e #505 bis$")),
+    )
+    ligne_supprimer.locator("button").nth(1).click()
+    page.wait_for_selector("#modal-overlay.open", timeout=5000)
+    # « Annuler » par défaut (point 6) : le focus doit être posé dessus,
+    # jamais sur « Confirmer » — un simple Entrée ne doit donc jamais
+    # supprimer la position.
+    assert page.evaluate("() => document.activeElement && document.activeElement.id") == "modal-cancel"
+    page.locator("#modal-confirm").click()
+    page.wait_for_function(
+        """() => !document.getElementById('modal-overlay').classList.contains('open')
+            && !Array.from(document.querySelectorAll('#finales-liste-finales > div > span'))
+                .some(el => el.textContent === 'Test e2e #505 bis')""",
+        timeout=5000,
+    )
+
     page.locator('[data-action="send_mode"][data-mode="finale_np"]').click()
     page.wait_for_selector("#screen-finale-np", state="visible", timeout=5000)
     assert page.evaluate("() => _npData && _npData.source") == "importee"

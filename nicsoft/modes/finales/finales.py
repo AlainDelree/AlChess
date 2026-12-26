@@ -410,6 +410,87 @@ def modifier_fen(finale_id: str, nouvelle_fen: str) -> dict | None:
     return nouvelle_entry
 
 
+# Identifiants des positions LIVRÉES avec AlChess (_SEED_FINALES/
+# _MATS_FOURNIS ci-dessus) — issue #518, partie B, point 4 : "fournie" se
+# décide UNIQUEMENT par cet ensemble, jamais par une autre heuristique (nom,
+# catégorie...) ; toute autre entrée appartient à Alain, y compris une
+# ancienne entrée créée avant cette issue.
+FOURNIS_IDS = frozenset(e["id"] for e in _SEED_FINALES) | frozenset(e["id"] for e in _MATS_FOURNIS)
+
+
+def est_fournie(finale_id: str) -> bool:
+    """True si `finale_id` est une position livrée avec AlChess (voir
+    FOURNIS_IDS) — ni renommable ni supprimable (issue #518, partie B)."""
+    return finale_id in FOURNIS_IDS
+
+
+def nom_deja_utilise(nom: str, categorie: str, exclude_id: str | None = None) -> dict | None:
+    """Entrée existante de même catégorie portant déjà ce nom (comparaison
+    insensible à la casse/aux espaces superflus), hors `exclude_id` —
+    avertissement « ce nom existe déjà » avant un renommage (issue #518,
+    partie B, point 5 : même esprit que le doublon de position de l'écran
+    « Nouvelle position », finale_pgn_import.trouver_doublon, mais par nom
+    plutôt que par position puisque celle-ci ne change jamais ici)."""
+    nom_norm = (nom or "").strip().casefold()
+    if not nom_norm:
+        return None
+    for e in get_finales(categorie):
+        if e.get("id") == exclude_id:
+            continue
+        if (e.get("nom") or "").strip().casefold() == nom_norm:
+            return e
+    return None
+
+
+def renommer_finale(finale_id: str, nom: str, description: str) -> dict | None:
+    """Renomme une entrée D'ALAIN de la bibliothèque — seuls "nom"/
+    "description" changent, id/fen/camp_alain/categorie restent ceux déjà
+    en place (issue #518, partie B, point 5). Retourne None sans rien
+    écrire si `finale_id` est une position fournie (est_fournie), inconnue
+    (y compris bibliothèque illisible, _load() renvoyant alors []), ou si
+    `nom` est vide. Même convention que modifier_fen ci-dessus : sauvegarde
+    datée avant l'écriture + écriture atomique (_save)."""
+    if est_fournie(finale_id):
+        return None
+    nom = (nom or "").strip()
+    if not nom:
+        return None
+    entries = _load()
+    index = next((i for i, e in enumerate(entries) if e.get("id") == finale_id), None)
+    if index is None:
+        return None
+
+    nouvelle_entry = dict(entries[index])
+    nouvelle_entry["nom"] = nom
+    nouvelle_entry["description"] = (description or "").strip()
+
+    _sauvegarder_avant_ecriture(Path(config.FINALES_PATH))
+    entries[index] = nouvelle_entry
+    _save(entries)
+    logger.info(f"Finale {finale_id!r} renommée : {nom!r}.")
+    return nouvelle_entry
+
+
+def supprimer_finale(finale_id: str) -> bool:
+    """Supprime une entrée D'ALAIN de la bibliothèque (issue #518, partie
+    B, point 6) — refuse une position fournie (est_fournie) ou inconnue (y
+    compris bibliothèque illisible), ne touche alors à rien. Même
+    convention que les autres écritures de ce module : sauvegarde datée
+    avant l'écriture + écriture atomique (_save)."""
+    if est_fournie(finale_id):
+        return False
+    entries = _load()
+    index = next((i for i, e in enumerate(entries) if e.get("id") == finale_id), None)
+    if index is None:
+        return False
+
+    _sauvegarder_avant_ecriture(Path(config.FINALES_PATH))
+    del entries[index]
+    _save(entries)
+    logger.info(f"Finale {finale_id!r} supprimée de la bibliothèque.")
+    return True
+
+
 def fusionner_mats_fournis() -> list[dict]:
     """Ajoute à la bibliothèque les positions de mats fournies (_MATS_FOURNIS
     ci-dessus) dont l'id n'y figure pas encore — idempotent (appelable à

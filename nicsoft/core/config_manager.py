@@ -53,6 +53,8 @@ DEFAULT_CONFIG = {
     "finales_indice": False,  # case « Indice : coup à jouer », écran de la partie Finales (issue #487) — décochée par défaut, même mécanisme que finales_hachures (jamais localStorage).
     "finales_coup_du": True,  # case « Montrer le coup que j'aurais dû jouer », écran de la partie Finales (issue #489) — cochée par défaut, relue à chaque coup d'Alain (jamais localStorage, voir core/game_manager_modes/finales.py).
     "finales_adversaire_varie": True,  # case « Défenses variées de l'adversaire », écran de la partie Finales (issue #487) — cochée par défaut, relue à chaque coup de l'ordinateur (voir core/game_manager_modes/finales.py).
+    "finales_montrer_resultat": True,  # case « Montrer le résultat », écran de la partie Finales — positions placées/importées/tirées seulement (issue #518) — cochée par défaut, purement côté écran (jamais relue côté serveur).
+    "finales_signaler_erreurs": False,  # case « Signaler mes erreurs », écran de la partie Finales — positions placées/importées/tirées, partie libre seulement (issue #518) — décochée par défaut, relue à chaque coup d'Alain (jamais localStorage, voir core/game_manager_modes/finales.py).
 }
 
 

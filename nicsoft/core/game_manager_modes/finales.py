@@ -54,10 +54,14 @@ from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_
 from nicsoft.engine.board_utils import san_ep
 from nicsoft.modes.finales import (
     finale_coup_du, finale_demo_session, finale_demos, finale_hasard, finale_indice, finale_pgn_import,
-    finale_repetition, finale_stockfish_hasard, finale_tablebase, syzygy_tables,
+    finale_repetition, finale_signaler_erreurs, finale_stockfish_hasard, finale_tablebase, finale_verdict_estime,
+    syzygy_tables,
 )
 from nicsoft.modes.finales.finale_adversaire_varie import choisir_coup_adversaire_varie
-from nicsoft.modes.finales.finales import add_finale, get_finales, get_finale_by_id, fusionner_mats_fournis
+from nicsoft.modes.finales.finales import (
+    add_finale, get_finales, get_finale_by_id, fusionner_mats_fournis,
+    est_fournie, renommer_finale, supprimer_finale, nom_deja_utilise,
+)
 from nicsoft.modes.finales.finale_partie import (
     PartieFinale, etat_fin_partie, nouvelle_partie,
     RAISON_ECHEC_ET_MAT, RAISON_PAT, RAISON_MATERIEL_INSUFFISANT,
@@ -150,15 +154,87 @@ def _nouvelle_partie_pour_entree(entree: dict, camps_inverses: bool, jouer_fn_ad
     return nouvelle_partie(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
 
 
+def _avec_fournie(entries: list[dict]) -> list[dict]:
+    """Ajoute le champ "fournie" (issue #518, partie B, point 4) à chaque
+    entrée — SEULE la bibliothèque livrée avec AlChess (finales.est_fournie)
+    l'a à True ; le client n'y affiche alors jamais les boutons renommer/
+    supprimer, et le serveur les refuse de toute façon (voir
+    finale_renommer/finale_supprimer)."""
+    out = []
+    for e in entries:
+        entry = dict(e)
+        entry["fournie"] = est_fournie(entry.get("id", ""))
+        out.append(entry)
+    return out
+
+
 def _finales_screen_payload() -> dict:
     """Données de l'écran de choix (deux listes seulement, issue #484 —
     « Hachures »/« Camps inversés » ont déménagé dans l'écran de la partie,
     voir docs/contexte/finales.md)."""
     fusionner_mats_fournis()
     return {
-        "finales": get_finales("finale"),
-        "mats": get_finales("mat"),
+        "finales": _avec_fournie(get_finales("finale")),
+        "mats": _avec_fournie(get_finales("mat")),
     }
+
+
+def finale_renommer(action: dict) -> None:
+    """« Renommer » une entrée D'ALAIN depuis l'écran de choix (issue
+    #518, partie B, point 5) — même formulaire/vérifications
+    qu'« Enregistrer » (nom obligatoire, avertissement si le nom existe
+    déjà dans la même liste, accepté seulement si confirmé explicitement
+    via `action["force"]`, même mécanique que finale_np_doublon) ;
+    l'identifiant, la position (FEN) et le camp ne changent jamais. Refusée
+    pour une position FOURNIE, inconnue, ou si la bibliothèque est
+    illisible (get_finale_by_id renvoie alors None dans tous ces cas —
+    message générique, jamais rien écrit)."""
+    finale_id = action.get("id", "")
+    entree = get_finale_by_id(finale_id)
+    if entree is None or est_fournie(finale_id):
+        send_event("finale_gestion_erreur", {"message_key": "finales.gestion.erreur.refuse"})
+        return
+
+    nom = (action.get("nom") or "").strip()
+    if not nom:
+        send_event("finale_gestion_erreur", {"message_key": "finales.gestion.erreur.nom_requis"})
+        return
+    description = (action.get("description") or "").strip()
+    categorie = entree.get("categorie", "finale")
+
+    if not action.get("force"):
+        doublon = nom_deja_utilise(nom, categorie, exclude_id=finale_id)
+        if doublon is not None:
+            send_event("finale_gestion_doublon", {
+                "id": finale_id, "nom": doublon.get("nom", ""),
+                "nom_demande": nom, "description_demandee": description,
+            })
+            return
+
+    renomme = renommer_finale(finale_id, nom, description)
+    if renomme is None:
+        send_event("finale_gestion_erreur", {"message_key": "finales.gestion.erreur.echec"})
+        return
+    logger.info("[FINALES] Entrée %r renommée : %r.", finale_id, nom)
+    set_app_state("finales", _finales_screen_payload())
+
+
+def finale_supprimer(action: dict) -> None:
+    """« Supprimer » une entrée D'ALAIN depuis l'écran de choix (issue
+    #518, partie B, point 6) — la confirmation (nom affiché, « Annuler »
+    par défaut) est entièrement côté client ; cette fonction exécute
+    directement la demande reçue, sans second aller-retour. Refusée pour
+    une position FOURNIE, inconnue, ou bibliothèque illisible (même garde
+    que finale_renommer)."""
+    finale_id = action.get("id", "")
+    if est_fournie(finale_id) or get_finale_by_id(finale_id) is None:
+        send_event("finale_gestion_erreur", {"message_key": "finales.gestion.erreur.refuse"})
+        return
+    if not supprimer_finale(finale_id):
+        send_event("finale_gestion_erreur", {"message_key": "finales.gestion.erreur.echec"})
+        return
+    logger.info("[FINALES] Entrée %r supprimée de la bibliothèque.", finale_id)
+    set_app_state("finales", _finales_screen_payload())
 
 
 def _hasard_disponible(entree: dict) -> bool:
@@ -331,6 +407,8 @@ def _demarrer_session_finale(entree: dict, camps_inverses: bool, nom_key: str | 
     indice_pref = bool(cfg.get("finales_indice", False))
     coup_du_pref = bool(cfg.get("finales_coup_du", True))
     adversaire_varie_pref = bool(cfg.get("finales_adversaire_varie", True))
+    montrer_resultat_pref = bool(cfg.get("finales_montrer_resultat", True))
+    signaler_erreurs_pref = bool(cfg.get("finales_signaler_erreurs", False))
     payload = {
         "nom":                    "" if nom_key else entree.get("nom", ""),
         "categorie":              entree.get("categorie", "finale"),
@@ -338,6 +416,13 @@ def _demarrer_session_finale(entree: dict, camps_inverses: bool, nom_key: str | 
         "indice_pref":            indice_pref,
         "coup_du_pref":           coup_du_pref,
         "adversaire_varie_pref":  adversaire_varie_pref,
+        "montrer_resultat_pref":  montrer_resultat_pref,
+        "signaler_erreurs_pref":  signaler_erreurs_pref,
+        # Issue #518, partie A, point 3 : les deux cases ci-dessus
+        # n'existent QUE pour une position placée/importée/tirée ("id"
+        # absent de `entree`) — jamais pour une finale de la BIBLIOTHÈQUE,
+        # fixé pour toute la session comme "camps_inverses_dispo" ci-dessous.
+        "aides_resultat_dispo":   "id" not in entree,
         # Issue #507, point 1 : une position posée/importée ("id" absent de
         # `entree`) garde TOUJOURS la couleur choisie par Alain — la case
         # « Camps inversés » reste grisée pendant TOUTE la session, quelle
@@ -540,6 +625,56 @@ class _IndiceCoordinator:
             self._token += 1
 
 
+class _ErreurCoordinator:
+    """Calcule « Signaler mes erreurs » (issue #518, partie A, point 2) en
+    arrière-plan — jamais dans le fil appelant, pour que l'aide n'ajoute
+    AUCUN délai perceptible à la réponse de l'ordinateur (voir
+    finale_signaler_erreurs.py pour la comparaison elle-même). Jeton de
+    génération propre (même principe que _IndiceCoordinator ci-dessus) :
+    un jugement dont le coup a été repris, ou dont la session a changé
+    entre-temps, est ignoré, jamais affiché ni compté, même terminé après
+    coup."""
+
+    def __init__(self, evaluer_fn) -> None:
+        self._evaluer_fn = evaluer_fn
+        self._lock = threading.Lock()
+        self._token = 0
+
+    def nouveau_jeton(self) -> int:
+        with self._lock:
+            self._token += 1
+            return self._token
+
+    def invalider(self) -> None:
+        with self._lock:
+            self._token += 1
+
+    def calculer_en_arriere_plan(
+        self, token: int, fen_avant: str, board_apres, camp_alain_color: bool,
+        session: dict, partie_lock: threading.Lock, partie_ref, lignes_demo: list, ligne_pref: list,
+    ) -> None:
+        def _calculer():
+            try:
+                board_avant = chess.Board(fen_avant)
+                jugement = finale_signaler_erreurs.juger_erreur_alain(
+                    board_avant, board_apres, camp_alain_color, self._evaluer_fn,
+                )
+            except Exception:
+                jugement = None
+            with self._lock:
+                valide = self._token == token
+            if not valide:
+                return
+            with partie_lock:
+                if session.get("partie") is not partie_ref:
+                    return
+                session["erreur_signalee"] = jugement
+                etat = _etat_unifie(session, lignes_demo, ligne_pref)
+            send_event("finale_etat", {**etat, "reflexion": False})
+
+        threading.Thread(target=_calculer, daemon=True, name="finale_erreur_worker").start()
+
+
 class _RepetitionVerdictCoordinator:
     """Calcule en arrière-plan le verdict ("aussi_valable"/"moins_bon") d'un
     coup refusé en répétition guidée (issue #500, point 10 ; comptage
@@ -645,6 +780,11 @@ def _augmenter(etat_partie: dict, session: dict, lignes_demo: list, ligne_pref: 
         # ("mat_pas_avant_ignore") — suit la même entrée, donc la même
         # position affichée, jamais recalculé ici.
         "mat_pas_avant_ignore": bool(entree.get("mat_pas_avant_ignore")),
+        # Issue #518, partie A, point 2 : jugement courant de « Signaler
+        # mes erreurs » ({"avant","apres","estimation"} ou None) — persiste
+        # jusqu'au coup SUIVANT d'Alain ou « Reprendre mon coup » (voir
+        # _run_finale/_handle_finale_action, jamais ici).
+        "erreur_signalee": session.get("erreur_signalee"),
     }
 
 
@@ -1279,10 +1419,10 @@ def _lancer_tirage_autre(ctx: dict) -> None:
 # est affiché à l'écran, jamais au contenu d'un fichier exporté). Choix
 # CCL, le plus simple en cas de doute (voir rapport de clôture).
 _RAISON_COUP_DU_FR = {
-    "imprecision": "Imprécision",
-    "erreur": "Erreur",
-    "gaffe": "Gaffe",
-    "gagnant_mais_inutile": "Gagnant mais inutile",
+    "imprecision": "imprécision",
+    "erreur": "erreur",
+    "gaffe": "gaffe",
+    "gagnant_mais_inutile": "gagnant mais inutile",
 }
 
 # Raisons de fin qui correspondent à une VRAIE conclusion de partie (voir
@@ -1373,7 +1513,7 @@ def _construire_pgn_copie(session: dict, titre: str) -> str | None:
         jugement = coup_du[i] if i < len(coup_du) else None
         if jugement and jugement.get("coup_san"):
             label = _RAISON_COUP_DU_FR.get(jugement.get("raison"), jugement.get("raison") or "")
-            comments.append(f"{jugement['coup_san']} — {label}")
+            comments.append(f"Il fallait {jugement['coup_san']} ({label})")
         else:
             comments.append(None)
 
@@ -1435,6 +1575,7 @@ def _handle_finale_action(
     lignes_demo   = ctx["lignes_demo"]
     ligne_pref    = ctx["ligne_pref"]
     verdict_coord = ctx["verdict_coord"]
+    erreur_coord  = ctx["erreur_coord"]
 
     atype = action.get("type", "")
     if atype == "back_menu":
@@ -1466,6 +1607,14 @@ def _handle_finale_action(
                         # de reprise_atteint_frontiere).
                         rep.reprise_atteint_frontiere()
                         session["partie"] = None
+                if repris:
+                    # Issue #518, partie A, point 2 : « Reprendre mon
+                    # coup » efface tout de suite le message de « Signaler
+                    # mes erreurs » affiché (même règle que coup_du, voir
+                    # finale_partie.py) — jamais un jugement resté en vol
+                    # pour le coup annulé, invalidé ici.
+                    session["erreur_signalee"] = None
+                    erreur_coord.invalider()
                 etat = _etat_unifie(session, lignes_demo, ligne_pref) if repris else None
             if repris:
                 send_event("finale_etat", {**etat, "reflexion": False})
@@ -1811,6 +1960,17 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
 
     indice = _IndiceCoordinator(jouer_fn, indice_pref)
 
+    def _erreur_evaluer_fn(board: chess.Board):
+        """« Signaler mes erreurs » (issue #518, partie A, point 2) — même
+        moteur pleine force que l'adversaire/l'indice (jamais un second
+        moteur), WDL du camp au trait (même convention que info_pour_alain
+        ci-dessus)."""
+        if engine is None or not hasattr(engine, "evaluate"):
+            return None
+        return engine.evaluate(board).get("wdl")
+
+    erreur_coord = _ErreurCoordinator(_erreur_evaluer_fn)
+
     # Issue #496, étape 4a : lignes de démonstration de la position de
     # DÉPART — calculées UNE SEULE FOIS par session (jamais recalculées à
     # chaque coup/changement d'étape, point 14), incluses dans CHAQUE
@@ -1846,6 +2006,8 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         # Issue #512, point 6 : dernier échec de « Autre position »
         # ({"code", "reglages_actifs"} ou None) — voir _augmenter.
         "tirage_jeton": 0, "tirage_en_cours": False, "tirage_erreur": None,
+        # Issue #518, partie A, point 2 : voir _augmenter/_ErreurCoordinator.
+        "erreur_signalee": None,
     }
     if any(l["valide"] for l in lignes_demo):
         session["demo"] = finale_demo_session.demarrer_demo(
@@ -1856,6 +2018,39 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
     else:
         session["partie"] = _nouvelle_partie_pour_entree(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
         session["etape"] = ETAPE_PARTIE_LIBRE
+
+    # Issue #518, partie A, point 1 : « Montrer le résultat » — verdict de
+    # la position de DÉPART pour Alain (entree["fen"]/entree["camp_alain"],
+    # réutilise finale_verdict_estime.py, écran « Nouvelle position »),
+    # calculé en ARRIÈRE-PLAN (jamais dans ce fil) pour ne jamais retarder
+    # le lancement de la partie — jamais pour une finale de la
+    # BIBLIOTHÈQUE ("id" in entree), là où le résultat n'a aucun sens
+    # pédagogique. Mémorisé par send_event() (voir server.py) : un
+    # rechargement de page pendant ou après ce calcul le redonne sans
+    # jamais le relancer. Jeton de session (`generation`, déjà utilisé
+    # partout ailleurs dans cette fonction) : un calcul en retard sur une
+    # session déjà abandonnée (« Autre position »/retour au menu) n'est
+    # jamais envoyé. Jamais pour une position TIRÉE (écran « Nouvelle
+    # position », "Tirer au hasard") : son résultat est déjà connu, sûr,
+    # SANS calcul supplémentaire (entree["tirage_resultat"], voir
+    # app_finales.js::_finaleTirageTitre, elle-même déjà gouvernée par
+    # « Montrer le résultat »).
+    if "id" not in entree and entree.get("origine") != "tirage":
+        def _calculer_resultat_depart():
+            def _evaluer_fn(board: chess.Board):
+                if engine is None or not hasattr(engine, "evaluate"):
+                    return None
+                return engine.evaluate(board)
+
+            verdict = finale_verdict_estime.verdict_estime_pour_alain(
+                entree["fen"], entree["camp_alain"], _evaluer_fn,
+            )
+            if generation == _current_finale_generation():
+                send_event("finale_resultat_depart", {"resultat_depart": verdict})
+
+        threading.Thread(
+            target=_calculer_resultat_depart, daemon=True, name="finale_resultat_depart_worker",
+        ).start()
 
     # Issue #500, point 10 : verdict "aussi_valable"/"moins_bon" Stockfish
     # (hors tables, repli) — point de vue du camp qui vient de jouer,
@@ -1907,7 +2102,7 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         "session": session, "partie_lock": partie_lock, "vb": vb, "indice": indice,
         "entree": entree, "jouer_fn": jouer_fn, "jouer_fn_adversaire": jouer_fn_adversaire,
         "juger_coup_fn": juger_coup_fn, "lignes_demo": lignes_demo, "ligne_pref": ligne_pref,
-        "verdict_coord": verdict_coord, "evaluer_apres_fn": evaluer_apres_fn,
+        "verdict_coord": verdict_coord, "evaluer_apres_fn": evaluer_apres_fn, "erreur_coord": erreur_coord,
         "dtm_fn": finale_tablebase.distances_dtm_coups, "en_reflexion": en_reflexion,
         # Issue #507, point 16 : "engine" (même instance pleine force que
         # l'adversaire/l'indice, jamais un second moteur) et
@@ -1995,6 +2190,14 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         # discard_pending_moves ci-dessous pour les coups reçus entre-temps).
         en_reflexion.set()
         with partie_lock:
+            # Issue #518, partie A, point 2 : position AVANT le coup
+            # d'Alain, capturée ICI (board pas encore poussé) — comparée
+            # ensuite à la position d'après, en arrière-plan. Le jugement
+            # affiché pour le coup PRÉCÉDENT disparaît dès maintenant
+            # (coup suivant d'Alain), avant même que le nouveau ne soit
+            # prêt — même principe que coup_du (finale_partie.py).
+            fen_avant_erreur = partie.board.fen()
+            session["erreur_signalee"] = None
             etat_alain = partie.jouer_coup_alain_seul(move)
             etat_alain_complet = _etat_unifie(session, lignes_demo, ligne_pref) if "erreur" not in etat_alain else None
         if "erreur" in etat_alain:
@@ -2004,6 +2207,21 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
             en_reflexion.clear()
             vb.discard_pending_moves()
             continue
+        # Issue #518, partie A, point 2 : « Signaler mes erreurs » — jamais
+        # pour une finale de la BIBLIOTHÈQUE ("id" in entree), relue FRAIS
+        # (comme finales_coup_du/finales_adversaire_varie) : case décochée,
+        # AUCUN calcul (ni tables ni moteur). Lancé en ARRIÈRE-PLAN (jamais
+        # dans ce fil), pour n'ajouter aucun délai perceptible à la réponse
+        # de l'ordinateur — token toujours renouvelé (même case décochée),
+        # pour invalider un calcul resté en vol d'un coup précédent.
+        erreur_token = erreur_coord.nouveau_jeton()
+        if "id" not in entree:
+            from nicsoft.core.config_manager import load_config as _load_config_erreur
+            if _load_config_erreur().get("finales_signaler_erreurs", False):
+                erreur_coord.calculer_en_arriere_plan(
+                    erreur_token, fen_avant_erreur, partie.board.copy(), partie.camp_alain,
+                    session, partie_lock, partie, lignes_demo, ligne_pref,
+                )
         if partie.fin is not None:
             # Le coup d'Alain termine la partie directement : la fin
             # s'affiche sans aucune indication de réflexion (#482, point A)

@@ -89,14 +89,39 @@ def validate_nom(nom) -> str | None:
 def apply_sousgroupes(mes_lignes: list) -> None:
     """Pose le champ "sousgroupe" (None si non rangée, ou si le rangement
     mémorisé concernait un autre groupe que l'actuel) sur chaque ligne, en
-    place — appelé par get_mes_lignes()."""
+    place — appelé par get_mes_lignes().
+
+    Une entrée abîmée (texte ou liste au lieu d'un objet, ou "sousgroupe" qui
+    n'est pas un texte) est ignorée avec un avertissement — la ligne
+    correspondante retombe sur "non rangée", les autres entrées restent
+    utilisables normalement (issue #518, point 8 : une seule entrée abîmée
+    de mes_lignes_sousgroupes.json ne doit plus faire planter tout
+    apply_sousgroupes)."""
     data = load_sousgroupes()
     lignes_map = data.get("lignes", {})
     for ligne in mes_lignes:
         source = ligne.get("source")
         entry = lignes_map.get(source) if source else None
-        if entry and entry.get("groupe") == (ligne.get("nom") or "?"):
-            ligne["sousgroupe"] = entry.get("sousgroupe")
+        if entry is None:
+            ligne["sousgroupe"] = None
+            continue
+        if not isinstance(entry, dict):
+            logger.warning(
+                f"apply_sousgroupes : entrée abîmée ignorée pour {source!r} "
+                f"(attendu un objet, reçu {type(entry).__name__})"
+            )
+            ligne["sousgroupe"] = None
+            continue
+        sousgroupe = entry.get("sousgroupe")
+        if sousgroupe is not None and not isinstance(sousgroupe, str):
+            logger.warning(
+                f"apply_sousgroupes : sous-groupe abîmé ignoré pour {source!r} "
+                f"(attendu un texte, reçu {type(sousgroupe).__name__})"
+            )
+            ligne["sousgroupe"] = None
+            continue
+        if entry.get("groupe") == (ligne.get("nom") or "?"):
+            ligne["sousgroupe"] = sousgroupe
         else:
             ligne["sousgroupe"] = None
 

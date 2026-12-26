@@ -2498,6 +2498,21 @@
     <div id="finales-liste-finales"></div>
     <h3 style="color:#e94560; font-size:0.9rem; margin:0.5rem 0;" data-i18n="finales.h2.mats">— Mats —</h3>
     <div id="finales-liste-mats"></div>
+
+    <!-- Renommer une position d'Alain (issue #518, partie B, point 5) —
+         même formulaire qu'« Enregistrer » (finale-np-save-panel), sans le
+         choix de liste : l'identifiant/la position/le camp ne changent
+         jamais ici. -->
+    <div id="finale-gestion-renommer-panel" class="finale-np-save-panel" style="display:none;">
+      <div class="pe-section-label" data-i18n="finales.np.save.nom">Nom</div>
+      <input type="text" id="finale-gestion-renommer-nom" class="cfg-input">
+      <div class="pe-section-label" data-i18n="finales.np.save.description">Description (facultative)</div>
+      <input type="text" id="finale-gestion-renommer-description" class="cfg-input">
+      <div class="finale-np-actions">
+        <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="finaleGestionRenommerConfirmer()" data-i18n="finales.np.btn.enregistrer">💾 Enregistrer</button>
+        <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleGestionRenommerAnnuler()" data-i18n="common.annuler">✖ Annuler</button>
+      </div>
+    </div>
   </div>
 
 </div>
@@ -2826,6 +2841,13 @@
              ramené en vue automatiquement) — en tête, elle reste toujours
              entièrement visible. -->
         <div id="finale-mat-pas-avant-non-verifie" class="lichess-info-banner lichess-banner-warning" style="display:none;" data-i18n="finales.playing.mat_pas_avant_non_verifie">Distance au mat non vérifiée (service hors connexion).</div>
+        <!-- « Signaler mes erreurs » (issue #518, partie A, point 2) : même
+             convention que la ligne ci-dessus (EN PREMIER dans #finale-
+             messages, jamais après les indicateurs "visibility:hidden" qui
+             suivent) — reste entièrement visible sans défiler quelle que
+             soit la longueur de son texte traduit. Efface le coup montré,
+             jamais le coup lui-même. -->
+        <div id="finale-erreur-signalee" class="lichess-info-banner lichess-banner-warning" style="display:none;"></div>
         <div id="finale-reflexion-indicator" class="finale-reflexion" data-i18n="finales.ordinateur_reflechit">L'ordinateur réfléchit…</div>
         <!-- « Position au hasard » (issue #507, point 16) : même motif que
              l'indicateur ci-dessus (visibility, jamais display, pour ne
@@ -2939,6 +2961,26 @@
           <span data-i18n="finales.adversaire_varie_label">Défenses variées de l'adversaire</span>
         </label>
         <p class="finale-aide-desc" data-i18n="finales.adversaire_varie_desc">L'ordinateur ne joue pas toujours la même défense.</p>
+      </div>
+
+      <!-- Issue #518, partie A : deux aides de plus, seulement pour une
+           position placée/importée/tirée (data.aides_resultat_dispo),
+           jamais pour une finale de la bibliothèque — masquées sinon. -->
+      <div id="finale-aide-montrer-resultat" class="finale-aide-item" style="display:none;">
+        <label class="menu-card-chk-label">
+          <input type="checkbox" id="finale-playing-montrer-resultat" onchange="finaleToggleMontrerResultat(this.checked)">
+          <span data-i18n="finales.montrer_resultat_label">Montrer le résultat</span>
+        </label>
+        <p class="finale-aide-desc" data-i18n="finales.montrer_resultat_desc">Le résultat de la position de départ pour vous est écrit dans le titre.</p>
+      </div>
+
+      <div id="finale-aide-signaler-erreurs" class="finale-aide-item" style="display:none;">
+        <label class="menu-card-chk-label">
+          <input type="checkbox" id="finale-playing-signaler-erreurs" onchange="finaleToggleSignalerErreurs(this.checked)">
+          <span data-i18n="finales.signaler_erreurs_label">Signaler mes erreurs</span>
+        </label>
+        <p class="finale-aide-desc" data-i18n="finales.signaler_erreurs_desc">Après un coup qui fait baisser le résultat, un message le dit sans montrer le bon coup.</p>
+        <p id="finale-signaler-erreurs-raison" class="finale-aide-desc" style="display:none;" data-i18n="finales.signaler_erreurs_desc_grisee">Ne fonctionne qu'en partie libre (Alain joue librement).</p>
       </div>
     </div>
   </div>
