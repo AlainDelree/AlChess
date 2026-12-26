@@ -51,18 +51,43 @@ class _FakeLock:
 
 
 class _FakeEngineEval:
-    """Imite chess.engine.SimpleEngine — jamais de vrai process Stockfish."""
+    """Imite chess.engine.SimpleEngine — jamais de vrai process Stockfish.
+
+    Fidèle à python-chess sur un point précis (cause réelle du bug de
+    l'issue #520) : une clé ("pv"/"score") n'est présente dans l'info
+    renvoyée QUE si le bit correspondant a été demandé via `info=` — un
+    faux moteur qui la renverrait toujours, quelles que soient les
+    informations demandées, masquerait un oubli de bit dans le code
+    appelant, comme avant cette issue."""
 
     def __init__(self, infos=None, exc=None):
         self._infos = infos
         self._exc = exc
         self.calls = []
 
-    def analyse(self, board, limit, multipv=None, root_moves=None, info=None):
-        self.calls.append({"limit": limit, "multipv": multipv, "root_moves": root_moves})
+    def analyse(self, board, limit, multipv=None, root_moves=None,
+                info=chess.engine.INFO_ALL):
+        self.calls.append({"limit": limit, "multipv": multipv, "root_moves": root_moves, "info": info})
         if self._exc is not None:
             raise self._exc
-        return self._infos
+        return self._filtered(self._infos, info)
+
+    @staticmethod
+    def _filtered(infos, info):
+        if infos is None:
+            return infos
+
+        def _one(d):
+            d = dict(d)
+            if not (info & chess.engine.INFO_SCORE):
+                d.pop("score", None)
+            if not (info & chess.engine.INFO_PV):
+                d.pop("pv", None)
+            return d
+
+        if isinstance(infos, list):
+            return [_one(d) for d in infos]
+        return _one(infos)
 
 
 class _Analyser(EngineAnalysisMixin):
@@ -375,6 +400,77 @@ def test_drill_bon_coup_aussi_sous_le_seuil(isole_stats, backend):
     lines = session._stats.data["lines"]
     assert lines["a.pgn"]["played"] == 1
     assert lines["a.pgn"]["flawless"] == 1
+
+
+def test_drill_bon_coup_aussi_chemin_complet_moteur_fidele(isole_stats, backend):
+    """Issue #520 : parcours complet d'un « bon coup aussi » en Drill, mais
+    cette fois avec le VRAI code `EngineAnalysisMixin.evaluate_move_loss_vs`
+    (pas `_FakeEngineLoss`, qui court-circuitait ce calcul) branché sur le
+    faux moteur bas niveau FIDÈLE (filtre `info=` comme python-chess) — ce
+    chemin n'avait jamais été exercé réellement avant la correction de
+    cette issue, puisqu'avec le vrai Stockfish `evaluate_move_loss_vs`
+    renvoyait toujours None (bug #520) et retombait silencieusement sur
+    "erreur"."""
+    played    = chess.Move.from_uci("g1f3")
+    reference = chess.Move.from_uci("d2d4")
+    infos = [
+        {"pv": [played],    "score": chess.engine.PovScore(chess.engine.Cp(30), chess.WHITE)},
+        {"pv": [reference], "score": chess.engine.PovScore(chess.engine.Cp(50), chess.WHITE)},
+    ]
+    fake_low_level = _FakeEngineEval(infos)  # perte réelle : 0.2 pion < seuil 0.3
+
+    class _EngineFidele(_Analyser):
+        pass
+
+    ligne_a = _ligne("a.pgn", "Groupe", ["d2d4", "d7d5"])
+    session = DrillSession(VirtualBoard(), [ligne_a], "white")
+    session._engine = _EngineFidele(fake_low_level)
+    backend.action_queue.put({"type": "exercice_sync"})
+    thread = _run_and_wait(session, backend)
+    try:
+        _play_and_settle(session.nl_inst, "g1f3")  # bon coup aussi (vrai calcul)
+
+        # Coup de la préparation toujours exigé pour continuer : la ligne
+        # n'est pas terminée après le "bon coup aussi" seul, et un AUTRE
+        # coup hors théorie est encore refusé (pas d'avancement du board).
+        out_of_book_avant = [e for e in backend.events if e[0] == "exercice_out_of_book"]
+        end_avant = [e for e in backend.events if e[0] == "exercice_end_of_line"]
+        assert len(out_of_book_avant) == 1
+        assert out_of_book_avant[0][1]["bon_coup_aussi"] is True
+        assert end_avant == []
+
+        _play_and_settle(session.nl_inst, "d2d4", 1.5)  # coup préparé — fin de ligne
+    finally:
+        _abandon(backend, thread)
+
+    # Appel moteur réellement fait avec SCORE + VARIANTE demandés (la
+    # correction elle-même) — jamais seulement le score.
+    assert fake_low_level.calls
+    info_demande = fake_low_level.calls[0]["info"]
+    assert info_demande & chess.engine.INFO_SCORE
+    assert info_demande & chess.engine.INFO_PV
+
+    # Ligne comptée « sans faute » malgré le détour.
+    lines = session._stats.data["lines"]
+    assert lines["a.pgn"]["played"] == 1
+    assert lines["a.pgn"]["flawless"] == 1
+    positions = session._stats.data["positions"]
+    passage = next(iter(positions.values()))["passages"][0]
+    assert passage["attempts"] == 1
+    assert passage["wrong_uci"] == []
+    assert passage["good_uci"] == ["g1f3"]
+
+    # Bilan copié : le coup va dans « bon aussi », jamais dans les erreurs.
+    es = ex_stats.ExerciceStats.load()
+    mes_lignes = [ligne_a]
+    report = ex_stats.build_report(es, mes_lignes, locale="fr")
+    ligne_report = report["groups"][0]["lines"][0]
+    assert ligne_report["top_errors"] == []
+    assert len(ligne_report["top_goods"]) == 1
+    assert ligne_report["top_goods"][0]["played_san"] == "Nf3"
+    text = report["clipboard_text"]
+    assert "bon aussi" in text
+    assert "Nf3" in text
 
 
 # ═══════════════════════════════════════════════════════════════════════

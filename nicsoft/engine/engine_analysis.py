@@ -288,7 +288,7 @@ class EngineAnalysisMixin:
                 infos = self._engine_eval.analyse(
                     board, chess.engine.Limit(time=time_limit),
                     multipv=2, root_moves=[move_played, move_reference],
-                    info=chess.engine.INFO_SCORE,
+                    info=chess.engine.INFO_SCORE | chess.engine.INFO_PV,
                 )
             except Exception as e:
                 logger.warning(f"evaluate_move_loss_vs : {e}")
