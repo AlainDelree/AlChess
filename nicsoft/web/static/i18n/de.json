@@ -1292,6 +1292,8 @@
   "finales.btn.copier_titre": "Partie als PGN kopieren",
   "finales.playing.pgn_copie": "Partie kopiert",
   "finales.h2.aides": "Hilfen",
+  "finales.aide.icone_title": "Hilfe zu den Hilfen",
+  "finales.aide.titre": "Hilfen",
   "finales.indice_label": "Tipp: zu spielender Zug",
   "finales.indice_desc": "Zeigt auf dem Brett in Blau den besten Zug, wenn Sie am Zug sind.",
   "finales.coup_du_label": "Den Zug zeigen, den ich hätte spielen sollen",

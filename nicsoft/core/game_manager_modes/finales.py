@@ -1635,20 +1635,28 @@ def _handle_finale_action(
             indice.set_enabled(bool(action.get("value")))
             indice.notifier(session["partie"], partie_lock)
     elif atype == "finale_signaler_erreurs_toggle":
-        # « Signaler mes erreurs » décochée (issue #522, point 5) : efface
-        # tout de suite le message déjà mémorisé côté serveur ET annule un
-        # calcul encore en vol (jeton bumpé, voir _ErreurCoordinator.
-        # invalider) — sans ça, son retour tardif réafficherait le message
-        # quand même, et un rechargement de page (qui rejoue le dernier
-        # "finale_etat" mémorisé par server.py) le ferait réapparaître.
-        # Cochée : rien à faire ici, la préférence relue FRAIS (config.json)
-        # suffit à réactiver le calcul au prochain coup d'Alain.
-        if not bool(action.get("value")) and session.get("erreur_signalee") is not None:
+        # « Signaler mes erreurs » décochée (issue #522, point 5 ; corrigé
+        # #525) : annule TOUJOURS un calcul encore en vol (jeton bumpé, voir
+        # _ErreurCoordinator.invalider), MÊME si aucun message n'est encore
+        # affiché — un calcul lancé juste après le coup d'Alain peut encore
+        # tourner au moment où la case est décochée ; sans cette
+        # invalidation inconditionnelle, son retour tardif affichait quand
+        # même le message (défaut #525, non couvert par #522 qui ne
+        # l'annulait que si "erreur_signalee" était déjà non vide). Un
+        # jugement déjà invalidé n'écrit jamais "session[erreur_signalee]",
+        # donc un rechargement de page (qui rejoue le dernier "finale_etat"
+        # mémorisé par server.py) ne peut pas non plus le faire réapparaître.
+        # Le message déjà affiché n'est, lui, effacé/renvoyé que s'il existe
+        # réellement (évite un "finale_etat" inutile sinon). Cochée : rien à
+        # faire ici, la préférence relue FRAIS (config.json) suffit à
+        # réactiver le calcul au prochain coup d'Alain.
+        if not bool(action.get("value")):
             erreur_coord.invalider()
-            with partie_lock:
-                session["erreur_signalee"] = None
-                etat = _etat_unifie(session, lignes_demo, ligne_pref)
-            send_event("finale_etat", {**etat, "reflexion": en_reflexion.is_set()})
+            if session.get("erreur_signalee") is not None:
+                with partie_lock:
+                    session["erreur_signalee"] = None
+                    etat = _etat_unifie(session, lignes_demo, ligne_pref)
+                send_event("finale_etat", {**etat, "reflexion": en_reflexion.is_set()})
     elif atype == "finale_accepter_nulle":
         if not en_reflexion.is_set() and _etape_libre_active(session):
             with partie_lock:

@@ -222,8 +222,41 @@ def test_case_cochee_ne_touche_a_rien():
 
 
 def test_case_decochee_sans_message_affiche_ne_fait_rien():
-    ctx = _ctx_partie_libre("8/8/8/4k3/8/8/4K3/4R3 w - - 0 1")
+    # Complété par #525 : fournit désormais un "erreur_coord" réel (comme
+    # test_case_decochee_efface_le_message_et_annule_le_calcul_en_cours),
+    # le correctif #525 appelant TOUJOURS erreur_coord.invalider() quand la
+    # case est décochée, même sans message affiché (voir le test dédié
+    # ci-dessous pour la vérification du jeton bumpé dans ce cas précis).
+    erreur_coord = finales_launcher._ErreurCoordinator(lambda board: None)
+    ctx = _ctx_partie_libre("8/8/8/4k3/8/8/4K3/4R3 w - - 0 1", erreur_coord=erreur_coord)
     ctx["session"]["erreur_signalee"] = None
     backend = _appeler(ctx, {"type": "finale_signaler_erreurs_toggle", "value": False})
     assert ctx["session"]["erreur_signalee"] is None
     assert _dernier_evenement(backend, "finale_etat") is None
+
+
+def test_case_decochee_sans_message_affiche_annule_quand_meme_le_calcul_en_cours():
+    # Défaut #525 : avant ce correctif, l'action ne bumpait le jeton QUE si
+    # "erreur_signalee" était déjà non vide — un calcul lancé juste après le
+    # coup d'Alain, encore en vol au moment où la case est décochée (aucun
+    # message affiché pour l'instant), n'était alors JAMAIS annulé, et son
+    # retour tardif affichait quand même le message malgré la case décochée.
+    erreur_coord = finales_launcher._ErreurCoordinator(lambda board: None)
+    ctx = _ctx_partie_libre("8/8/8/4k3/8/8/4K3/4R3 w - - 0 1", erreur_coord=erreur_coord)
+    ctx["session"]["erreur_signalee"] = None  # aucun message affiché pour l'instant
+    jeton_avant = erreur_coord.nouveau_jeton()  # calcul "en vol" simulé
+    backend = _appeler(ctx, {"type": "finale_signaler_erreurs_toggle", "value": False})
+    assert ctx["session"]["erreur_signalee"] is None
+    assert _dernier_evenement(backend, "finale_etat") is None
+    # Le jeton a malgré tout été bumpé : le retour tardif du calcul "en vol"
+    # (jeton périmé) n'écrira jamais "erreur_signalee" ni n'enverra
+    # "finale_etat" — vérifié ici directement sur le jeton, comme
+    # test_case_decochee_efface_le_message_et_annule_le_calcul_en_cours.
+    assert erreur_coord._token != jeton_avant
+    # Le calcul tardif lui-même, rejoué "à la main" comme
+    # test_calcul_encore_en_cours_au_moment_du_changement_jamais_affiche :
+    # son jeton est désormais périmé, il n'applique donc rien.
+    with erreur_coord._lock:
+        valide = erreur_coord._token == jeton_avant
+    assert not valide
+    assert ctx["session"]["erreur_signalee"] is None

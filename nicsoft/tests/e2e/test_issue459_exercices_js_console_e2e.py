@@ -1003,18 +1003,23 @@ def _open_finales_onglets(page):
     assert premier_coup_affiche.startswith("1... "), premier_coup_affiche
 
     # Issue #487, point A (retouché #498) : disposition du panneau de haut
-    # en bas — titre, messages (réflexion, place réservée), bouton
-    # Reprendre, coups, chacun dans la carte "jeu" (.finale-card-jeu, à
-    # DROITE de l'échiquier depuis #498) — vérifiée par la position
-    # RÉELLEMENT RENDUE (getBoundingClientRect), pas seulement l'ordre du
-    # code HTML (déjà couvert côté Python, test_issue487_finales_aides.py).
-    # "Camps inversés" vit désormais dans une colonne séparée À GAUCHE de
-    # l'échiquier (.finale-col-left) : comparer sa position verticale à
-    # celle des aides (toujours à droite, sous la carte "jeu") n'aurait
-    # plus de sens, ces deux blocs n'étant plus dans la même colonne.
+    # en bas — titre, messages, bouton Reprendre, coups, chacun dans la
+    # carte "jeu" (.finale-card-jeu, à DROITE de l'échiquier depuis #498) —
+    # vérifiée par la position RÉELLEMENT RENDUE (getBoundingClientRect),
+    # pas seulement l'ordre du code HTML (déjà couvert côté Python,
+    # test_issue487_finales_aides.py). "Camps inversés" vit désormais dans
+    # une colonne séparée À GAUCHE de l'échiquier (.finale-col-left) :
+    # comparer sa position verticale à celle des aides (toujours à droite,
+    # sous la carte "jeu") n'aurait plus de sens, ces deux blocs n'étant
+    # plus dans la même colonne. Issue #525, point 5 : "finale-messages"
+    # (le conteneur, toujours rendu) remplace "finale-reflexion-indicator"
+    # dans cette liste — l'indicateur partagé est désormais retiré du flux
+    # par `display:none` quand inactif (plus de ligne réservée, voir
+    # index.html/app_finales.js), son rect devient alors (0,0,0,0) et ne
+    # peut plus servir à vérifier un ORDRE.
     tops_jeu = page.evaluate(
         """() => [
-            'finale-playing-titre', 'finale-reflexion-indicator', 'finale-reprendre-btn',
+            'finale-playing-titre', 'finale-messages', 'finale-reprendre-btn',
             'finale-moves-list',
         ].map(id => document.getElementById(id).getBoundingClientRect().top)"""
     )
@@ -1184,6 +1189,27 @@ def _open_finales_onglets(page):
     page.locator("#finale-playing-hachures").click()
     page.wait_for_function(
         "() => document.getElementById('finale-playing-hachures').checked === true",
+        timeout=5000,
+    )
+
+    # Issue #525, point 1 : « ? » du panneau « Aides » — ici une finale de
+    # la BIBLIOTHÈQUE (4 cases seulement, "Montrer le résultat"/"Signaler
+    # mes erreurs" absentes, voir assertion plus haut) ; le scénario
+    # `finale_np` ci-dessous couvre les 6 cases. Ferme toujours le modal
+    # AVANT de poursuivre (sinon les clics suivants, dont les cases
+    # d'Aides, ne pourraient plus atteindre l'écran en dessous).
+    page.locator('[data-action="finale_aide_aides"]').click()
+    page.wait_for_selector("#modal-overlay.open", timeout=5000)
+    # Comparaison par clé traduite via t() (jamais un texte français en dur)
+    # — ce test tourne dans la locale par défaut du navigateur (anglais,
+    # voir i18n.js::DEFAULT_LOCALE), pas forcément le français.
+    contenu_aide = page.evaluate("() => document.getElementById('modal-subtitle').innerHTML")
+    assert page.evaluate("() => t('finales.hachures_label')") in contenu_aide
+    assert page.evaluate("() => t('finales.montrer_resultat_label')") not in contenu_aide
+    assert page.evaluate("() => t('finales.signaler_erreurs_label')") not in contenu_aide
+    page.locator("#modal-confirm").click()
+    page.wait_for_function(
+        "() => !document.getElementById('modal-overlay').classList.contains('open')",
         timeout=5000,
     )
 
@@ -1931,6 +1957,23 @@ def _open_finale_np_onglets(page):
     assert page.locator("#finale-playing-montrer-resultat").is_checked()
     assert not page.locator("#finale-playing-signaler-erreurs").is_checked()
     assert not page.locator("#finale-playing-signaler-erreurs").is_disabled()
+
+    # Issue #525, point 1 : « ? » du panneau « Aides » — ici une position
+    # posée/importée (6 cases, "Montrer le résultat"/"Signaler mes erreurs"
+    # EN PLUS des 4 de base, contrairement à _open_finales_onglets
+    # ci-dessus) ; échoue avec la disposition d'avant cette issue (6 cases
+    # listées sous chacune leur description, jamais derrière un « ? »).
+    page.locator('[data-action="finale_aide_aides"]').click()
+    page.wait_for_selector("#modal-overlay.open", timeout=5000)
+    contenu_aide = page.evaluate("() => document.getElementById('modal-subtitle').innerHTML")
+    assert page.evaluate("() => t('finales.hachures_label')") in contenu_aide
+    assert page.evaluate("() => t('finales.montrer_resultat_label')") in contenu_aide
+    assert page.evaluate("() => t('finales.signaler_erreurs_label')") in contenu_aide
+    page.locator("#modal-confirm").click()
+    page.wait_for_function(
+        "() => !document.getElementById('modal-overlay').classList.contains('open')",
+        timeout=5000,
+    )
 
     # Décocher « Montrer le résultat » : effet immédiat, purement local
     # (aucun flash du résultat avant de le masquer, voir

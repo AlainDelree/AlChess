@@ -1292,6 +1292,8 @@
   "finales.btn.copier_titre": "Copier la partie en PGN",
   "finales.playing.pgn_copie": "Partie copiée",
   "finales.h2.aides": "Aides",
+  "finales.aide.icone_title": "Aide sur les aides",
+  "finales.aide.titre": "Aides",
   "finales.indice_label": "Indice : coup à jouer",
   "finales.indice_desc": "Affiche en bleu, sur l'échiquier, le meilleur coup à jouer quand c'est à vous de jouer.",
   "finales.coup_du_label": "Montrer le coup que j'aurais dû jouer",

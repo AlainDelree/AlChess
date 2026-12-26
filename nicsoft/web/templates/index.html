@@ -2896,33 +2896,33 @@
              mat n'a pas pu être vérifiée en ligne pour la position tirée
              actuelle (service hors connexion/refus pendant « Mat pas avant
              N coups ») — DANS la zone à hauteur fixe #finale-messages pour
-             ne jamais déplacer les boutons qui suivent. Placée EN PREMIER
-             (avant les indicateurs "visibility:hidden" ci-dessous, qui
-             réservent toujours ~3 lignes d'espace même inactifs, .finale-
-             reflexion/min-height) : mesure en navigateur réel (1912×958/
-             2490×1290/1366×768, fr/de) ayant montré qu'un texte placé APRÈS
-             eux, dans cette zone haute de 5rem seulement, se retrouvait
-             presque entièrement masqué par le défilement interne (jamais
-             ramené en vue automatiquement) — en tête, elle reste toujours
-             entièrement visible. -->
+             ne jamais déplacer les boutons qui suivent. Placée EN PREMIER :
+             mesure en navigateur réel (1912×958/2490×1290/1366×768, fr/de)
+             ayant montré qu'un texte placé après d'autres messages, dans
+             cette zone haute de 5rem seulement, pouvait se retrouver
+             masqué par le défilement interne (jamais ramené en vue
+             automatiquement) — en tête, elle reste toujours entièrement
+             visible. -->
         <div id="finale-mat-pas-avant-non-verifie" class="lichess-info-banner lichess-banner-warning" style="display:none;" data-i18n="finales.playing.mat_pas_avant_non_verifie">Distance au mat non vérifiée (service hors connexion).</div>
         <!-- « Signaler mes erreurs » (issue #518, partie A, point 2) : même
              convention que la ligne ci-dessus (EN PREMIER dans #finale-
-             messages, jamais après les indicateurs "visibility:hidden" qui
-             suivent) — reste entièrement visible sans défiler quelle que
+             messages) — reste entièrement visible sans défiler quelle que
              soit la longueur de son texte traduit. Efface le coup montré,
              jamais le coup lui-même. -->
         <div id="finale-erreur-signalee" class="lichess-info-banner lichess-banner-warning" style="display:none;"></div>
-        <div id="finale-reflexion-indicator" class="finale-reflexion" data-i18n="finales.ordinateur_reflechit">L'ordinateur réfléchit…</div>
-        <!-- « Position au hasard » (issue #507, point 16) : même motif que
-             l'indicateur ci-dessus (visibility, jamais display, pour ne
-             jamais déplacer ce qui suit) — visible pendant un tirage, qui
-             peut prendre quelques instants. -->
-        <div id="finale-hasard-tirage-indicator" class="finale-reflexion" style="visibility:hidden;" data-i18n="finales.hasard.tirage_en_cours">Tirage en cours…</div>
-        <!-- « Autre position » pour une position tirée (issue #508, point
-             14) : même motif, même clé partagée que l'écran « Nouvelle
-             position » (finales.tirage.en_cours). -->
-        <div id="finale-tirage-en-cours-indicator" class="finale-reflexion" style="visibility:hidden;" data-i18n="finales.tirage.en_cours">Tirage en cours…</div>
+        <!-- Issue #525, point 5 : UNE SEULE case partagée par les 3
+             indicateurs discrets qui ne s'affichent jamais ensemble
+             (réflexion de l'ordinateur / tirage « Position au hasard » /
+             tirage d'une position tirée — voir _finaleRenderEtatIndicator,
+             app_finales.js, qui pose texte+affichage) — avant cette issue,
+             3 blocs séparés réservaient chacun leur ligne (.finale-
+             reflexion, "visibility:hidden"+min-height) même inactifs,
+             creusant un vide constant au-dessus du message réellement
+             affiché (ex. "Partie terminée"). "display:none" par défaut ici
+             (jamais de ligne réservée) : la hauteur FIXE de #finale-messages
+             (#498/#501) protège déjà tout ce qui suit cette zone de tout
+             mouvement, indépendamment de son contenu interne. -->
+        <div id="finale-reflexion-indicator" class="finale-reflexion" style="display:none;"></div>
         <!-- Issue #512, point 6 : échec de « Autre position » — message FIXE
              (jamais un toast), la partie en cours reste affichée et jouable. -->
         <div id="finale-tirage-erreur" class="lichess-info-banner lichess-banner-warning" style="display:none;"></div>
@@ -2990,26 +2990,33 @@
     </div>
 
     <div class="finale-card-aides card">
-      <!-- 3. Aides, chacune avec une courte explication grisée dessous
-           (issue #487, point A). Sans effet pendant une démonstration
-           (grisées, valeurs conservées), sauf Hachures qui fonctionne
-           toujours (issue #496, point 15). -->
-      <h3 class="finale-section-title" data-i18n="finales.h2.aides">Aides</h3>
+      <!-- 3. Aides (issue #487, point A). Sans effet pendant une
+           démonstration (grisées, valeurs conservées), sauf Hachures qui
+           fonctionne toujours (issue #496, point 15). Explications
+           détaillées derrière le « ? » (issue #525) — plus aucune
+           description sous chaque case, voir finaleOuvrirAideAides()
+           (app_finales.js) : la fenêtre ne reprend QUE les cases
+           effectivement affichées à cet instant (4 ou 6 selon
+           data.aides_resultat_dispo). -->
+      <div class="finale-moves-header">
+        <h3 class="finale-section-title" data-i18n="finales.h2.aides">Aides</h3>
+        <span class="aide-panier-icone" data-action="finale_aide_aides" data-i18n-title="finales.aide.icone_title" title="Aide sur les aides">?</span>
+      </div>
 
-      <!-- Issue #518, partie A, point 3 : liste défilante en interne (même
-           convention que .finale-moves-list ci-dessus) — le passage de 4 à 6
-           cases peut dépasser la hauteur disponible à 1366×768 ; "Aides"
-           cède alors la place en premier (flex-shrink très supérieur à celui
-           de .finale-card-jeu, voir .finale-col-right/.finale-card-aides
-           plus bas) plutôt que de chevaucher la carte "jeu" en dessous.
-           Le titre "Aides" ci-dessus reste toujours visible, hors défilement. -->
+      <!-- Issue #518, partie A, point 3 ; descriptions retirées #525 (voir
+           ci-dessus) : liste défilante en interne (même convention que
+           .finale-moves-list ci-dessus) — le passage de 4 à 6 cases peut
+           dépasser la hauteur disponible à 1366×768 ; "Aides" cède alors la
+           place en premier (flex-shrink très supérieur à celui de
+           .finale-card-jeu, voir .finale-col-right/.finale-card-aides plus
+           bas) plutôt que de chevaucher la carte "jeu" en dessous. Le titre
+           "Aides" ci-dessus reste toujours visible, hors défilement. -->
       <div class="finale-aides-list">
       <div class="finale-aide-item">
         <label class="menu-card-chk-label">
           <input type="checkbox" id="finale-playing-hachures" onchange="finaleSaveHachuresPref(this.checked)">
           <span data-i18n="finales.hachures_label">Hachures</span>
         </label>
-        <p class="finale-aide-desc" data-i18n="finales.hachures_desc">Les cases interdites au roi seul, ou à défaut au roi adverse.</p>
       </div>
 
       <div class="finale-aide-item">
@@ -3017,7 +3024,6 @@
           <input type="checkbox" id="finale-playing-indice" onchange="finaleToggleIndice(this.checked)">
           <span data-i18n="finales.indice_label">Indice : coup à jouer</span>
         </label>
-        <p class="finale-aide-desc" data-i18n="finales.indice_desc">Affiche en bleu, sur l'échiquier, le meilleur coup à jouer quand c'est à vous de jouer.</p>
       </div>
 
       <div class="finale-aide-item">
@@ -3025,7 +3031,6 @@
           <input type="checkbox" id="finale-playing-coup-du" onchange="finaleToggleCoupDu(this.checked)">
           <span data-i18n="finales.coup_du_label">Montrer le coup que j'aurais dû jouer</span>
         </label>
-        <p class="finale-aide-desc" data-i18n="finales.coup_du_desc">Après une faute, affiche en rouge le coup qu'il fallait jouer, et le note entre parenthèses dans la liste.</p>
       </div>
 
       <div class="finale-aide-item">
@@ -3033,7 +3038,6 @@
           <input type="checkbox" id="finale-playing-adversaire-varie" onchange="finaleToggleAdversaireVarie(this.checked)">
           <span data-i18n="finales.adversaire_varie_label">Défenses variées de l'adversaire</span>
         </label>
-        <p class="finale-aide-desc" data-i18n="finales.adversaire_varie_desc">L'ordinateur ne joue pas toujours la même défense.</p>
       </div>
 
       <!-- Issue #518, partie A : deux aides de plus, seulement pour une
@@ -3044,7 +3048,6 @@
           <input type="checkbox" id="finale-playing-montrer-resultat" onchange="finaleToggleMontrerResultat(this.checked)">
           <span data-i18n="finales.montrer_resultat_label">Montrer le résultat</span>
         </label>
-        <p class="finale-aide-desc" data-i18n="finales.montrer_resultat_desc">Le résultat de la position de départ pour vous est écrit dans le titre.</p>
       </div>
 
       <div id="finale-aide-signaler-erreurs" class="finale-aide-item" style="display:none;">
@@ -3052,7 +3055,9 @@
           <input type="checkbox" id="finale-playing-signaler-erreurs" onchange="finaleToggleSignalerErreurs(this.checked)">
           <span data-i18n="finales.signaler_erreurs_label">Signaler mes erreurs</span>
         </label>
-        <p class="finale-aide-desc" data-i18n="finales.signaler_erreurs_desc">Après un coup qui fait baisser le résultat, un message le dit sans montrer le bon coup.</p>
+        <!-- Reste visible sous sa case, grisée, quand elle s'applique
+             (issue #525, point 1 — seule explication conservée hors de la
+             fenêtre d'aide, jamais déplacée). -->
         <p id="finale-signaler-erreurs-raison" class="finale-aide-desc" style="display:none;" data-i18n="finales.signaler_erreurs_desc_grisee">Ne fonctionne qu'en partie libre (Alain joue librement).</p>
       </div>
       </div>

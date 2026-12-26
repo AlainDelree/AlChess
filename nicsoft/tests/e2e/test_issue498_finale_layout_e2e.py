@@ -785,3 +785,120 @@ def test_fenetre_etroite_liste_taille_fixe_conservee(_viewport_restaure):
         f"étroite : {moves['height']}px pour {rem}px/rem"
     )
     _retour_menu(page)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Issue #525 : la liste des coups ("Coups") n'avait presque plus de place
+# (47-63px constaté) dès que le panneau "Aides" affiche ses 6 cases (depuis
+# #518) ET que le titre passe sur 2 lignes — .finale-aides-list laissait
+# jusqu'ici à .finale-card-jeu une hauteur fixe en dur (19.6rem, #518),
+# calculée pour un titre SUR UNE SEULE LIGNE et sans tenir compte du nombre
+# de cases réellement affichées. Corrigé en retirant les explications de
+# sous chaque case (derrière un « ? », voir index.html/app_finales.js) :
+# le contenu réel du panneau "Aides" devient alors bien plus petit que
+# l'ancien plafond, qui cesse d'être contraignant — AUCUNE formule CSS
+# recalculée n'a été nécessaire. Ce test échoue avec la disposition
+# d'AVANT cette issue (6 cases, chacune avec sa description, + titre sur
+# 2 lignes) : la liste des coups n'y montre alors que 2 à 3 lignes, et le
+# dernier coup y est coupé à certaines résolutions.
+# ═══════════════════════════════════════════════════════════════════════════
+
+_TITRE_DEUX_LIGNES = "Position tirée avec les tables — gagnante"
+
+# Lignes PLEINES minimales exigées par l'issue, par résolution (point 2).
+_LIGNES_MIN_525 = {(1366, 768): 3, (1805, 923): 6, (1912, 958): 6, (2490, 1290): 6}
+
+
+def _montrer_finale_playing_six_cases_titre_2_lignes(page, width, height):
+    """Même scénario que _montrer_finale_playing, mais avec les 6 cases du
+    panneau « Aides » (aides_resultat_dispo, lu depuis "app_state" par
+    finaleInitPlaying — jamais "finale_etat") et un titre forcé sur 2
+    lignes (texte réellement cité par l'issue), aux 4 résolutions
+    demandées."""
+    page.set_viewport_size({"width": width, "height": height})
+    _declencher_evenement_socket_client(page, "app_state", {
+        "state": "finale_playing", "nom": _TITRE_DEUX_LIGNES,
+        "aides_resultat_dispo": True,
+    })
+    page.wait_for_selector("#screen-finale-playing", state="visible", timeout=5000)
+    coups_60_demi_coups = [f"Kg{(i % 2) + 6}" for i in range(60)]
+    etat = _etat_finale_base(
+        etape="partie_libre", coups=coups_60_demi_coups,
+        montrer_resultat_pref=True, signaler_erreurs_pref=True,
+    )
+    _declencher_evenement_socket_client(page, "finale_etat", etat)
+    # L'évènement "finale_resultat_depart" (arrivée différée, voir
+    # app_finales.js) vient compléter le titre AVEC le résultat — c'est
+    # exactement ce texte sur 2 lignes que l'issue cite mot pour mot.
+    page.evaluate(
+        "(t) => { document.getElementById('finale-playing-titre').textContent = t; }",
+        _TITRE_DEUX_LIGNES,
+    )
+    return etat
+
+
+@pytest.mark.parametrize("width,height", list(_LIGNES_MIN_525.keys()))
+def test_liste_des_coups_assez_de_lignes_six_cases_titre_2_lignes(_viewport_restaure, width, height):
+    page = _viewport_restaure
+    _montrer_finale_playing_six_cases_titre_2_lignes(page, width, height)
+
+    # Les 6 cases du panneau "Aides" tiennent TOUJOURS sans aucun
+    # défilement interne, et sans déborder du viewport (point 4, inchangé).
+    n_cases_visibles = page.evaluate(
+        "() => Array.from(document.querySelectorAll('.finale-aide-item'))"
+        ".filter(el => getComputedStyle(el).display !== 'none').length"
+    )
+    assert n_cases_visibles == 6, f"6 cases attendues, {n_cases_visibles} visibles à {width}x{height}"
+    aides_list_overflow = page.evaluate(
+        "() => { const el = document.querySelector('.finale-aides-list'); "
+        "return el.scrollHeight - el.clientHeight; }"
+    )
+    assert aides_list_overflow <= 1, (
+        f"Panneau 'Aides' (6 cases) défile en interne à {width}x{height} : "
+        f"{aides_list_overflow}px de contenu caché"
+    )
+    aides = _box(page, ".finale-card-aides")
+    viewport = page.evaluate("() => ({h: window.innerHeight})")
+    assert aides["y"] + aides["height"] <= viewport["h"] + 1, (
+        f"Carte 'Aides' pas entièrement visible à {width}x{height}"
+    )
+
+    # Le dernier coup est toujours visible en entier (point 3) — jamais une
+    # ligne coupée en bas de la liste.
+    dernier_visible = page.evaluate(
+        "() => { const list = document.getElementById('finale-moves-list'); "
+        "const last = list.lastElementChild; if (!last) return null; "
+        "const lb = last.getBoundingClientRect(); const cb = list.getBoundingClientRect(); "
+        "return lb.bottom <= cb.bottom + 0.5 && lb.top >= cb.top - 0.5; }"
+    )
+    assert dernier_visible, f"Dernier coup coupé/hors cadre à {width}x{height}"
+
+    # Au moins N lignes PLEINES de coups visibles (point 2), selon la
+    # résolution — mesuré sur la hauteur réelle de la liste, jamais sa
+    # formule CSS (voir _rem_en_px/les tests #503 ci-dessus pour le même
+    # principe), avec la hauteur de ligne RÉELLEMENT rendue (jamais déduite
+    # d'une seule résolution, le texte grossissant avec elle).
+    moves = _box(page, "#finale-moves-list")
+    line_h = page.evaluate(
+        "() => { const cs = getComputedStyle(document.getElementById('finale-moves-list')); "
+        "let lh = parseFloat(cs.lineHeight); "
+        "if (isNaN(lh)) lh = parseFloat(cs.fontSize) * 1.2; return lh; }"
+    )
+    lignes_pleines = int(moves["height"] // line_h)
+    attendu = _LIGNES_MIN_525[(width, height)]
+    assert lignes_pleines >= attendu, (
+        f"Seulement {lignes_pleines} ligne(s) pleine(s) de coups visibles à "
+        f"{width}x{height} (attendu >= {attendu}) — moves_h={moves['height']}px, "
+        f"line_h={line_h}px"
+    )
+
+    assert _sans_debordement(page), f"Débordement à {width}x{height}"
+    col_right_overflow = page.evaluate(
+        "() => { const el = document.querySelector('.finale-col-right'); "
+        "return el.scrollHeight - el.clientHeight; }"
+    )
+    assert col_right_overflow <= 1, (
+        f"La colonne de droite déborde de son cadre à {width}x{height} : "
+        f"{col_right_overflow}px"
+    )
+    _retour_menu(page)

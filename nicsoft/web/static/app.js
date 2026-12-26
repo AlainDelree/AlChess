@@ -210,6 +210,9 @@ document.addEventListener("click", (e) => {
     case "ex_aide_drill_priorite":
       exOuvrirAideDrillPriorite();
       break;
+    case "finale_aide_aides":
+      finaleOuvrirAideAides();
+      break;
     case "exercice_sync":
       sendAction({ type: "exercice_sync" });
       break;

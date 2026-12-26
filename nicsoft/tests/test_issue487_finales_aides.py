@@ -98,16 +98,22 @@ def test_camps_inverses_sans_parenthese_je_joue_la_defense():
     assert "je joue la défense" not in bloc[debut:fin]
 
 
-def test_reflexion_indicator_jamais_display_none_dans_le_html():
-    """Place réservée (issue #487) : la visibilité de l'indicateur de
-    réflexion est pilotée en JS via `style.visibility` (jamais
-    `style.display`), pour ne jamais faire bouger les boutons en dessous à
-    chaque coup — le HTML ne doit donc plus porter de `display:none` figé
-    sur cet élément (contrairement à avant cette issue)."""
+def test_reflexion_indicator_display_none_par_defaut_dans_le_html():
+    """Place réservée par "visibility" SEULE (issue #487) : obsolète depuis
+    #498/#501, qui ont donné à #finale-messages (le parent de cet
+    indicateur) une hauteur FIXE — "Reprendre mon coup"/les aides, placés
+    APRÈS cette zone, ne bougent donc plus jamais selon son contenu
+    INTERNE, quel qu'il soit. Corrigé par #525 (point 5) : avant ce
+    correctif, "visibility:hidden" seul (jamais "display:none") laissait
+    cet indicateur réserver sa ligne même inactif, creusant un vide
+    constant au-dessus du message réellement affiché (ex. "Partie
+    terminée") — le HTML porte donc désormais `display:none` par défaut
+    (voir finaleMarkReflexion/_finaleRenderEtatIndicator, app_finales.js,
+    qui posent `style.display` ET `style.visibility` ensemble)."""
     bloc = _bloc_finale_playing()
     debut = bloc.index('id="finale-reflexion-indicator"')
     fin = bloc.index(">", debut)
-    assert "display:none" not in bloc[debut:fin]
+    assert "display:none" in bloc[debut:fin]
 
 
 def test_css_moves_list_hauteur_limitee_et_defilement():

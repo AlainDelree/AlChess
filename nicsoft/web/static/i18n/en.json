@@ -1292,6 +1292,8 @@
   "finales.btn.copier_titre": "Copy the game as PGN",
   "finales.playing.pgn_copie": "Game copied",
   "finales.h2.aides": "Help",
+  "finales.aide.icone_title": "Help about the helpers",
+  "finales.aide.titre": "Help",
   "finales.indice_label": "Hint: move to play",
   "finales.indice_desc": "Highlights in blue, on the board, the best move to play when it's your turn.",
   "finales.coup_du_label": "Show the move I should have played",

@@ -22,6 +22,14 @@ let _finaleAdversaireVarie  = true;   // case « Défenses variées de l'adversa
 let _finaleCinquanteAffiche = false;  // le bandeau de nulle des 50 coups ne s'affiche qu'une fois par épisode
 let _finaleLastEtat         = null;
 let _finaleEnReflexion      = false;  // true entre le coup d'Alain et le retour du trait (#482)
+// Issue #525, point 5 : les 3 indicateurs discrets de #finale-messages
+// (réflexion/tirage « Position au hasard »/tirage d'une position tirée) ne
+// s'affichent jamais ensemble — mémorisés ici pour que la case d'affichage
+// partagée (#finale-reflexion-indicator) sache toujours laquelle montrer
+// sans qu'aucun des 3 points d'écriture (finaleMarkReflexion/
+// finaleRenderEtape) n'ait besoin de connaître l'état des 2 autres.
+let _finaleHasardEnCoursAff = false;
+let _finaleTirageEnCoursAff = false;
 let _finaleEtape            = null;   // "demonstration"/"partie_libre" — issue #496, étape 4a
 // Issue #507 : champs figés au lancement de la session (payload initial,
 // app_state — jamais transmis par "finale_etat", voir finaleInitPlaying).
@@ -205,6 +213,46 @@ function finaleToggleSignalerErreurs(checked) {
     if (erreurEl) { erreurEl.style.display = "none"; erreurEl.textContent = ""; }
   }
   sendAction({ type: "finale_signaler_erreurs_toggle", value: _finaleSignalerErreurs });
+}
+
+// Aide « ? » sur le panneau « Aides » (issue #525, point 1) : les
+// explications, retirées de sous chaque case pour que la liste des coups
+// gagne la place (voir index.html), sont reprises ici dans une fenêtre
+// modale — même pattern que exOuvrirAideDrillPriorite() (app_exercices.js).
+// Ne liste QUE les cases réellement affichées à cet instant
+// (_finaleAidesResultatDispo, figé pour toute la session) ; la raison du
+// grisage de « Signaler mes erreurs » reste, elle, sous sa case (voir
+// index.html), jamais reprise ici.
+function finaleOuvrirAideAides() {
+  const items = [
+    ["finales.hachures_label", "finales.hachures_desc"],
+    ["finales.indice_label", "finales.indice_desc"],
+    ["finales.coup_du_label", "finales.coup_du_desc"],
+    ["finales.adversaire_varie_label", "finales.adversaire_varie_desc"],
+  ];
+  if (_finaleAidesResultatDispo) {
+    items.push(["finales.montrer_resultat_label", "finales.montrer_resultat_desc"]);
+    items.push(["finales.signaler_erreurs_label", "finales.signaler_erreurs_desc"]);
+  }
+  const contenu = "<ul>" + items.map(
+    ([labelKey, descKey]) => "<li><strong>" + esc(t(labelKey)) + "</strong> — " + esc(t(descKey)) + "</li>",
+  ).join("") + "</ul>";
+  document.getElementById("modal-title").textContent = t("finales.aide.titre");
+  const sub = document.getElementById("modal-subtitle");
+  if (sub) {
+    sub.innerHTML = '<div style="text-align:left; word-break:normal; line-height:1.5;">' + contenu + "</div>";
+  }
+  const btn = document.getElementById("modal-confirm");
+  btn.textContent = t("common.fermer");
+  btn.className = "btn btn-reprendre";
+  btn.onclick = () => fermerModal();
+  const std  = document.getElementById("modal-btns-standard");
+  const coul = document.getElementById("modal-btns-couleur");
+  if (std)  std.style.display  = "flex";
+  if (coul) coul.style.display = "none";
+  const cancel = document.getElementById("modal-cancel");
+  if (cancel) cancel.style.display = "none";
+  document.getElementById("modal-overlay").classList.add("open");
 }
 
 // Verdict de la position de DÉPART (point 1), calculé en arrière-plan par
@@ -590,9 +638,42 @@ function finaleMarkDernierCoup(uciMove) {
 // panneau (main.css, min-height) — visibility plutôt que display, pour que
 // son apparition/disparition À CHAQUE coup ne déplace jamais les boutons
 // dessous.
-function finaleMarkReflexion(enReflexion) {
+// Issue #525, point 5 : une SEULE case partagée (jamais 3 blocs "visibility:
+// hidden; min-height" empilés, qui réservaient chacun leur ligne même
+// inactifs — vide constaté au-dessus de "Partie terminée", 3 lignes
+// réservées en pure perte) — priorité réflexion > tirage "Position au
+// hasard" > tirage d'une position tirée (jamais affichés ensemble en
+// pratique : les boutons qui lancent les 2 derniers sont désactivés pendant
+// la réflexion, voir finaleRenderEtape) ; texte ET visibilité posés ici,
+// jamais par les 3 anciens points d'écriture séparément.
+function _finaleRenderEtatIndicator() {
   const indicator = document.getElementById("finale-reflexion-indicator");
-  if (indicator) indicator.style.visibility = enReflexion ? "visible" : "hidden";
+  if (!indicator) return;
+  let cle = null;
+  if (_finaleEnReflexion) cle = "finales.ordinateur_reflechit";
+  else if (_finaleHasardEnCoursAff) cle = "finales.hasard.tirage_en_cours";
+  else if (_finaleTirageEnCoursAff) cle = "finales.tirage.en_cours";
+  if (cle) {
+    indicator.textContent = t(cle);
+    indicator.style.visibility = "visible";
+    // Issue #525, point 5 : "display" en plus de "visibility" — seul
+    // "visibility:hidden" (hérité de .finale-reflexion, qui réserve sa
+    // ligne via min-height, voir main.css) laissait un vide constant
+    // au-dessus du message réellement affiché (ex. "Partie terminée")
+    // quand cette case était inactive ; "display:none" la retire
+    // entièrement du flux SANS jamais déplacer ce qui suit #finale-messages
+    // (sa hauteur FIXE, #498/#501, protège déjà "Reprendre mon coup"/les
+    // aides de tout mouvement, indépendamment du contenu interne).
+    indicator.style.display = "block";
+  } else {
+    indicator.style.visibility = "hidden";
+    indicator.style.display = "none";
+  }
+}
+
+function finaleMarkReflexion(enReflexion) {
+  _finaleEnReflexion = !!enReflexion;
+  _finaleRenderEtatIndicator();
 }
 
 function _finaleActivateBoard() {
@@ -621,6 +702,9 @@ function finaleInitPlaying(data) {
   _finaleCinquanteAffiche = false;
   _finaleLastEtat = null;
   _finaleEnReflexion = false;
+  _finaleHasardEnCoursAff = false;
+  _finaleTirageEnCoursAff = false;
+  _finaleRenderEtatIndicator();
   _finaleEtape = null;
   // Issue #522, point 4 : le retournement manuel ne survit ni à une autre
   // finale choisie, ni à un rechargement de page — les deux déclenchent cet
@@ -1043,8 +1127,10 @@ function finaleRenderEtape(data) {
   const hasardRejouerBtn = document.getElementById("finale-hasard-rejouer-btn");
   if (hasardAutreBtn) hasardAutreBtn.disabled = _finaleEnReflexion || hasardEnCours;
   if (hasardRejouerBtn) hasardRejouerBtn.disabled = _finaleEnReflexion || hasardEnCours;
-  const tirageIndicator = document.getElementById("finale-hasard-tirage-indicator");
-  if (tirageIndicator) tirageIndicator.style.visibility = hasardEnCours ? "visible" : "hidden";
+  // Issue #525, point 5 : case partagée avec les 2 autres indicateurs
+  // discrets (voir _finaleRenderEtatIndicator) — plus de bloc dédié.
+  _finaleHasardEnCoursAff = hasardEnCours;
+  _finaleRenderEtatIndicator();
 
   // Issue #508, point 14 : boutons propres à une position tirée — s'AJOUTENT
   // à « Recommencer l'étape » ci-dessus (jamais masqué, rejoue la même
@@ -1060,8 +1146,9 @@ function finaleRenderEtape(data) {
       if (btn) btn.disabled = _finaleEnReflexion || tirageEnCours;
     });
   }
-  const tirageEnCoursIndicator = document.getElementById("finale-tirage-en-cours-indicator");
-  if (tirageEnCoursIndicator) tirageEnCoursIndicator.style.visibility = tirageEnCours ? "visible" : "hidden";
+  // Issue #525, point 5 : idem, case partagée.
+  _finaleTirageEnCoursAff = tirageEnCours;
+  _finaleRenderEtatIndicator();
 
   // Issue #512, point 6 : message FIXE près du bouton « Autre position »
   // (jamais un toast) — porté par CHAQUE évènement finale_etat tant qu'il
