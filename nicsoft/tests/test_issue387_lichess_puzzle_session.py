@@ -109,7 +109,8 @@ class _FakeGame:
     """Double minimal — tout ce que _PuzzleSessionTracker.record() lit."""
 
     def __init__(self, outcome, puzzle_id="pzl1", rating=1500, duration_s=1.0, rating_diff=None,
-                 rating_after=None):
+                 rating_after=None, themes=None, solver_color="white",
+                 fail_point_fen=None, fail_move_san=None, fail_remaining_sans=None):
         self.outcome = outcome
         self.puzzle_id = puzzle_id
         self.rating = rating
@@ -119,6 +120,14 @@ class _FakeGame:
         # mettre à jour player_rating — None par défaut (comportement
         # inchangé des tests déjà en place avant cette issue).
         self.rating_after = rating_after
+        # Issue #520, partie B : lus par record() pour un problème RATÉ
+        # seulement (bilan de fin de séance) — défauts neutres, sans effet
+        # sur les tests existants qui ne portent pas sur ces champs.
+        self.themes = themes if themes is not None else []
+        self.solver_color = solver_color
+        self._fail_point_fen = fail_point_fen
+        self._fail_move_san = fail_move_san
+        self._fail_remaining_sans = fail_remaining_sans if fail_remaining_sans is not None else []
 
 
 class _FakeGameLog:
@@ -148,10 +157,22 @@ def test_record_solved_incremente_solved_et_completed():
 
 def test_record_failed_ajoute_a_la_liste_des_rates():
     tracker = _PuzzleSessionTracker([_PuzzleSeriesSpec("", 3)])
-    tracker.record(_FakeGame("failed", puzzle_id="pzl_x", rating=1600))
+    tracker.record(_FakeGame(
+        "failed", puzzle_id="pzl_x", rating=1600,
+        themes=["fork"], solver_color="black",
+        fail_point_fen="8/8/8/8/8/8/8/8 w - - 0 1",
+        fail_move_san="Rxd5", fail_remaining_sans=["Qxd5", "Rf8"],
+    ))
     assert tracker.failed == 1
     assert tracker.completed == 1
-    assert tracker.failed_puzzles == [{"puzzle_id": "pzl_x", "rating": 1600}]
+    # Issue #520, partie B : détails du coup raté mémorisés ICI (voir
+    # record()) pour le bilan copiable de fin de séance — jamais pendant
+    # qu'un problème est en cours (voir les tests dédiés de la partie B).
+    assert tracker.failed_puzzles == [{
+        "puzzle_id": "pzl_x", "rating": 1600, "themes": ["fork"],
+        "color": "black", "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+        "move_san": "Rxd5", "solution_sans": ["Qxd5", "Rf8"],
+    }]
 
 
 def test_is_complete_vrai_seulement_une_fois_le_total_atteint():
@@ -381,7 +402,13 @@ def test_session_de_deux_problemes_affiche_le_bilan_a_la_fin(monkeypatch):
     summary = summary_states[0]
     assert summary["solved"] == 1
     assert summary["failed"] == 1
-    assert summary["failed_puzzles"] == [{"puzzle_id": "pzl2", "rating": 1510}]
+    # Issue #520, partie B : détails complets du coup raté, posés par le
+    # VRAI PuzzleGame/VirtualPuzzleGame (pas un double) — bout en bout.
+    assert summary["failed_puzzles"] == [{
+        "puzzle_id": "pzl2", "rating": 1510, "themes": ["fork"], "color": "white",
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "move_san": "e3", "solution_sans": ["d4"],
+    }]
     assert summary["rating_diff_total"] == 2  # 5 (résolu) - 3 (raté)
 
 

@@ -68,6 +68,14 @@ class _FakeGame:
         self.duration_s = duration_s
         self.rating_diff = rating_diff
         self.rating_after = rating_after
+        # Issue #520, partie B : lus par record() pour un problème RATÉ
+        # (bilan de fin de séance) — défauts neutres, sans effet sur ces
+        # tests d'enchaînement de séries, qui ne portent pas sur ces champs.
+        self.themes = []
+        self.solver_color = "white"
+        self._fail_point_fen = None
+        self._fail_move_san = None
+        self._fail_remaining_sans = []
 
 
 class _FakeGameLog:

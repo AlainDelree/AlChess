@@ -43,3 +43,52 @@ Tous les autres appels `self._engine_eval.analyse(..., info=...)` de
 `nicsoft/engine/` (`evaluate`, `_evaluate_move_full` côté `root_moves`,
 `get_punishment_line`, `get_multipv`) ne lisent que les clés correspondant
 aux bits `info=` qu'ils demandent déjà — aucun autre cas identique trouvé.
+
+## Partie B — Bilan de séance Lichess : bouton « Copier le bilan »
+
+### Mémorisation côté serveur (au moment même où chaque problème se termine)
+
+`PuzzleGame._evaluate_user_move` (`nicsoft/modes/lichess/puzzle_game.py`)
+mémorise désormais, en plus de `_fail_point_fen` (déjà existant) : le coup
+joué en SAN anglais (`_fail_move_san`, via `san_ep`) et la suite de la
+solution à partir de ce point (`_fail_remaining_sans`, nouvel helper
+`_solution_sans()`, tolérant comme `_show_solution`). Rien n'est calculé en
+plus (pas de nouvel appel Lichess, pas de moteur) : tout provient de données
+déjà en mémoire pour le problème en cours.
+
+`_PuzzleSessionTracker.record()` (`nicsoft/core/game_manager_modes/lichess.py`)
+capture ces deux champs plus `themes` et `solver_color` dans chaque entrée de
+`failed_puzzles`, uniquement après le retour de `game.run()` — donc jamais
+pendant qu'un problème est en cours. Vérifié par un test dédié
+(`test_result_payload_ne_revele_jamais_les_nouveaux_champs`) que
+`_result_payload()`, envoyé pendant la partie, ne contient aucun de ces
+champs. Vérifié aussi que boucle physique (`PuzzleGame`) et boucle virtuelle
+(`VirtualPuzzleGame`) mémorisent des détails identiques pour un même
+scénario (`test_physique_et_virtuel_memorisent_les_memes_details`). Format de
+l'historique local des parties inchangé.
+
+### Bouton et texte copié
+
+Nouveau bouton compact « 📋 Copier le bilan » à côté de « ← Retour aux
+réglages » sur l'écran de fin de séance (`index.html`,
+`.lichess-puzzle-summary-actions` dans `main.css`). `app_lichess_puzzles.js`
+construit le texte entièrement côté client à partir des données déjà reçues
+pour l'affichage (aucune requête supplémentaire), dans la langue courante, et
+le copie via le mécanisme générique existant
+(`navigator.clipboard.writeText` + repli `_copyFenFallback`, déjà utilisé
+pour « Copier le FEN »). Toute information absente est simplement omise.
+14 nouvelles clés i18n ajoutées en fr/en/de ; les lignes de série, compteurs,
+durée et variation de cote réutilisent les clés existantes du même écran.
+
+### Tests
+
+Nouveaux tests unitaires (`test_issue520_puzzle_bilan_copie.py`, 5 tests) et
+e2e (`test_issue520_lichess_puzzle_bilan_copie_e2e.py`, 4 tests, dont mesure
+réelle du bouton à 1912×958, 2490×1290 et 1366×768 en fr et de, avec et sans
+problèmes ratés) couvrant : séance sans échec, plusieurs échecs, deux séries
+chaînées, variation de cote inconnue, promotion comme coup raté, échec dès le
+premier coup et plus loin dans le problème, et absence de fuite d'information
+pendant un problème en cours. Écran de bilan ajouté aux `SCENARIOS` de
+`test_issue459_exercices_js_console_e2e.py` (requis par l'issue). Les doubles
+(`_FakeGame`) de `test_issue387/390/409` ont dû être complétés avec les
+nouveaux attributs lus par `record()`.

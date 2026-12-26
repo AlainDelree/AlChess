@@ -2609,7 +2609,23 @@ class _PuzzleSessionTracker:
         else:
             self.failed += 1
             stats["failed"] += 1
-            self.failed_puzzles.append({"puzzle_id": game.puzzle_id, "rating": game.rating})
+            # Issue #520, partie B : détails mémorisés ICI, au moment où CE
+            # problème se termine (game.run() vient de rendre la main,
+            # boucle appelante ci-dessus) — jamais une nouvelle demande à
+            # Lichess ni un calcul de moteur, seulement les attributs déjà
+            # posés par PuzzleGame._evaluate_user_move/_finish. Consommés
+            # uniquement par summary_payload() (bilan de FIN de séance) :
+            # aucun de ces champs ne transite par un payload envoyé pendant
+            # qu'un problème est en cours.
+            self.failed_puzzles.append({
+                "puzzle_id":       game.puzzle_id,
+                "rating":          game.rating,
+                "themes":          list(game.themes),
+                "color":           game.solver_color,
+                "fen":             game._fail_point_fen,
+                "move_san":        game._fail_move_san,
+                "solution_sans":   list(game._fail_remaining_sans),
+            })
         if game.duration_s is not None:
             self._durations.append(game.duration_s)
         if game.rating_diff is not None:

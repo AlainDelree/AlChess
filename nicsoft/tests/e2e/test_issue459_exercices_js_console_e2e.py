@@ -153,6 +153,16 @@ test_issue519_exercices_ui_e2e.py ; le calcul serveur (played/seen/total)
 dans test_issue519_drill_progress.py (sans navigateur) — ce fichier-ci ne
 vérifie que l'ABSENCE d'erreur JS pendant ces nouveaux échanges.
 
+Issue #520, partie B : nouveau scénario dédié "lichess_puzzle_summary"
+(écran #screen-lichess-puzzle-summary, atteint comme "exercices_drill_running"
+ci-dessus — évènement "app_state" simulé, jamais une vraie séance) : clique
+« 📋 Copier le bilan » (`_lichessPuzzleCopierBilan`, app_lichess_puzzles.js)
+et vérifie le texte réellement copié (identifiants/cotes/SAN, dont une
+promotion). Les scénarios dédiés de non-régression (séance sans raté,
+plusieurs séries, variation de cote inconnue, mesures d'écran par résolution/
+langue) sont dans test_issue520_lichess_puzzle_bilan_copie_e2e.py — ce
+fichier-ci ne vérifie que l'ABSENCE d'erreur JS pendant ces échanges.
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -774,6 +784,70 @@ def _open_lichess_game_onglets(page):
         "() => !document.getElementById('lichess-net-modal-overlay').classList.contains('open')",
         timeout=5000,
     )
+
+
+def _open_lichess_puzzle_summary(page):
+    """Issue #520, partie B : écran de bilan de séance de problèmes Lichess
+    — jamais une vraie séance (aucun jeton Lichess enregistré sur le
+    serveur de test) : évènement "app_state" simulé directement, même
+    procédé que les autres scénarios "déjà sur un écran" (ex.
+    exercices_drill_running ci-dessus). Deux problèmes ratés aux détails
+    complets (mémorisés par le serveur depuis cette issue — thèmes/camp/
+    FEN/coup joué/suite de solution) pour exercer le rendu le plus riche
+    possible, dont une promotion comme coup raté."""
+    _go_menu(page)
+    page.evaluate(
+        "(data) => { const cbs = socket.listeners('app_state') || []; "
+        "if (cbs.length === 0) throw new Error('aucun listener pour app_state'); "
+        "cbs.forEach((cb) => cb(data)); }",
+        {
+            "state": "lichess_puzzle_session_summary",
+            "completed": 3, "solved": 1, "failed": 2, "avg_duration_s": 12.3,
+            "rating_diff_total": None, "series_angle": "fork",
+            "series_breakdown": [
+                {"theme": "fork", "series_type": "theme", "completed": 3, "solved": 1, "failed": 2},
+            ],
+            "failed_puzzles": [
+                {
+                    "puzzle_id": "pzl1", "rating": 1532, "themes": ["fork", "middlegame"],
+                    "color": "white",
+                    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                    "move_san": "e3", "solution_sans": ["d4", "d5"],
+                },
+                {
+                    "puzzle_id": "pzl2", "rating": 1601, "themes": ["promotion"],
+                    "color": "black", "fen": "8/8/8/8/8/8/p6K/7k b - - 0 1",
+                    "move_san": "a1=Q", "solution_sans": ["Kxa1"],
+                },
+            ],
+        },
+    )
+    page.wait_for_selector("#screen-lichess-puzzle-summary", state="visible", timeout=5000)
+
+
+def _open_lichess_puzzle_summary_onglets(page):
+    """Clique « 📋 Copier le bilan » et vérifie le texte copié (même
+    technique que telechargerPgn/pgn_copie ci-dessus : navigator.clipboard
+    réel, jamais une simulation) — identifiants, cotes, SAN du coup joué
+    et de la promotion, jamais mélangés aux seuls totaux "réussis"/
+    "ratés". Changement de langue inclus (comme les autres scénarios) pour
+    vérifier que le nouveau bouton reste traduit."""
+    page.evaluate("() => navigator.clipboard.writeText('')")
+    page.locator('button[onclick="_lichessPuzzleCopierBilan()"]').click()
+    page.wait_for_function(
+        "async () => (await navigator.clipboard.readText()).length > 0", timeout=5000,
+    )
+    texte = page.evaluate("() => navigator.clipboard.readText()")
+    for attendu in ("pzl1", "pzl2", "1532", "1601", "e3", "a1=Q", "d4", "Kxa1"):
+        assert attendu in texte, texte
+
+    locale_depart = page.evaluate("() => i18n.locale()")
+    locale_test = "en" if locale_depart != "en" else "fr"
+    page.locator("#lang-selector").select_option(locale_test)
+    page.wait_for_function("(l) => i18n.locale() === l", arg=locale_test, timeout=5000)
+    assert page.locator('button[onclick="_lichessPuzzleCopierBilan()"]').text_content().strip() != ""
+    page.locator("#lang-selector").select_option(locale_depart)
+    page.wait_for_function("(l) => i18n.locale() === l", arg=locale_depart, timeout=5000)
 
 
 def _open_finales(page):
@@ -2076,6 +2150,7 @@ SCENARIOS = [
     ("review", _open_review, _open_review_onglets),
     ("lichess_puzzles", _open_lichess, _open_lichess_onglets),
     ("lichess_game", _open_lichess, _open_lichess_game_onglets),
+    ("lichess_puzzle_summary", _open_lichess_puzzle_summary, _open_lichess_puzzle_summary_onglets),
     ("finales", _open_finales, _open_finales_onglets),
     ("finale_np", _open_finale_np, _open_finale_np_onglets),
     ("finale_np_tirage", _open_finale_np, _open_finale_np_tirage_onglets),

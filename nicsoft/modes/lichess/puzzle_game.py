@@ -100,6 +100,27 @@ def solver_color_for_fen(fen: str) -> str:
     return "white" if chess.Board(fen).turn == chess.WHITE else "black"
 
 
+def _solution_sans(start_fen: str, ucis: list) -> list:
+    """SAN (anglais, `san_ep`) de la suite `ucis` jouée depuis `start_fen` —
+    issue #520, partie B (bilan de séance copiable). Même tolérance que
+    `PuzzleGame._show_solution` : un coup illisible arrête la liste là,
+    jamais d'exception (ne doit jamais empêcher la fin normale du
+    problème)."""
+    try:
+        board = chess.Board(start_fen)
+    except Exception:
+        return []
+    sans = []
+    for uci in ucis:
+        try:
+            move = board.parse_uci(uci)
+        except Exception:
+            break
+        sans.append(san_ep(board, move))
+        board.push(move)
+    return sans
+
+
 def first_move_squares(setup_fen: str, opponent_first_move: str):
     """(from_square, to_square) du premier coup adverse affiché à l'écran,
     ou None si absent/illisible — jamais levé d'exception (coup optionnel,
@@ -170,6 +191,14 @@ class PuzzleGame:
         self._fail_point_fen = None       # FEN complet juste avant le coup faux
         self._fail_remaining = []         # solution restante à démontrer
         self._solution_shown = False
+        # Issue #520, partie B : détails du coup raté mémorisés au même
+        # instant que _fail_point_fen/_fail_remaining ci-dessus (jamais une
+        # nouvelle demande à Lichess ni un recalcul) — consommés seulement
+        # par _PuzzleSessionTracker.record() (game_manager_modes/lichess.py)
+        # pour le bilan copiable de FIN DE SÉANCE, jamais pendant que ce
+        # problème ou un autre est en cours (voir le rapport de clôture).
+        self._fail_move_san = None        # SAN (san_ep) du coup raté
+        self._fail_remaining_sans = []    # SAN de _fail_remaining, dans l'ordre
 
         self._pending_promotion = None    # (from_square, to_square)
         self._last_illegal_fen = None
@@ -473,6 +502,8 @@ class PuzzleGame:
             self._log(f"coup faux — joué={uci} ({san}), attendu={expected or '?'}.")
             self._fail_point_fen = board_before_fen
             self._fail_remaining = list(self.solution[self.solved_index:])
+            self._fail_move_san = san
+            self._fail_remaining_sans = _solution_sans(board_before_fen, self._fail_remaining)
             self._finish(win=False)
             return
 

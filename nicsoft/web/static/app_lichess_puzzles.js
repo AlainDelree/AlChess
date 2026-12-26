@@ -1146,7 +1146,24 @@ function _lichessPuzzleRenderSeriesStrip() {
 // valeur venue de Lichess (identifiant de problème, cote) est insérée en
 // texte (textContent) uniquement — jamais en HTML (règle de sécurité
 // AlChess, voir architecture.md).
+// Dernier payload de bilan reçu (issue #520, partie B) — mémorisé pour que
+// "📋 Copier le bilan" (_lichessPuzzleCopierBilan ci-dessous) construise son
+// texte sans redemander quoi que ce soit au serveur : même source que
+// l'affichage à l'écran, jamais une seconde requête.
+let _lichessPuzzleSummaryData = null;
+
+// Libellé "Série : <thème/phase traduit>" ou "Série : mélange" pour un
+// angle de série ("" = mélange) — factorisé (issue #520, partie B) pour
+// être réutilisé tel quel par _lichessPuzzleCopierBilan ci-dessous, jamais
+// une seconde formule de traduction.
+function _lichessPuzzleAngleLabel(angle) {
+  if (!angle) return t("lichess.puzzle.bilan_serie_melange");
+  const key = LICHESS_PUZZLE_PHASE_KEYS.includes(angle) ? `lichess.puzzle_phase.${angle}` : `lichess.puzzle_theme.${angle}`;
+  return t("lichess.puzzle.bilan_serie", { label: t(key) });
+}
+
 function _renderLichessPuzzleSessionSummary(data) {
+  _lichessPuzzleSummaryData = data;
   // Bande des résultats (issue #390, point 5) — déjà complète à cet instant
   // (dernier "lichess_puzzle_result" reçu bien avant que la séance ne soit
   // déclarée terminée, voir le commentaire de _puzzleSeriesResults
@@ -1171,16 +1188,9 @@ function _renderLichessPuzzleSessionSummary(data) {
       breakdownEl.textContent = "";
       breakdown.forEach((entry) => {
         const li = document.createElement("li");
-        const angle = entry.theme || "";
-        let label;
-        if (!angle) {
-          label = t("lichess.puzzle.bilan_serie_melange");
-        } else {
-          const key = LICHESS_PUZZLE_PHASE_KEYS.includes(angle) ? `lichess.puzzle_phase.${angle}` : `lichess.puzzle_theme.${angle}`;
-          label = t("lichess.puzzle.bilan_serie", { label: t(key) });
-        }
         li.textContent = t("lichess.puzzle.bilan_serie_detail", {
-          label, solved: entry.solved || 0, failed: entry.failed || 0,
+          label: _lichessPuzzleAngleLabel(entry.theme || ""),
+          solved: entry.solved || 0, failed: entry.failed || 0,
         });
         breakdownEl.appendChild(li);
       });
@@ -1189,13 +1199,7 @@ function _renderLichessPuzzleSessionSummary(data) {
     if (breakdownEl) { breakdownEl.style.display = "none"; breakdownEl.textContent = ""; }
     if (serieEl) {
       serieEl.style.display = "";
-      const angle = data.series_angle || "";
-      if (!angle) {
-        serieEl.textContent = t("lichess.puzzle.bilan_serie_melange");
-      } else {
-        const key = LICHESS_PUZZLE_PHASE_KEYS.includes(angle) ? `lichess.puzzle_phase.${angle}` : `lichess.puzzle_theme.${angle}`;
-        serieEl.textContent = t("lichess.puzzle.bilan_serie", { label: t(key) });
-      }
+      serieEl.textContent = _lichessPuzzleAngleLabel(data.series_angle || "");
     }
   }
 
@@ -1249,6 +1253,119 @@ function _renderLichessPuzzleSessionSummary(data) {
       li.appendChild(a);
       failedList.appendChild(li);
     });
+  }
+}
+
+// Issue #520, partie B : "📋 Copier le bilan" — horodatage au format
+// "AAAA-MM-JJ HH:MM" (même présentation que les bilans Exercices,
+// stats.py::_fmt_date), heure LOCALE du navigateur (aucune information
+// temporelle propre à Lichess n'existe pour une séance entière).
+function _lichessPuzzleFormatNow() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// Texte brut du bilan de séance, dans la locale courante — construit à
+// partir de `data` (payload "lichess_puzzle_session_summary",
+// _PuzzleSessionTracker.summary_payload(), game_manager_modes/lichess.py),
+// EXACTEMENT les mêmes données que celles déjà affichées à l'écran par
+// _renderLichessPuzzleSessionSummary ci-dessus (aucune nouvelle demande au
+// serveur). Les détails par problème raté (thèmes/cote/position/coup/
+// solution) ont été mémorisés côté serveur à la fin de CHAQUE problème
+// (_PuzzleSessionTracker.record()) — jamais pendant qu'un problème était en
+// cours (fair-play inchangé, voir le rapport de clôture). Une information
+// absente (cote/thèmes/FEN/coup/solution manquants) est simplement omise.
+function _lichessPuzzleBuildBilanText(data) {
+  const lines = [];
+  lines.push(t("lichess.puzzle.bilan_copie_titre"));
+  lines.push(t("lichess.puzzle.bilan_copie_date", { date: _lichessPuzzleFormatNow() }));
+  lines.push("");
+
+  // Série jouée, ou détail par série pour un enchaînement (issue #409) —
+  // même logique de libellé que l'écran (_lichessPuzzleAngleLabel).
+  const breakdown = Array.isArray(data.series_breakdown) ? data.series_breakdown : [];
+  if (breakdown.length > 1) {
+    breakdown.forEach((entry) => {
+      lines.push(t("lichess.puzzle.bilan_serie_detail", {
+        label: _lichessPuzzleAngleLabel(entry.theme || ""),
+        solved: entry.solved || 0, failed: entry.failed || 0,
+      }));
+    });
+  } else {
+    lines.push(_lichessPuzzleAngleLabel(data.series_angle || ""));
+  }
+  lines.push("");
+
+  const solved = data.solved || 0;
+  const failed = data.failed || 0;
+  lines.push(t("lichess.puzzle.bilan_reussis", { count: solved }));
+  lines.push(t("lichess.puzzle.bilan_rates", { count: failed }));
+  if (solved + failed > 0) {
+    lines.push(t("lichess.puzzle.bilan_copie_reussite_pct", {
+      pct: Math.round((solved / (solved + failed)) * 100),
+    }));
+  }
+  if (typeof data.avg_duration_s === "number") {
+    lines.push(t("lichess.puzzle.bilan_duree_moyenne", { duration: `${Math.round(data.avg_duration_s)} s` }));
+  }
+  if (typeof data.rating_diff_total === "number") {
+    const diff = data.rating_diff_total;
+    lines.push(t("lichess.puzzle.bilan_variation_totale", { diff: diff > 0 ? `+${diff}` : `${diff}` }));
+  } else {
+    lines.push(t("lichess.puzzle.bilan_variation_inconnue"));
+  }
+  lines.push("");
+
+  const failedPuzzles = Array.isArray(data.failed_puzzles) ? data.failed_puzzles : [];
+  if (failedPuzzles.length === 0) {
+    lines.push(t("lichess.puzzle.bilan_copie_aucun_rate"));
+  } else {
+    lines.push(t("lichess.puzzle.bilan_rates_titre"));
+    failedPuzzles.forEach((p, i) => {
+      const puzzleId = String(p.puzzle_id || "");
+      const lien = puzzleId ? `https://lichess.org/training/${puzzleId}` : "";
+      lines.push(t("lichess.puzzle.bilan_copie_probleme_entete", { n: i + 1, id: puzzleId, lien }));
+      if (typeof p.rating === "number") {
+        lines.push(t("lichess.puzzle.bilan_copie_cote", { rating: p.rating }));
+      }
+      if (Array.isArray(p.themes) && p.themes.length) {
+        lines.push(t("lichess.puzzle.bilan_copie_themes", {
+          themes: p.themes.map(_lichessPuzzleThemeLabel).join(", "),
+        }));
+      }
+      if (p.color === "white" || p.color === "black") {
+        lines.push(t("lichess.puzzle.bilan_copie_camp", {
+          camp: t(p.color === "white" ? "config.blancs" : "config.noirs"),
+        }));
+      }
+      if (p.fen) {
+        lines.push(t("lichess.puzzle.bilan_copie_position", { fen: p.fen }));
+      }
+      if (p.move_san) {
+        lines.push(t("lichess.puzzle.bilan_copie_coup", { coup: p.move_san }));
+      }
+      if (Array.isArray(p.solution_sans) && p.solution_sans.length) {
+        lines.push(t("lichess.puzzle.bilan_copie_suite", { suite: p.solution_sans.join(" ") }));
+      }
+    });
+  }
+  return lines.join("\n");
+}
+
+// Même mécanisme copier/repli que "Copier le FEN" ci-dessus (navigator.
+// clipboard puis _copyFenFallback, app.js) — sans donnée de bilan reçue
+// (cas normalement impossible, le bouton n'existe que sur cet écran, lui-
+// même affiché EN MÊME TEMPS que la réception de `data`), no-op silencieux.
+function _lichessPuzzleCopierBilan() {
+  if (!_lichessPuzzleSummaryData) return;
+  const text = _lichessPuzzleBuildBilanText(_lichessPuzzleSummaryData);
+  const onOk   = () => afficherToast(t("lichess.puzzle.bilan_copie_ok"), "success");
+  const onFail = () => afficherToast(t("lichess.puzzle.bilan_copie_echec"), "warning");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(onOk, () => _copyFenFallback(text, onOk, onFail));
+  } else {
+    _copyFenFallback(text, onOk, onFail);
   }
 }
 

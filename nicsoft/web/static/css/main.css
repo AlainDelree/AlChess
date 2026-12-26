@@ -2572,6 +2572,13 @@
 }
 .lichess-puzzle-summary-failed-list li:last-child { border-bottom:none; }
 
+/* Issue #520, partie B : rangée "← Retour aux réglages" / "📋 Copier le
+   bilan" — flex-wrap pour ne jamais déborder à largeur réduite (res-small),
+   chaque bouton garde sa largeur propre (override flex:0 0 auto/width:auto
+   posé en ligne sur chaque <button>, règle #447 — .btn est display:block/
+   width:100% par défaut). */
+.lichess-puzzle-summary-actions { display: flex; gap: 0.625rem; flex-wrap: wrap; margin-top: 1rem; }
+
 /* Bande des résultats de la série (issue #390, point 5) — pastilles qui
    passent à la ligne sans jamais déborder (flex-wrap), couleur jamais seule
    porteuse de l'information (signe/nombre dans le texte + titre/aria-label

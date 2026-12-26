@@ -1605,7 +1605,19 @@
     <div id="lichess-puzzle-summary-strip" class="lichess-puzzle-series-strip"></div>
     <div id="lichess-puzzle-summary-failed-title" class="lichess-puzzle-summary-failed-title" data-i18n="lichess.puzzle.bilan_rates_titre" style="display:none;">Problèmes ratés :</div>
     <ul id="lichess-puzzle-summary-failed-list" class="lichess-puzzle-summary-failed-list"></ul>
-    <button class="btn btn-continuer" data-action="back_config_lichess" data-i18n="lichess.puzzle.retour_reglages" style="margin-top:1rem;">← Retour aux réglages</button>
+    <!-- Issue #520, partie B : « Copier le bilan » à côté du bouton de
+         retour — texte brut construit côté client (_lichessPuzzleCopierBilan,
+         app_lichess_puzzles.js, données déjà complètes à cet instant,
+         aucune nouvelle demande au serveur), copié via le mécanisme
+         existant (navigator.clipboard puis _copyFenFallback, app.js — même
+         repli que "Copier le FEN" plus haut sur cet écran). Override
+         flex:0 0 auto/width:auto en ligne (règle #447, main.css) : sans
+         lui, .btn (display:block; width:100%) étirerait chaque bouton sur
+         toute la largeur de cette rangée flex. -->
+    <div class="lichess-puzzle-summary-actions">
+      <button class="btn btn-continuer" data-action="back_config_lichess" data-i18n="lichess.puzzle.retour_reglages" style="flex:0 0 auto; width:auto;">← Retour aux réglages</button>
+      <button class="btn" onclick="_lichessPuzzleCopierBilan()" data-i18n="lichess.puzzle.bilan_copier_btn" style="flex:0 0 auto; width:auto;">📋 Copier le bilan</button>
+    </div>
   </div>
 </div>
 

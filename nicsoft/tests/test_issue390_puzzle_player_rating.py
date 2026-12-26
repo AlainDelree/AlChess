@@ -40,6 +40,14 @@ class _FakeGame:
         self.duration_s = 1.0
         self.rating_diff = None
         self.rating_after = rating_after
+        # Issue #520, partie B : lus par record() pour un problème RATÉ
+        # (bilan de fin de séance) — défauts neutres, sans effet sur ce
+        # test de mise à jour de player_rating.
+        self.themes = []
+        self.solver_color = "white"
+        self._fail_point_fen = None
+        self._fail_move_san = None
+        self._fail_remaining_sans = []
 
 
 # ── puzzle_history.last_known_puzzle_rating ──────────────────────────────
