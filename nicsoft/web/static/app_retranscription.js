@@ -398,6 +398,100 @@ function retransFlip() {
   if (_retransChess) retransRenderBoard(_retransChess.fen(), null, null);
 }
 
+// ── Position de l'échiquier physique EN COURS de retranscription (issue
+// #521, point 6) — même lecture/contrôles/messages que l'écran de
+// configuration (retransSetPosSource('physical')), mais : le trait est
+// demandé explicitement (l'échiquier physique ne l'indique jamais) et des
+// coups déjà saisis sont prévenus avant d'être effacés. Overlay dédié,
+// simple et isolé (même esprit que _virtAskPromotion) plutôt que le modal
+// générique #modal-overlay : ses boutons Blancs/Noirs (#modal-btn-blanc/
+// noir) ont déjà un onclick figé pour "Abandonner" (humain contre humain)
+// — les détourner ici obligerait à les restaurer soigneusement ensuite,
+// pour un gain nul.
+let _retransGamePhysicalTimer = null;
+
+function _retransGamePhysicalSetStatus(msg, isError) {
+  const el = document.getElementById("retrans-game-physical-status");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("retrans-game-physical-status-error", !!isError);
+}
+
+function _retransGamePhysicalClearPending() {
+  if (_retransGamePhysicalTimer) { clearTimeout(_retransGamePhysicalTimer); _retransGamePhysicalTimer = null; }
+}
+
+function _retransGamePhysicalOverlay(titre, boutons) {
+  const overlay = document.createElement("div");
+  overlay.id = "retrans-game-physical-overlay";
+  overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:300;display:flex;align-items:center;justify-content:center;";
+  const box = document.createElement("div");
+  box.style.cssText = "background:#16213e;border:1px solid #e94560;border-radius:10px;padding:24px;display:flex;flex-direction:column;align-items:center;gap:16px;max-width:22rem;";
+  const titreEl = document.createElement("div");
+  titreEl.style.cssText = "color:#e0e0e0;font-size:0.95rem;text-align:center;";
+  titreEl.textContent = titre;
+  box.appendChild(titreEl);
+  const row = document.createElement("div");
+  row.style.cssText = "display:flex;gap:12px;";
+  boutons.forEach(({label, action, primary}) => {
+    const btn = document.createElement("button");
+    btn.textContent = label;
+    btn.style.cssText = `background:${primary ? "#0f3460" : "#333"};color:white;border:1px solid #333;border-radius:6px;padding:10px 16px;font-size:1rem;cursor:pointer;`;
+    btn.onclick = () => { document.body.removeChild(overlay); action(); };
+    row.appendChild(btn);
+  });
+  box.appendChild(row);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  return overlay;
+}
+
+function retransReadPhysicalMidGame() {
+  const demanderTrait = () => {
+    _retransGamePhysicalOverlay(t("retrans.physical.qui_a_le_trait"), [
+      { label: t("config.color.blancs"), action: () => _retransGamePhysicalStart("w") },
+      { label: t("config.color.noirs"),  action: () => _retransGamePhysicalStart("b") },
+    ]);
+  };
+  if (_retransMoves.length > 0) {
+    // "Annuler" d'abord et mis en avant (comportement par défaut, issue
+    // #521) : un clic hâtif ne doit jamais effacer des coups déjà saisis.
+    _retransGamePhysicalOverlay(t("retrans.physical.confirmer_remplacement"), [
+      { label: t("common.annuler"), action: () => {}, primary: true },
+      { label: t("retrans.physical.confirmer_btn"), action: demanderTrait },
+    ]);
+  } else {
+    demanderTrait();
+  }
+}
+
+function _retransGamePhysicalStart(turn) {
+  _retransGamePhysicalClearPending();
+  _retransGamePhysicalSetStatus(t("retrans.pos.lecture_en_cours"), false);
+  _retransGamePhysicalTimer = setTimeout(() => {
+    _retransGamePhysicalTimer = null;
+    _retransGamePhysicalSetStatus(t("retrans.pos.timeout_lecture"), true);
+  }, RETRANS_PHYSICAL_READ_TIMEOUT_MS);
+  sendAction({ type: "retranscription_read_physical", turn });
+}
+
+socket.on("retranscription_physical_fen", (data) => {
+  // Une réponse tardive après l'expiration du délai local, ou après un
+  // départ de l'écran, n'a plus de minuterie à annuler (déjà nulle) —
+  // sans effet ici, jamais une erreur.
+  _retransGamePhysicalClearPending();
+  if (data && data.ok) {
+    _retransGamePhysicalSetStatus("", false);
+    // La position elle-même est appliquée par "retranscription_init"
+    // (évènement séparé, envoyé juste après celui-ci par le serveur) —
+    // rien à faire ici de plus que d'effacer le statut "Lecture…".
+  } else if (data && data.invalid) {
+    _retransGamePhysicalSetStatus(t(data.message_key || "position_editor.err_fen_invalide", data.vars || {}), true);
+  } else {
+    _retransGamePhysicalSetStatus(t("retrans.pos.echiquier_absent"), true);
+  }
+});
+
 function retransBuildBoard() {
   const board = document.getElementById("retrans-board");
   if (!board) return;
@@ -459,6 +553,17 @@ function _rtClearHighlights() {
     .forEach(sq => sq.classList.remove("virt-selected", "virt-legal", "virt-legal-capture"));
 }
 
+// Vérifie si un coup est une promotion SUR L'ÉCHIQUIER DE LA RETRANSCRIPTION
+// (_retransChess, jamais _chessInstance — l'échiquier virtuel général d'un
+// autre mode, voir _virtIsPromotion dans app.js) : une partie/un exercice en
+// cours de retranscription a sa PROPRE position, souvent différente de celle
+// (ou de l'absence) de l'échiquier virtuel général (issue #521, point 4).
+function _rtIsPromotion(fromAlg, toAlg) {
+  if (!_retransChess) return false;
+  const moves = _retransChess.moves({ square: fromAlg, verbose: true });
+  return moves.some(m => m.to === toAlg && m.flags.includes("p"));
+}
+
 function _rtOnClick(e) {
   const sq = e.target.closest(".square");
   if (!sq || !sq.id.startsWith("rt-sq-")) return;
@@ -478,9 +583,11 @@ function _rtOnClick(e) {
   } else {
     if (coord === _rtSelected) { _rtClearHighlights(); _rtSelected = null; _rtLegalDests = []; return; }
     if (_rtLegalDests.includes(coord)) {
-      const uci = _coordToAlg(_rtSelected) + _coordToAlg(coord);
+      const fromAlg = _coordToAlg(_rtSelected);
+      const toAlg   = _coordToAlg(coord);
+      const uci = fromAlg + toAlg;
       _rtClearHighlights(); _rtSelected = null; _rtLegalDests = [];
-      if (_virtIsPromotion(_coordToAlg(_rtSelected || coord), _coordToAlg(coord))) {
+      if (_rtIsPromotion(fromAlg, toAlg)) {
         _virtAskPromotion(promo => socket.emit("virtual_move", { uci: uci + promo }));
       } else { socket.emit("virtual_move", { uci }); }
     } else {
@@ -772,7 +879,8 @@ socket.on("retranscription_init", (data) => {
   _retransPlayerData = {mode: data.mode, camp_suggere: data.camp_suggere, black: data.black, white: data.white};
   _retransUpdatePlayerNames();
   retransBuildBoard(); retransRenderBoard(_retransChess.fen(), null, null);
-  _rtActivateBoard(); _retransRenderHistory(); _retransUpdateTurn();
+  _rtActivateBoard(); _retransRenderHistory(); _retransUpdateTurn(); _retransUpdateCopyBtn();
+  _retransGamePhysicalClearPending(); _retransGamePhysicalSetStatus("", false);
   // Bouton "Sauver et continuer" uniquement en mode exercice
   const btnSC = document.getElementById("btn-retrans-save-continue");
   if (btnSC) btnSC.style.display = data.mode === "exercice" ? "block" : "none";
@@ -784,7 +892,11 @@ socket.on("retranscription_move", (data) => {
   if (_retransChess) _retransChess.load(data.fen);
   const [from, to] = uciToCoords(data.uci);
   retransRenderBoard(data.fen, from, to);
-  _retransRenderHistory(); _retransUpdateTurn();
+  _retransRenderHistory(); _retransUpdateTurn(); _retransUpdateCopyBtn();
+  // Un coup joué pendant une lecture physique en cours l'annule (le
+  // serveur invalide déjà le résultat via son propre jeton) — rien ici ne
+  // doit rester affiché comme "en cours".
+  _retransGamePhysicalClearPending(); _retransGamePhysicalSetStatus("", false);
 });
 
 socket.on("retranscription_undo", (data) => {
@@ -799,7 +911,34 @@ socket.on("retranscription_undo", (data) => {
   _retransArbOpenIdx = null; _retransArbError = null;
   if (_retransChess) _retransChess.load(data.fen);
   retransRenderBoard(data.fen, null, null);
-  _retransRenderHistory(); _retransUpdateTurn();
+  _retransRenderHistory(); _retransUpdateTurn(); _retransUpdateCopyBtn();
+});
+
+// « Copier » (issue #521, point 5) — à côté du titre "Coups", même motif
+// que Finales (finaleCopierPgn/finale_pgn_copie, issue #516) : PGN COMPLET
+// de la partie EN COURS, construit côté serveur (_current_pgn,
+// retranscription.py — MÊME construction d'en-têtes que l'export réel),
+// sans écrire de fichier ni terminer la session. Grisé tant qu'aucun coup
+// n'est joué (_retransUpdateCopyBtn, appelé après chaque coup/annulation/
+// init — jamais recalculé ici).
+function retransCopyPgn() {
+  sendAction({ type: "retranscription_copy_pgn" });
+}
+
+function _retransUpdateCopyBtn() {
+  const btn = document.getElementById("retrans-copy-pgn-btn");
+  if (btn) btn.disabled = _retransMoves.length === 0;
+}
+
+socket.on("retranscription_pgn_copie", (data) => {
+  if (!data || !data.pgn) return;
+  const onOk   = () => afficherToast(t("retrans.pgn_copie"), "success");
+  const onFail = () => afficherToast(t("position_editor.err_copie"), "warning");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(data.pgn).then(onOk, () => _copyFenFallback(data.pgn, onOk, onFail));
+  } else {
+    _copyFenFallback(data.pgn, onOk, onFail);
+  }
 });
 
 socket.on("retranscription_end", (data) => {

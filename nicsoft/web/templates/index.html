@@ -904,7 +904,13 @@
       <div class="retrans-game-hint" data-i18n="retrans.cliquer_jouer">Cliquez pour jouer</div>
     </div>
     <div class="card retrans-game-history-card">
-      <h2 data-i18n="retrans.h2.coups">Coups</h2>
+      <!-- « Copier » (issue #521, point 5) : même motif que les Finales
+           (.finale-moves-header/finaleCopierPgn, issue #516) — grisé tant
+           qu'aucun coup n'est joué (_retransUpdateCopyBtn, app_retranscription.js). -->
+      <div class="retrans-moves-header">
+        <h2 data-i18n="retrans.h2.coups">Coups</h2>
+        <button id="retrans-copy-pgn-btn" class="btn" style="flex:0 0 auto; width:auto;" onclick="retransCopyPgn()" disabled data-i18n-title="retrans.btn.copier_titre" data-i18n="retrans.btn.copier">📋 Copier</button>
+      </div>
       <div class="retrans-game-history-hint" data-i18n="retrans.clk.hint">⏱ Cliquez sur l'icône d'un coup pour noter le temps restant</div>
       <div id="retrans-history" class="retrans-game-history"></div>
     </div>
@@ -927,6 +933,16 @@
       <h2 data-i18n="retrans.h2.actions">Actions</h2>
       <button class="btn btn-warning retrans-game-btn-undo" data-action="retrans_undo" data-i18n="retrans.btn.undo">↩ Annuler coup</button>
       <button class="btn retrans-game-btn-flip" data-action="retrans_flip" data-i18n="retrans.btn.flip">⇅ Retourner l'échiquier</button>
+      <!-- Issue #521, point 6 : lit l'échiquier physique et en fait la
+           nouvelle position de départ de CETTE retranscription — même
+           lecture/contrôles/messages que l'écran de configuration
+           (data-needs-board, voir _applyBoardBadge dans app.js), mais
+           demande le trait (l'échiquier ne le dit pas) et prévient avant
+           d'effacer des coups déjà saisis (retransReadPhysicalMidGame,
+           app_retranscription.js). -->
+      <button id="retrans-game-btn-physical" class="btn" data-needs-board disabled
+        onclick="retransReadPhysicalMidGame()" data-i18n="retrans.btn.physique">📷 Position de l'échiquier physique</button>
+      <div id="retrans-game-physical-status" class="retrans-game-physical-status"></div>
       <button id="btn-retrans-save-continue" class="btn btn-continuer retrans-game-btn-save-continue" data-action="retrans_save_continue">💾 Sauver et continuer</button>
       <button class="btn retrans-game-btn-end-blancs" data-action="retrans_end" data-result="1-0" data-i18n="retrans.blancs_gagnent">Blancs gagnent (1-0)</button>
       <button class="btn retrans-game-btn-end-noirs" data-action="retrans_end" data-result="0-1" data-i18n="retrans.noirs_gagnent">Noirs gagnent (0-1)</button>

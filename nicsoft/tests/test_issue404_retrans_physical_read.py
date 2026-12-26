@@ -24,6 +24,12 @@ fonctionne ci-dessous, qui le démontre directement.
 Aucun matériel requis : hid_backend.check_physically_present et
 create_board sont mockés (même procédé que test_issue299_check_board_
 presence_silent.py).
+Depuis l'issue #521 (point 6), la lecture elle-même est centralisée dans
+read_physical_board_position() (nicsoft/modes/retranscription/
+retranscription.py), réutilisée par le bouton "Position de l'échiquier
+physique" en cours de partie — alchess.py n'en garde qu'un appel direct.
+Les mocks ci-dessous ciblent donc ce module (ARC-001 : modes/ n'importe
+jamais nicsoft.web, l'inverse est permis).
 """
 from unittest.mock import patch
 
@@ -53,7 +59,7 @@ def _lire_physique(monkeypatch, fen_physique, present=True):
     monkeypatch.setattr(hid_backend, "check_physically_present", lambda: present)
     board = _FakePhysicalBoard(fen_physique) if present else None
     with patch("nicsoft.web.alchess.send_event") as mock_send, \
-         patch("nicsoft.web.alchess.create_board", return_value=board) as mock_create:
+         patch("nicsoft.modes.retranscription.retranscription.create_board", return_value=board) as mock_create:
         alchess._read_physical_fen_once()
     return mock_send, mock_create, board
 
@@ -112,7 +118,7 @@ def test_connexion_impossible_envoie_echec_au_lieu_de_bloquer_indefiniment(monke
         raise SystemExit("board connection error.")
 
     with patch("nicsoft.web.alchess.send_event") as mock_send, \
-         patch("nicsoft.web.alchess.create_board", side_effect=_create_board_echoue):
+         patch("nicsoft.modes.retranscription.retranscription.create_board", side_effect=_create_board_echoue):
         alchess._read_physical_fen_once()  # ne doit jamais laisser SystemExit s'échapper
 
     mock_send.assert_called_once_with("retrans_physical_fen", {"ok": False})
@@ -136,7 +142,7 @@ def test_autre_exception_est_aussi_rattrapee(monkeypatch):
         raise OSError("périphérique débranché pendant la lecture")
 
     with patch("nicsoft.web.alchess.send_event") as mock_send, \
-         patch("nicsoft.web.alchess.create_board", side_effect=_create_board_echoue):
+         patch("nicsoft.modes.retranscription.retranscription.create_board", side_effect=_create_board_echoue):
         alchess._read_physical_fen_once()
 
     mock_send.assert_called_once_with("retrans_physical_fen", {"ok": False})
@@ -145,7 +151,7 @@ def test_autre_exception_est_aussi_rattrapee(monkeypatch):
 def test_sans_effet_avec_alchess_skip_board(monkeypatch):
     monkeypatch.setenv("ALCHESS_SKIP_BOARD", "1")
     with patch("nicsoft.web.alchess.send_event") as mock_send, \
-         patch("nicsoft.web.alchess.create_board") as mock_create:
+         patch("nicsoft.modes.retranscription.retranscription.create_board") as mock_create:
         alchess._read_physical_fen_once()
     mock_create.assert_not_called()
     mock_send.assert_called_once_with("retrans_physical_fen", {"ok": False})

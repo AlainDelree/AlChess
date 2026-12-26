@@ -981,6 +981,13 @@ function _applyBoardBadge() {
     btnRetransPhysique.title = !_boardOk ? t("menu.hh.requiert_echiquier") : "";
   }
 
+  // Même bouton, en cours de partie cette fois (issue #521, point 6) —
+  // même infobulle, `disabled` déjà pris en charge via `data-needs-board`.
+  const btnRetransGamePhysique = document.getElementById("retrans-game-btn-physical");
+  if (btnRetransGamePhysique) {
+    btnRetransGamePhysique.title = !_boardOk ? t("menu.hh.requiert_echiquier") : "";
+  }
+
   // Boutons génériques `data-needs-board` (menu principal, démarrage HH...)
   // — suivent l'état de l'échiquier en direct, y compris à une déconnexion
   // en cours de session : avant #366, seul `board_ok` les réactivait (voir

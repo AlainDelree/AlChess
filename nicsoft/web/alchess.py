@@ -509,12 +509,6 @@ def _read_physical_fen_once():
     """Lecture ponctuelle de la position physique pour l'écran de choix de
     la retranscription (issue #401, point 2 — option "Échiquier physique").
 
-    Lecture seule : ouvre une connexion temporaire (même schéma que
-    _check_board_at_startup), lit current_fen une fois stabilisé, puis
-    referme proprement — jamais deux accès USB ouverts en même temps, et
-    rien n'est écrit sur le plateau (aucune LED, aucun bip de confirmation
-    au-delà de celui de la connexion elle-même).
-
     Cause PRINCIPALE du blocage signalé (issue #404) : app.js appelait
     socket.emit en direct sur ce nom d'évènement, côté client -> serveur,
     sans AUCUN handler socketio.on() pour l'écouter — la requête n'atteignait
@@ -526,70 +520,21 @@ def _read_physical_fen_once():
     on_action -> menu_queue), déjà écouté ici par ce même nom de type
     d'action, dans la boucle menu de main().
 
-    Cause secondaire, latente une fois le déclenchement corrigé :
-    NicLinkManager.__init__ (driver.py) appelle sys.exit() — pas une
-    exception normale — quand la connexion échoue (plateau détecté sur le
-    bus mais FEN jamais stabilisé, ex. juste après une autre session).
-    `except Exception` ne l'intercepte PAS (SystemExit hérite de
-    BaseException) : sans le `except SystemExit` ci-dessous, le fil serait
-    mort en silence sans jamais envoyer retrans_physical_fen, laissant de
-    nouveau l'écran bloqué malgré un échiquier physiquement présent.
-    _check_board_at_startup intercepte déjà ce même cas plus haut dans ce
-    fichier — appliqué ici aussi. Sans lien avec le défaut du laboratoire
-    (#402, _nl_inst_ref) : cette fonction ouvre et referme sa propre
-    connexion, sans jamais passer par cette référence globale.
-
-    La position lue est validée comme toute position de départ (un roi par
-    camp, etc. — nicsoft.engine.position_editor.validate_position, même
-    règle que l'éditeur/le FEN collé) avant d'être renvoyée comme valide."""
+    La lecture elle-même (connexion temporaire, lecture de current_fen,
+    validation de la position) est centralisée dans
+    read_physical_board_position() (modes/retranscription/retranscription.py,
+    issue #521, point 6 — réutilisée aussi par le bouton "Position de
+    l'échiquier physique" PENDANT une retranscription) : toujours "w" ici,
+    cet écran de configuration ne demande pas le trait (limitation
+    préexistante, hors périmètre de #521)."""
     logger.info("retrans_read_physical_fen : lecture démarrée")
-    if os.environ.get("ALCHESS_SKIP_BOARD") == "1":
-        logger.info("retrans_read_physical_fen : échec (ALCHESS_SKIP_BOARD actif)")
-        send_event("retrans_physical_fen", {"ok": False})
-        return
-    from nicsoft.niclink import hid_backend
-    if not hid_backend.check_physically_present():
-        logger.info("retrans_read_physical_fen : échec (échiquier absent)")
-        send_event("retrans_physical_fen", {"ok": False})
-        return
-    nl = None
-    try:
-        nl = create_board(virtual=False, logger_name="NicLink_retrans_read")
-        fen = ""
-        for _ in range(20):
-            fen = nl.current_fen
-            if fen:
-                break
-            time.sleep(0.1)
-        if not fen:
-            logger.info("retrans_read_physical_fen : échec (aucun FEN reçu après connexion)")
-            send_event("retrans_physical_fen", {"ok": False})
-            return
-        placement = fen.strip().split()[0]
-        full_fen = f"{placement} w - - 0 1"
-        from nicsoft.engine.position_editor import validate_position
-        ok, message_key, variables = validate_position(full_fen)
-        if ok:
-            logger.info("retrans_read_physical_fen : lecture terminée (position valide)")
-            send_event("retrans_physical_fen", {"ok": True, "fen": full_fen})
-        else:
-            logger.info("retrans_read_physical_fen : échec (position invalide : %s)", message_key)
-            send_event("retrans_physical_fen", {
-                "ok": False, "invalid": True,
-                "message_key": message_key, "vars": variables,
-            })
-    except SystemExit as e:
-        logger.info("retrans_read_physical_fen : échec (connexion impossible : %s)", e)
-        send_event("retrans_physical_fen", {"ok": False})
-    except Exception as e:
-        logger.info("retrans_read_physical_fen : échec (%s)", e)
-        send_event("retrans_physical_fen", {"ok": False})
-    finally:
-        if nl is not None:
-            try:
-                nl.disconnect()
-            except Exception as e:
-                logger.debug(f"_read_physical_fen_once : déconnexion échouée : {e}")
+    from nicsoft.modes.retranscription.retranscription import read_physical_board_position
+    result = read_physical_board_position(turn="w")
+    if result.get("ok"):
+        logger.info("retrans_read_physical_fen : lecture terminée (position valide)")
+    else:
+        logger.info("retrans_read_physical_fen : échec (%s)", result)
+    send_event("retrans_physical_fen", result)
 
 
 def _handle_menu_action(action):

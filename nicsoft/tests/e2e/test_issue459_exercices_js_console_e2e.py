@@ -315,6 +315,39 @@ def _open_retranscription_onglets(page):
     page.wait_for_selector("#retrans-form-partie", state="visible", timeout=5000)
 
 
+def _open_retranscription_game(page):
+    """Menu → Retranscrire → partie depuis la position initiale — seul
+    moyen d'atteindre #screen-retrans-game, requis par les boutons
+    "Copier" et "Position de l'échiquier physique" (issue #521, points 5
+    et 6), absents de l'écran de configuration couvert par le scénario
+    "retranscription" ci-dessus."""
+    _open_retranscription(page)
+    page.locator("#retrans-form-partie [data-action='start_retranscription']").click()
+    page.wait_for_selector("#screen-retrans-game", state="visible", timeout=5000)
+
+
+def _open_retranscription_game_onglets(page):
+    """Joue un coup (active "Copier"), déclenche la copie (round trip réel,
+    sans vérifier le presse-papiers ici — déjà couvert par
+    test_issue521_retrans_copy_physical_mid_game_e2e.py), puis ouvre et
+    annule la demande de lecture physique (overlay local, jamais de vrai
+    échiquier ni d'évènement simulé ici)."""
+    page.locator("#rt-sq-4-1").click()  # e2
+    page.locator("#rt-sq-4-3").click()  # e4
+    page.wait_for_function("() => _retransMoves.length === 1", timeout=5000)
+
+    page.locator("#retrans-copy-pgn-btn").click()
+    page.wait_for_function(
+        "() => document.getElementById('toast').classList.contains('show')", timeout=5000,
+    )
+
+    page.evaluate("() => retransReadPhysicalMidGame()")
+    page.wait_for_selector("#retrans-game-physical-overlay", state="visible", timeout=5000)
+    annuler = page.evaluate("() => t('common.annuler')")
+    page.locator(f"#retrans-game-physical-overlay button:has-text('{annuler}')").click()
+    page.wait_for_selector("#retrans-game-physical-overlay", state="hidden", timeout=5000)
+
+
 def _open_outils(page):
     """Menu → bouton « Outils Exercices » (accès direct depuis le menu,
     pas d'écran intermédiaire)."""
@@ -2142,6 +2175,7 @@ SCENARIOS = [
     ("exercices", _open_exercices, _open_exercices_onglets),
     ("exercices_drill_running", _open_exercices_drill_running, _open_exercices_drill_running_onglets),
     ("retranscription", _open_retranscription, _open_retranscription_onglets),
+    ("retranscription_game", _open_retranscription_game, _open_retranscription_game_onglets),
     ("outils", _open_outils, _open_outils_onglets),
     ("opening_explorer", _open_opening_explorer, _open_opening_explorer_onglets),
     ("position_editor", _open_position_editor, _open_position_editor_onglets),

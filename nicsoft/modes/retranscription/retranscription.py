@@ -11,10 +11,15 @@ Deux modes :
 import chess
 from nicsoft.utils.debug import DEBUG_MODE
 from nicsoft.engine.board_utils import san_ep
+from nicsoft.core.board_adapter import create_board
 import json
 import logging
+import os
 import pathlib
+import queue
 import re
+import threading
+import time
 from nicsoft.config import APP_DIR, DATA_DIR, GAMES_DIR as _GAMES_DIR
 
 logger = logging.getLogger("NL retranscription")
@@ -294,6 +299,67 @@ def _display_dir(filepath) -> str:
         return str(pathlib.Path(filepath).parent.relative_to(APP_DIR))
     except ValueError:
         return str(pathlib.Path(filepath).parent)
+
+
+def read_physical_board_position(turn: str = "w") -> dict:
+    """Lecture ponctuelle de la position physique — réutilisée par l'écran
+    de configuration de la retranscription (nicsoft.web.alchess::
+    _read_physical_fen_once) ET par le bouton "Position de l'échiquier
+    physique" des Actions PENDANT une retranscription (issue #521, point 6) :
+    mêmes contrôles et mêmes messages d'erreur dans les deux cas, voir
+    validate_position ci-dessous. Centralisée ici (plutôt que dans
+    alchess.py) car `modes/` ne doit jamais être importé par un module
+    web, alors que l'inverse est permis (ARC-001) — alchess.py appelle
+    cette fonction, jamais l'inverse.
+
+    `turn` ("w"/"b") : trait à poser sur la position lue avant validation —
+    seule différence entre les deux appelants : l'écran de configuration
+    pose toujours "w" (limitation préexistante, hors périmètre ici) ; côté
+    bouton en cours de partie, le trait est demandé explicitement à
+    l'utilisateur puisque l'échiquier physique ne l'indique jamais.
+
+    Lecture seule, ouverture/fermeture d'une connexion temporaire (jamais
+    deux accès USB simultanés) — ne lève jamais d'exception : retourne
+    {"ok": True, "fen": "<placement> <turn> - - 0 1"} ou {"ok": False,
+    "invalid": bool, "message_key": str|None, "vars": dict|None}."""
+    if os.environ.get("ALCHESS_SKIP_BOARD") == "1":
+        return {"ok": False}
+    from nicsoft.niclink import hid_backend
+    if not hid_backend.check_physically_present():
+        return {"ok": False}
+    nl = None
+    try:
+        nl = create_board(virtual=False, logger_name="NicLink_retrans_read")
+        fen = ""
+        for _ in range(20):
+            fen = nl.current_fen
+            if fen:
+                break
+            time.sleep(0.1)
+        if not fen:
+            return {"ok": False}
+        placement = fen.strip().split()[0]
+        full_fen = f"{placement} {turn} - - 0 1"
+        from nicsoft.engine.position_editor import validate_position
+        ok, message_key, variables = validate_position(full_fen)
+        if ok:
+            return {"ok": True, "fen": full_fen}
+        return {"ok": False, "invalid": True, "message_key": message_key, "vars": variables}
+    except SystemExit as e:
+        # NicLinkManager.__init__ (driver.py) appelle sys.exit() — pas une
+        # exception normale — quand la connexion échoue ; SystemExit hérite
+        # de BaseException, jamais intercepté par un simple `except Exception`.
+        logger.info("read_physical_board_position : connexion impossible (%s)", e)
+        return {"ok": False}
+    except Exception as e:
+        logger.info("read_physical_board_position : échec (%s)", e)
+        return {"ok": False}
+    finally:
+        if nl is not None:
+            try:
+                nl.disconnect()
+            except Exception as e:
+                logger.debug(f"read_physical_board_position : déconnexion échouée : {e}")
 
 
 def _next_filepath(directory: pathlib.Path, base: str) -> pathlib.Path:
@@ -648,24 +714,82 @@ def run_retranscription(config: dict,
             return export_partie(moves_uci, white, black, date, event, final_result,
                                  start_fen, clocks, time_control, white_elo, black_elo, notes)
 
+    def _current_pgn() -> str:
+        """Texte PGN complet de la partie EN COURS (issue #521, point 5) —
+        MÊME construction d'en-têtes que `_export` ci-dessus, mais jamais de
+        fichier écrit ni de session terminée : résultat toujours "*" (la
+        partie n'est pas finie), sans `init_moves` (jamais choisis hors du
+        modal "Sauver et continuer", qui ne s'applique qu'à l'export réel)."""
+        if mode == "exercice":
+            headers = {"Event": nom or "Exercice", "CampSuggere": camp or "white"}
+            return _build_pgn(moves_uci, headers, start_fen)
+        clocks = [move_clocks.get(str(i)) for i in range(len(moves_uci))]
+        notes = [
+            format_arbiter_note(a["minutes"], a["color"]) if (a := arbiter_additions.get(str(i))) else None
+            for i in range(len(moves_uci))
+        ]
+        headers = {
+            "Event":  event or "?",
+            "Date":   date  or "????.??.??",
+            "White":  white,
+            "Black":  black,
+            "Result": "*",
+        }
+        if time_control:
+            headers["TimeControl"] = time_control
+        if white_elo:
+            headers["WhiteElo"] = white_elo
+        if black_elo:
+            headers["BlackElo"] = black_elo
+        return _build_pgn(moves_uci, headers, start_fen, clocks, notes)
+
     # État initial → frontend — "fen" est la position de DÉPART (avant tout
     # coup, y compris ceux déjà rejoués par une reprise de session) : le
     # frontend l'utilise pour initialiser son propre chess.js avant de
     # rejouer "moves" dessus (numérotation cohérente avec le FEN, #401).
+    def _send_init(cadence_error=None, bonus_error=None):
+        """Factorisé (issue #521, point 6) : même évènement "retranscription_init"
+        envoyé au vrai démarrage de la session ET après l'application d'une
+        nouvelle position physique en cours de partie (voir plus bas) — le
+        client réinitialise alors `_retransMoves`/`_retransChess`/l'échiquier
+        à partir de ces mêmes champs dans les deux cas, sans code dupliqué
+        côté frontend."""
+        send_event("retranscription_init", {
+            "mode": mode,
+            "white": white, "black": black,
+            "date": date, "event": event, "result": result,
+            "nom": nom, "camp_suggere": camp,
+            "moves": moves_uci,
+            "fen": start_board.fen(),
+            "move_clocks": move_clocks,
+            "arbiter_additions": arbiter_additions,
+            "cadence_error": cadence_error,
+            "bonus_error": bonus_error,
+        })
+
     web_server._app_state = "retrans_playing"
     send_event("app_state", {"state": "retrans_playing"})
-    send_event("retranscription_init", {
-        "mode": mode,
-        "white": white, "black": black,
-        "date": date, "event": event, "result": result,
-        "nom": nom, "camp_suggere": camp,
-        "moves": moves_uci,
-        "fen": start_board.fen(),
-        "move_clocks": move_clocks,
-        "arbiter_additions": arbiter_additions,
-        "cadence_error": cadence_error,
-        "bonus_error": bonus_error,
-    })
+    _send_init(cadence_error, bonus_error)
+
+    # Lecture de la position physique en cours de partie (issue #521, point
+    # 6) : lancée en arrière-plan (thread, comme alchess.py::
+    # _read_physical_fen_once) pour ne jamais bloquer cette boucle pendant
+    # les ~ jusqu'à 2s de connexion USB — le résultat transite par
+    # physical_read_queue plutôt qu'un send_event() direct depuis le thread,
+    # pour n'être appliqué qu'ICI, sur CE thread, jamais en concurrence avec
+    # le traitement d'un coup. physical_read_token change à chaque nouvelle
+    # demande ET à chaque coup joué (voir plus bas) : un résultat dont le
+    # jeton ne correspond plus au jeton courant est silencieusement ignoré
+    # — "un coup joué pendant la lecture annule son résultat" (un départ de
+    # l'écran, lui, arrête carrément cette boucle : le résultat n'est alors
+    # plus jamais consommé).
+    physical_read_queue: "queue.Queue[dict]" = queue.Queue()
+    physical_read_token = 0
+
+    def _do_physical_read(turn, token):
+        result = read_physical_board_position(turn)
+        result["token"] = token
+        physical_read_queue.put(result)
 
     # Boucle principale
     running = True
@@ -683,6 +807,7 @@ def run_retranscription(config: dict,
                     vb.game_board = board.copy()
                     moves_uci.append(uci)
                     _save()
+                    physical_read_token += 1  # invalide toute lecture physique en cours
                     color = "white" if board.turn == chess.BLACK else "black"
                     send_event("retranscription_move", {
                         "uci": uci, "san": san, "color": color,
@@ -702,12 +827,45 @@ def run_retranscription(config: dict,
             except Exception as e:
                 logger.warning(f"run_retranscription : traitement du coup virtuel {uci} échoué : {e}")
 
+        # Résultat d'une lecture physique en arrière-plan (issue #521, point
+        # 6) — jamais appliqué si son jeton ne correspond plus au jeton
+        # courant (coup joué ou nouvelle demande entre-temps, voir plus haut
+        # et le handler "retranscription_read_physical" ci-dessous).
+        try:
+            physical_result = physical_read_queue.get_nowait()
+        except queue.Empty:
+            physical_result = None
+        if physical_result is not None and physical_result.get("token") == physical_read_token:
+            if physical_result.get("ok"):
+                moves_uci = []
+                move_clocks = {}
+                arbiter_additions = {}
+                start_fen = physical_result["fen"]
+                start_board = chess.Board(start_fen)
+                board = start_board.copy()
+                vb.game_board = board.copy()
+                _save()
+                send_event("retranscription_physical_fen", {"ok": True})
+                _send_init()
+            else:
+                send_event("retranscription_physical_fen", {
+                    "ok": False,
+                    "invalid": physical_result.get("invalid", False),
+                    "message_key": physical_result.get("message_key"),
+                    "vars": physical_result.get("vars"),
+                })
+
         if action is None:
             continue
 
         atype = action.get("type", "")
 
-        if atype == "retranscription_undo":
+        if atype == "retranscription_read_physical":
+            physical_read_token += 1
+            turn = "b" if action.get("turn") == "b" else "w"
+            threading.Thread(target=_do_physical_read, args=(turn, physical_read_token), daemon=True).start()
+
+        elif atype == "retranscription_undo":
             if moves_uci:
                 removed_idx = len(moves_uci) - 1
                 moves_uci.pop()
@@ -798,6 +956,11 @@ def run_retranscription(config: dict,
             else:
                 path = preview_path_partie(white, black, event)
             send_event("retranscription_path_preview", {"path": path})
+
+        elif atype == "retranscription_copy_pgn":
+            # Issue #521, point 5 : copie du PGN complet SANS écrire de
+            # fichier ni terminer la session — voir _current_pgn ci-dessus.
+            send_event("retranscription_pgn_copie", {"pgn": _current_pgn()})
 
         elif atype == "retranscription_end":
             final_result = action.get("result", result)
