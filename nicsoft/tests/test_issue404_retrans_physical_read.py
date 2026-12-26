@@ -67,12 +67,14 @@ def _lire_physique(monkeypatch, fen_physique, present=True):
 # ── Lecture réussie (échiquier simulé) ───────────────────────────────────────
 
 def test_lecture_reussie_envoie_le_fen_et_deconnecte(monkeypatch):
+    # Rois/tours tous sur leur case de départ (issue #523, point 1) : les
+    # quatre roques sont désormais autorisés, jamais "-" par défaut.
     mock_send, mock_create, board = _lire_physique(
         monkeypatch, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR",
     )
     mock_create.assert_called_once()
     mock_send.assert_called_once_with("retrans_physical_fen", {
-        "ok": True, "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1",
+        "ok": True, "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     })
     assert board.disconnected is True
 

@@ -301,6 +301,30 @@ def _display_dir(filepath) -> str:
         return str(pathlib.Path(filepath).parent)
 
 
+def _compute_castling_rights(placement: str) -> str:
+    """Droits de roque déduits uniquement de la position du roi et de la
+    tour sur leur case de départ (issue #523, point 1) : l'échiquier
+    physique ne peut pas dire si une pièce a déjà bougé, donc chaque roque
+    (K/Q/k/q) est autorisé séparément dès que le roi ET la tour concernée
+    sont présents, de la bonne couleur, sur leur case de départ — sinon ce
+    roque précis reste interdit (roi/tour absents, ou une pièce adverse sur
+    la case de la tour). Retourne "-" si aucun des quatre roques n'est
+    possible."""
+    board = chess.Board(f"{placement} w - - 0 1")
+    rights = ""
+    if board.piece_at(chess.E1) == chess.Piece(chess.KING, chess.WHITE):
+        if board.piece_at(chess.H1) == chess.Piece(chess.ROOK, chess.WHITE):
+            rights += "K"
+        if board.piece_at(chess.A1) == chess.Piece(chess.ROOK, chess.WHITE):
+            rights += "Q"
+    if board.piece_at(chess.E8) == chess.Piece(chess.KING, chess.BLACK):
+        if board.piece_at(chess.H8) == chess.Piece(chess.ROOK, chess.BLACK):
+            rights += "k"
+        if board.piece_at(chess.A8) == chess.Piece(chess.ROOK, chess.BLACK):
+            rights += "q"
+    return rights or "-"
+
+
 def read_physical_board_position(turn: str = "w") -> dict:
     """Lecture ponctuelle de la position physique — réutilisée par l'écran
     de configuration de la retranscription (nicsoft.web.alchess::
@@ -318,9 +342,14 @@ def read_physical_board_position(turn: str = "w") -> dict:
     bouton en cours de partie, le trait est demandé explicitement à
     l'utilisateur puisque l'échiquier physique ne l'indique jamais.
 
+    Droits de roque (issue #523, point 1) : déduits de la position du
+    roi/de la tour sur leur case de départ, voir _compute_castling_rights()
+    ci-dessus — jamais "-" par défaut comme avant #523 (qui interdisait
+    systématiquement tout roque après une lecture physique).
+
     Lecture seule, ouverture/fermeture d'une connexion temporaire (jamais
     deux accès USB simultanés) — ne lève jamais d'exception : retourne
-    {"ok": True, "fen": "<placement> <turn> - - 0 1"} ou {"ok": False,
+    {"ok": True, "fen": "<placement> <turn> <roques> - 0 1"} ou {"ok": False,
     "invalid": bool, "message_key": str|None, "vars": dict|None}."""
     if os.environ.get("ALCHESS_SKIP_BOARD") == "1":
         return {"ok": False}
@@ -339,7 +368,8 @@ def read_physical_board_position(turn: str = "w") -> dict:
         if not fen:
             return {"ok": False}
         placement = fen.strip().split()[0]
-        full_fen = f"{placement} {turn} - - 0 1"
+        castling = _compute_castling_rights(placement)
+        full_fen = f"{placement} {turn} {castling} - 0 1"
         from nicsoft.engine.position_editor import validate_position
         ok, message_key, variables = validate_position(full_fen)
         if ok:

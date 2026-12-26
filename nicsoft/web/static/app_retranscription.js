@@ -372,6 +372,12 @@ function retransEnd(result) {
 
 let _rtFlipped = false;
 let _rtFlippedBuilt = null;
+// Issue #523, point 2 : mis à true juste avant le "retranscription_init"
+// qui suit une lecture physique RÉUSSIE en cours de partie (voir
+// socket.on("retranscription_physical_fen", ...) ci-dessous) — fait sauter
+// UNE SEULE fois le recalcul d'orientation de ce même handler, pour garder
+// l'orientation déjà choisie par Alain au lieu de la remettre à l'endroit.
+let _retransKeepOrientationNextInit = false;
 
 function _retransUpdatePlayerNames() {
   if (!_retransPlayerData) return;
@@ -448,9 +454,14 @@ function _retransGamePhysicalOverlay(titre, boutons) {
 
 function retransReadPhysicalMidGame() {
   const demanderTrait = () => {
+    // "Annuler" (issue #523, point 3) : ferme la fenêtre sans lancer de
+    // lecture ni rien changer à la partie — présent que des coups aient
+    // déjà été saisis ou non (contrairement à la confirmation de
+    // remplacement ci-dessous, qui ne s'affiche que si des coups existent).
     _retransGamePhysicalOverlay(t("retrans.physical.qui_a_le_trait"), [
       { label: t("config.color.blancs"), action: () => _retransGamePhysicalStart("w") },
       { label: t("config.color.noirs"),  action: () => _retransGamePhysicalStart("b") },
+      { label: t("common.annuler"), action: () => {} },
     ]);
   };
   if (_retransMoves.length > 0) {
@@ -484,7 +495,13 @@ socket.on("retranscription_physical_fen", (data) => {
     _retransGamePhysicalSetStatus("", false);
     // La position elle-même est appliquée par "retranscription_init"
     // (évènement séparé, envoyé juste après celui-ci par le serveur) —
-    // rien à faire ici de plus que d'effacer le statut "Lecture…".
+    // rien à faire ici de plus que d'effacer le statut "Lecture…". Issue
+    // #523, point 2 : garder l'orientation choisie (_rtFlipped) pour CE
+    // "retranscription_init"-là seulement — une lecture en cours de partie
+    // ne doit jamais remettre l'échiquier à l'endroit si Alain l'avait
+    // retourné. Une VRAIE nouvelle retranscription (pas ce chemin) garde,
+    // elle, son calcul habituel d'orientation.
+    _retransKeepOrientationNextInit = true;
   } else if (data && data.invalid) {
     _retransGamePhysicalSetStatus(t(data.message_key || "position_editor.err_fen_invalide", data.vars || {}), true);
   } else {
@@ -862,7 +879,13 @@ socket.on("retranscription_init", (data) => {
   _retransStartFullmove = parseInt(startParts[5], 10) || 1;
   _retransWhite = _localPlayerName(data.white, "config.blancs");
   _retransBlack = _localPlayerName(data.black, "config.noirs");
-  _rtFlipped = (data.mode === "exercice" && data.camp_suggere === "black");
+  if (_retransKeepOrientationNextInit) {
+    // Issue #523, point 2 : lecture physique réussie en cours de partie —
+    // garder l'orientation déjà choisie (_rtFlipped inchangé).
+    _retransKeepOrientationNextInit = false;
+  } else {
+    _rtFlipped = (data.mode === "exercice" && data.camp_suggere === "black");
+  }
   _rtFlippedBuilt = null;
   if (data.moves && data.moves.length) {
     data.moves.forEach(uci => {

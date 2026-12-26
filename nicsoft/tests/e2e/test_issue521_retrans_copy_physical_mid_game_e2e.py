@@ -144,14 +144,36 @@ def test_bouton_physique_actif_quand_echiquier_connecte(retrans_game_state):
 
 def test_sans_coup_saisi_demande_directement_le_trait(retrans_game_state):
     """Aucun coup joué : pas de confirmation d'effacement, directement le
-    choix du trait (rien à perdre)."""
+    choix du trait (rien à perdre). "Annuler" (issue #523, point 3) y est
+    présent malgré tout — fermer cette fenêtre sans rien faire doit
+    toujours être possible, coups déjà saisis ou non."""
     page = retrans_game_state
     page.evaluate("() => retransReadPhysicalMidGame()")
     page.wait_for_selector("#retrans-game-physical-overlay", state="visible", timeout=5000)
     blancs = page.evaluate("() => t('config.color.blancs')")
     assert page.locator(f"#retrans-game-physical-overlay button:has-text('{blancs}')").count() == 1
     annuler = page.evaluate("() => t('common.annuler')")
-    assert page.locator(f"#retrans-game-physical-overlay button:has-text('{annuler}')").count() == 0
+    assert page.locator(f"#retrans-game-physical-overlay button:has-text('{annuler}')").count() == 1
+
+
+def test_sans_coup_saisi_annuler_ferme_sans_rien_faire(retrans_game_state):
+    """Issue #523, point 3 : "Annuler" ferme la fenêtre, ne lance aucune
+    lecture et ne change rien à la partie — y compris sans coup déjà saisi."""
+    page = retrans_game_state
+    page.evaluate("""() => {
+        window.__actionsEnvoyees523 = [];
+        window.__sendActionAvant523 = window.sendAction;
+        window.sendAction = (a) => { window.__actionsEnvoyees523.push(a); window.__sendActionAvant523(a); };
+    }""")
+    page.evaluate("() => retransReadPhysicalMidGame()")
+    page.wait_for_selector("#retrans-game-physical-overlay", state="visible", timeout=5000)
+    annuler = page.evaluate("() => t('common.annuler')")
+    page.locator(f"#retrans-game-physical-overlay button:has-text('{annuler}')").click()
+    page.wait_for_selector("#retrans-game-physical-overlay", state="hidden", timeout=5000)
+    assert page.evaluate("() => _retransMoves.length") == 0
+    actions = page.evaluate("() => window.__actionsEnvoyees523")
+    assert actions == []
+    page.evaluate("() => { window.sendAction = window.__sendActionAvant523; }")
 
 
 def test_avec_coups_deja_saisis_confirme_avant_puis_demande_le_trait(retrans_game_state):
@@ -262,6 +284,50 @@ def test_position_appliquee_efface_le_statut_et_reinitialise_la_partie(retrans_g
                            arg=nouveau_fen, timeout=5000)
     assert page.evaluate("() => _retransMoves.length") == 0
     assert page.locator("#retrans-game-physical-status").inner_text() == ""
+
+
+# ── Orientation (issue #523, point 2) ───────────────────────────────────────
+
+def test_orientation_gardee_apres_lecture_physique_reussie(retrans_game_state):
+    """Si Alain a retourné l'échiquier de la retranscription, une lecture
+    physique réussie EN COURS DE PARTIE ne doit jamais le remettre à
+    l'endroit — l'orientation choisie est gardée."""
+    page = retrans_game_state
+    page.evaluate("() => retransFlip()")
+    assert page.evaluate("() => _rtFlipped") is True
+
+    page.evaluate("() => retransReadPhysicalMidGame()")
+    page.wait_for_selector("#retrans-game-physical-overlay", state="visible", timeout=5000)
+    blancs = page.evaluate("() => t('config.color.blancs')")
+    page.locator(f"#retrans-game-physical-overlay button:has-text('{blancs}')").click()
+
+    nouveau_fen = "4k3/8/8/8/8/8/8/3RK3 w - - 0 1"
+    _declencher_evenement_socket_client(page, "retranscription_physical_fen", {"ok": True})
+    _declencher_evenement_socket_client(page, "retranscription_init", {
+        "mode": "partie", "white": "Blancs", "black": "Noirs",
+        "moves": [], "fen": nouveau_fen,
+        "move_clocks": {}, "arbiter_additions": {},
+    })
+    page.wait_for_function("(fen) => _retransChess && _retransChess.fen().startsWith(fen.split(' ')[0])",
+                           arg=nouveau_fen, timeout=5000)
+    assert page.evaluate("() => _rtFlipped") is True
+
+
+def test_orientation_normale_a_une_vraie_nouvelle_retranscription(at_menu):
+    """Une VRAIE nouvelle retranscription (pas une lecture physique en
+    cours de partie) garde son orientation habituelle, même si la session
+    précédente avait été retournée."""
+    page = at_menu
+    _ouvrir_retranscription(page)
+    _demarrer_partie(page)
+    page.evaluate("() => retransFlip()")
+    assert page.evaluate("() => _rtFlipped") is True
+    _nettoyer(page)
+
+    _ouvrir_retranscription(page)
+    _demarrer_partie(page)
+    assert page.evaluate("() => _rtFlipped") is False
+    _nettoyer(page)
 
 
 def test_lecture_reelle_sans_echiquier_serveur_repond_sans_bloquer(retrans_game_state):
