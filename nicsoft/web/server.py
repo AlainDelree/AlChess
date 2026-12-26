@@ -16,6 +16,7 @@ import re
 import secrets
 import shutil
 import signal
+import stat
 import sys
 import threading
 from nicsoft.config import APP_DIR, DATA_DIR, ENGINES_DIR, GAMES_DIR, LOGS_DIR
@@ -53,15 +54,39 @@ SKIP_AUTO_ANALYSE = os.environ.get("ALCHESS_SKIP_AUTO_ANALYSE", "") == "1"
 SECRET_KEY_FILE = DATA_DIR / "secret_key.txt"
 
 
+def _restrict_secret_key_permissions() -> None:
+    """Ramène un secret_key.txt existant à 0600 s'il est trop ouvert
+    (SEC-012), sans jamais changer la clé qu'il contient. Sans effet sous
+    Windows (droits POSIX non pertinents, comportement inchangé). Un échec
+    (droits non modifiables) n'empêche jamais le démarrage : juste un
+    avertissement, AlChess démarre avec la même clé."""
+    if sys.platform == "win32":
+        return
+    try:
+        current_mode = stat.S_IMODE(os.stat(SECRET_KEY_FILE).st_mode)
+        if current_mode != 0o600:
+            os.chmod(SECRET_KEY_FILE, 0o600)
+    except OSError as e:
+        logger.warning(f"[WEB] Impossible de restreindre les droits de {SECRET_KEY_FILE} : {e}. Démarrage avec la clé existante.")
+
+
 def _get_or_create_secret_key() -> str:
     try:
         if SECRET_KEY_FILE.exists():
             key = SECRET_KEY_FILE.read_text(encoding="utf-8").strip()
             if key:
+                _restrict_secret_key_permissions()
                 return key
         DATA_DIR.mkdir(parents=True, exist_ok=True)
+        # Créé d'emblée en 0600 (SEC-012 : contient la clé secrète Flask)
+        # — le mode passé à os.open n'est jamais élargi par l'umask (qui
+        # ne fait que retirer des bits), donc toujours 0600 même sous un
+        # umask permissif. Sans effet réel sous Windows (droits POSIX non
+        # pertinents) mais n'y échoue pas non plus.
         key = secrets.token_hex(32)
-        SECRET_KEY_FILE.write_text(key, encoding="utf-8")
+        fd = os.open(SECRET_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(key)
         return key
     except OSError as e:
         logger.warning(f"[WEB] Impossible de lire/écrire {SECRET_KEY_FILE} : {e}. Clé générée en mémoire uniquement.")

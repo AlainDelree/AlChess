@@ -13,6 +13,7 @@ délèguent la lecture/fusion JSON à read_json_with_defaults() ci-dessous.
 import json
 import logging
 import os
+import tempfile
 
 from pathlib import Path
 
@@ -160,13 +161,44 @@ def save_config(data: dict) -> dict:
     Fusionne `data` avec la config existante et l'écrit sur disque.
     Écriture atomique (fichier temporaire + os.replace) pour éviter
     la corruption de config.json en cas de crash pendant l'écriture.
+
+    config.json contient des secrets (jeton Lichess, clé LLM — SEC-012) :
+    le temporaire est créé par tempfile.mkstemp(), qui le rend lisible et
+    modifiable seulement par son propriétaire DÈS sa création, sans
+    dépendre de l'umask (donc sans jamais passer par des droits trop
+    larges, même un instant) ; os.replace conserve ces droits sur
+    config.json lui-même, qui finit donc toujours à 0600 — y compris un
+    config.json préexistant aux droits trop larges, ramené à 0600 dès ce
+    prochain enregistrement. Sous Windows, ces droits n'ont pas le même
+    sens mais rien ne casse (mkstemp/os.replace fonctionnent normalement).
     """
     merged = {**load_config(), **data}
 
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tmp_path = CONFIG_FILE.with_suffix(".json.tmp")
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(merged, f, indent=2, ensure_ascii=False)
-    os.replace(tmp_path, CONFIG_FILE)
+    # CONFIG_FILE.parent (pas DATA_DIR) : certains tests remplacent
+    # seulement CONFIG_FILE (monkeypatch), pas DATA_DIR — le temporaire
+    # doit rester dans le même dossier que la destination pour qu'os.replace
+    # reste atomique (même système de fichiers).
+    config_dir = CONFIG_FILE.parent
+    config_dir.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=config_dir, prefix=f".{CONFIG_FILE.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(merged, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_name, CONFIG_FILE)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+    # Résidu d'un ancien temporaire à nom fixe (avant #524, ex. après un
+    # plantage) : peut contenir des secrets, ne doit pas survivre à un
+    # enregistrement réussi. N'affecte jamais l'enregistrement lui-même,
+    # déjà fait au-dessus avec un nom de temporaire propre à cet appel.
+    try:
+        CONFIG_FILE.with_suffix(".json.tmp").unlink()
+    except OSError:
+        pass
 
     return merged
