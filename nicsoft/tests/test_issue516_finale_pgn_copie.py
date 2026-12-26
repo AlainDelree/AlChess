@@ -288,11 +288,14 @@ def test_coup_fautif_commente_sans_nouveau_calcul():
     partie.dernier_coup_du = partie.coup_du[-1]
     session = {"partie": partie, "demo": None, "repetition": None}
     pgn = finales_launcher._construire_pgn_copie(session, "Coup fautif")
-    assert "Kf1" in pgn and "Gaffe" in pgn
+    assert "Il fallait Kf1" in pgn and "gaffe" in pgn
     game, board = _relire(pgn)
     assert board.fen() == partie.board.fen()
     premier_coup = game.variations[0]
-    assert premier_coup.comment == "Kf1 — Gaffe"
+    # Issue #518, partie C, point 7 : texte lisible hors d'AlChess —
+    # « { Kf1 — Gaffe } » (ancien format, se lisait mal) devient
+    # « { Il fallait Kf1 (gaffe) } ».
+    assert premier_coup.comment == "Il fallait Kf1 (gaffe)"
 
 
 # ── Aucun coup joué : rien à copier (bouton grisé côté écran) ───────────
@@ -349,7 +352,7 @@ def test_action_finale_copier_pgn_emet_finale_pgn_copie():
         "indice": None, "entree": {"fen": partie.fen_depart, "camp_alain": "blancs"},
         "jouer_fn": _jamais_appele, "jouer_fn_adversaire": _jamais_appele,
         "juger_coup_fn": lambda fen, move: None, "lignes_demo": [], "ligne_pref": [None],
-        "verdict_coord": None,
+        "verdict_coord": None, "erreur_coord": None,
     }
     backend = _FakeBackend()
     ihm_port.register_backend(backend)

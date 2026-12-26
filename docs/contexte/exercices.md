@@ -178,6 +178,11 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes statisti
   qui exige toutes les lignes du même groupe (comme le bouton 📁 Ranger côté
   client). Titre du Drill : `drill_sousgroupe_unique()` ajoute le nom du
   sous-groupe après celui du groupe si toutes les lignes en viennent.
+  `apply_sousgroupes()` ignore (avec un avertissement journalisé) une
+  entrée abîmée de `mes_lignes_sousgroupes.json` — texte/liste au lieu
+  d'un objet, ou `"sousgroupe"` qui n'est pas un texte — plutôt que de
+  planter tout le chargement de « Mes lignes » (issue #518, point 8) ;
+  la ligne correspondante retombe simplement sur « non rangée ».
 - **Nom d'une ligne** (champ facultatif `titre`, issue #517) : lu depuis
   l'en-tête PGN `[Variation "..."]` par `_parse_pgn_content` (import_lignes.py,
   web ET CLI) — absent/vide/"?" => pas de champ. Affiché par `_exLigneLabel()`

@@ -2931,6 +2931,14 @@
            toujours (issue #496, point 15). -->
       <h3 class="finale-section-title" data-i18n="finales.h2.aides">Aides</h3>
 
+      <!-- Issue #518, partie A, point 3 : liste défilante en interne (même
+           convention que .finale-moves-list ci-dessus) — le passage de 4 à 6
+           cases peut dépasser la hauteur disponible à 1366×768 ; "Aides"
+           cède alors la place en premier (flex-shrink très supérieur à celui
+           de .finale-card-jeu, voir .finale-col-right/.finale-card-aides
+           plus bas) plutôt que de chevaucher la carte "jeu" en dessous.
+           Le titre "Aides" ci-dessus reste toujours visible, hors défilement. -->
+      <div class="finale-aides-list">
       <div class="finale-aide-item">
         <label class="menu-card-chk-label">
           <input type="checkbox" id="finale-playing-hachures" onchange="finaleSaveHachuresPref(this.checked)">
@@ -2981,6 +2989,7 @@
         </label>
         <p class="finale-aide-desc" data-i18n="finales.signaler_erreurs_desc">Après un coup qui fait baisser le résultat, un message le dit sans montrer le bon coup.</p>
         <p id="finale-signaler-erreurs-raison" class="finale-aide-desc" style="display:none;" data-i18n="finales.signaler_erreurs_desc_grisee">Ne fonctionne qu'en partie libre (Alain joue librement).</p>
+      </div>
       </div>
     </div>
   </div>

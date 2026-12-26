@@ -163,6 +163,67 @@ def test_changement_de_groupe_invalide_le_rangement(isole_sousgroupes):
     assert lignes_retour[0]["sousgroupe"] == "Italienne"
 
 
+# ── Entrée abîmée dans "lignes" (issue #518, point 8) ───────────────────────
+
+def test_entree_abimee_texte_ignoree_autres_lignes_ok(isole_sousgroupes, caplog):
+    """Une seule entrée abîmée (un texte au lieu d'un objet) ne doit plus
+    faire planter apply_sousgroupes ni empêcher le chargement des autres
+    lignes — elle retombe sur "non rangée", avec un avertissement."""
+    sg.set_sousgroupe([_ligne("a", "Groupe", source="bonne.pgn")], ["a"], "Italienne")
+    data = sg.load_sousgroupes()
+    data["lignes"]["abimee.pgn"] = "pas un objet"
+    sg.save_sousgroupes(data)
+
+    lignes = [_ligne("a", "Groupe", source="bonne.pgn"), _ligne("b", "Groupe", source="abimee.pgn")]
+    with caplog.at_level(logging.WARNING, logger="NL exercices.sousgroupes"):
+        sg.apply_sousgroupes(lignes)
+    assert lignes[0]["sousgroupe"] == "Italienne"
+    assert lignes[1]["sousgroupe"] is None
+    assert any("abîmée" in r.message for r in caplog.records)
+
+
+def test_entree_abimee_liste_ignoree(isole_sousgroupes):
+    data = sg.load_sousgroupes()
+    data["lignes"]["abimee.pgn"] = ["pas", "un", "objet"]
+    sg.save_sousgroupes(data)
+    lignes = [_ligne("a", "Groupe", source="abimee.pgn")]
+    sg.apply_sousgroupes(lignes)  # ne lève pas
+    assert lignes[0]["sousgroupe"] is None
+
+
+def test_sousgroupe_abime_pas_un_texte_ignore(isole_sousgroupes, caplog):
+    """"sousgroupe" lui-même abîmé (une liste au lieu d'un texte) : même
+    traitement — ligne ignorée (non rangée), avertissement, rien ne plante."""
+    data = sg.load_sousgroupes()
+    data["lignes"]["x.pgn"] = {"groupe": "Groupe", "sousgroupe": ["pas", "un", "texte"]}
+    sg.save_sousgroupes(data)
+    lignes = [_ligne("a", "Groupe", source="x.pgn")]
+    with caplog.at_level(logging.WARNING, logger="NL exercices.sousgroupes"):
+        sg.apply_sousgroupes(lignes)
+    assert lignes[0]["sousgroupe"] is None
+    assert any("abîmé" in r.message for r in caplog.records)
+
+
+def test_entree_abimee_et_sousgroupe_abime_melanges_avec_entrees_valides(isole_sousgroupes):
+    """Plusieurs entrées abîmées de natures différentes, mélangées à des
+    entrées valides dans le même fichier : seules les valides survivent."""
+    sg.set_sousgroupe([_ligne("a", "Groupe", source="bonne.pgn")], ["a"], "Italienne")
+    data = sg.load_sousgroupes()
+    data["lignes"]["abimee1.pgn"] = "texte"
+    data["lignes"]["abimee2.pgn"] = {"groupe": "Groupe", "sousgroupe": 42}
+    sg.save_sousgroupes(data)
+
+    lignes = [
+        _ligne("a", "Groupe", source="bonne.pgn"),
+        _ligne("b", "Groupe", source="abimee1.pgn"),
+        _ligne("c", "Groupe", source="abimee2.pgn"),
+    ]
+    sg.apply_sousgroupes(lignes)  # ne lève pas
+    assert lignes[0]["sousgroupe"] == "Italienne"
+    assert lignes[1]["sousgroupe"] is None
+    assert lignes[2]["sousgroupe"] is None
+
+
 # ── Fichier absent ou abîmé ──────────────────────────────────────────────────
 
 def test_fichier_absent_aucun_sousgroupe(isole_sousgroupes):

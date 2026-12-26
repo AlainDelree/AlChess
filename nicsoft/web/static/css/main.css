@@ -1873,10 +1873,40 @@
    interne). Tous les autres enfants directs (boutons/titre/messages/
    panneaux, voir règle juste en dessous) gardent leur taille naturelle,
    jamais compressés — seule la liste des coups cède de la place. "Aides"
-   garde sa taille naturelle (flex-shrink:0, jamais comprimée). */
+   garde sa taille naturelle dans CETTE résolution flex (flex-shrink:0,
+   inchangé depuis #501/#503) : un essai de la faire céder ici, via
+   flex-shrink, a été abandonné — son résultat dépend du calcul de
+   répartition de TOUT .finale-col-right, qui inclut la taille hypothétique
+   de "jeu" (donc, indirectement, le nombre de coups/la longueur du
+   commentaire de démonstration affichés À CET INSTANT) : la liste des coups
+   recommençait à varier avec son propre contenu, ce que l'issue #498/#503
+   interdit explicitement (`.finale-moves-list` ne doit dépendre QUE de
+   l'étape et de la résolution, jamais du contenu affiché, voir
+   test_issue498_finale_layout_e2e.py). "Aides" cède donc sa place par un
+   PLAFOND indépendant (.finale-aides-list ci-dessous, max-height en rem
+   purs — jamais une fonction de .finale-card-jeu), qui ne consulte JAMAIS
+   la taille réelle de "jeu" : le résultat du partage entre "jeu" et "Aides"
+   redevient une fonction de la seule résolution (comme avant #518), "Aides"
+   perdant seulement, quand la fenêtre est trop petite, l'affichage simultané
+   de ses 6 cases (liste interne défilante) plutôt que l'échiquier ou la
+   liste des coups. */
 .finale-card-jeu { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .finale-card-jeu > *:not(.finale-moves-list) { flex-shrink: 0; }
-.finale-card-aides { flex-shrink: 0; }
+.finale-card-aides { display: flex; flex-direction: column; flex-shrink: 0; }
+.finale-card-aides > *:not(.finale-aides-list) { flex-shrink: 0; }
+/* Plafond mesuré en navigateur réel (1366×768/1912×958/2490×1290, fr/de) :
+   19.6rem est le plancher constaté de .finale-card-jeu (fixe en rem d'une
+   résolution à l'autre, .finale-col-right étant lui-même construit en rem
+   purs — seule .finale-moves-list y varie, entre son plancher de 3rem et sa
+   taille en partie libre) ; 5.75rem/1rem reprennent .finale-col-right/le
+   gap ci-dessus ; 3.65rem couvre ce qui, dans .finale-card-aides, N'EST PAS
+   .finale-aides-list (titre "Aides" + sa marge + le padding de la carte,
+   lui aussi constant en rem) — sans cette dernière soustraction, la carte
+   déborde de l'exacte hauteur de ce titre/padding (mesuré, ne pas omettre).
+   Au-delà, .finale-aides-list défile en interne (jamais .finale-card-jeu ni
+   l'échiquier) — n'a d'effet qu'à 1366×768/1912×958 ; à 2490×1290 les 6
+   cases tiennent sans défiler. */
+.finale-aides-list { max-height: calc(100vh - 5.75rem - 19.6rem - 1rem - 3.65rem); min-height: 3rem; overflow-y: auto; }
 /* Padding réduit (issue #501, point 3/4) — dernier appoint pour que la
    carte "Aides" reste entièrement visible à 1366×768 en démonstration/
    résumé de fin de ligne (étapes les plus hautes), sans toucher le

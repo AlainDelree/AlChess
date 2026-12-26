@@ -789,6 +789,17 @@ def _open_finales_onglets(page):
         timeout=10000,
     )
 
+    # Issue #518, partie A, point 3 : les deux aides « Montrer le résultat »/
+    # « Signaler mes erreurs » n'existent JAMAIS pour une finale de la
+    # BIBLIOTHÈQUE ("id" présent dans l'entrée) — masquées ici, contrairement
+    # au scénario `finale_np` (position posée/importée/tirée) ci-dessous.
+    assert page.evaluate(
+        "() => document.getElementById('finale-aide-montrer-resultat').style.display"
+    ) == "none"
+    assert page.evaluate(
+        "() => document.getElementById('finale-aide-signaler-erreurs').style.display"
+    ) == "none"
+
     # L'entrée de départ ("roi_pion_colonne_e") a le trait aux Noirs dans sa
     # FEN alors qu'Alain joue les Blancs — l'adversaire (faux moteur) répond
     # donc toujours en premier. Attendre que ce soit au tour d'Alain avant de
@@ -1855,6 +1866,36 @@ def _open_finale_np_tirage_onglets(page):
     assert page.evaluate("() => document.getElementById('finale-tirage-btns').style.display") != "none"
     titre = page.evaluate("() => document.getElementById('finale-playing-titre').textContent")
     assert "Stockfish" in titre, titre
+
+    # Issue #518, partie A, point 1 : « Montrer le résultat » s'applique
+    # aussi à une position TIRÉE (aides_resultat_dispo vrai, "id" absent de
+    # l'entrée construite par launch_finale_tirage, comme pour une position
+    # posée/importée) — les deux cases sont visibles ici, et décocher
+    # « Montrer le résultat » retire l'objectif (« — gagnante »/etc.) du
+    # titre, qui le reprend aussitôt une fois recochée.
+    assert page.evaluate(
+        "() => document.getElementById('finale-aide-montrer-resultat').style.display"
+    ) != "none"
+    assert page.evaluate(
+        "() => document.getElementById('finale-aide-signaler-erreurs').style.display"
+    ) != "none"
+    assert page.locator("#finale-playing-montrer-resultat").is_checked()
+    assert "—" in titre  # objectif présent par défaut (case cochée)
+    page.locator("#finale-playing-montrer-resultat").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-playing-montrer-resultat').checked === false",
+        timeout=5000,
+    )
+    titre_masque = page.evaluate("() => document.getElementById('finale-playing-titre').textContent")
+    assert "—" not in titre_masque, titre_masque
+    assert "Stockfish" in titre_masque
+    page.locator("#finale-playing-montrer-resultat").click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-playing-montrer-resultat').checked === true",
+        timeout=5000,
+    )
+    titre_revenu = page.evaluate("() => document.getElementById('finale-playing-titre').textContent")
+    assert "—" in titre_revenu, titre_revenu
 
     # Issue #516, partie A : le bouton « Copier » suit exactement le nombre
     # de coups déjà affichés, y compris à l'étape « Position au hasard »

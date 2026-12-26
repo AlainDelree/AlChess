@@ -2042,9 +2042,20 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
                     return None
                 return engine.evaluate(board)
 
-            verdict = finale_verdict_estime.verdict_estime_pour_alain(
-                entree["fen"], entree["camp_alain"], _evaluer_fn,
-            )
+            # Jamais laissé crasher ce fil (même principe que
+            # _NpVerdictCoordinator._calculer, finale_np.py) : un échec
+            # imprévu (réseau, tables, moteur) doit se traduire par "aucun
+            # résultat affiché", jamais par un message d'erreur ni un fil
+            # mort qui n'enverrait jamais "finale_resultat_depart".
+            try:
+                verdict = finale_verdict_estime.verdict_estime_pour_alain(
+                    entree["fen"], entree["camp_alain"], _evaluer_fn,
+                )
+            except Exception:
+                logger.warning(
+                    "[FINALES] Verdict de la position de départ indisponible", exc_info=True,
+                )
+                verdict = None
             if generation == _current_finale_generation():
                 send_event("finale_resultat_depart", {"resultat_depart": verdict})
 
