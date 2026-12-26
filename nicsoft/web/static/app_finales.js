@@ -43,6 +43,16 @@ let _finaleSignalerErreurs    = false;
 let _finaleAidesResultatDispo = false;
 let _finaleTitreBase          = "";    // titre SANS le résultat (nom/"Position posée"/etc.) — jamais réécrit après le lancement
 let _finaleResultatDepart     = null;  // {type, resultat, cp, source} reçu via "finale_resultat_depart", ou null tant qu'il n'est pas prêt/pas pertinent
+// Issue #522 : retournement MANUEL de l'affichage (bouton « ⇅ ») — signifie
+// littéralement « mon camp est en haut », jamais envoyé au serveur (le camp
+// d'Alain/le trait/la partie/« Camps inversés » ne changent pas). Persiste
+// pendant toute la session (coups joués, « Reprendre mon coup », changement
+// d'étape, « Recommencer l'étape », « Autre position », « Camps inversés » —
+// _finaleBoardFlipped, recalculé à CHAQUE "finale_etat" depuis _finaleCampAlain,
+// en tient compte à chaque fois, voir _finaleComputeBoardFlipped ci-dessous) —
+// remis à false SEULEMENT par finaleInitPlaying (autre finale choisie, ou
+// rechargement de page, qui ré-émet le même "app_state").
+let _finaleManualFlip = false;
 
 // Issue #513, point 7 : texte du titre d'une position TIRÉE — fonction PURE
 // (jamais de lecture/écriture d'état), appelée à la fois par
@@ -180,7 +190,13 @@ function finaleToggleMontrerResultat(checked) {
 // Case décochée : aucun calcul côté serveur (relu FRAIS à chaque coup
 // d'Alain, voir core/game_manager_modes/finales.py) — masque tout de
 // suite un message déjà affiché, sans attendre le prochain "finale_etat"
-// (même esprit que finaleToggleIndice/finaleToggleCoupDu).
+// (même esprit que finaleToggleIndice/finaleToggleCoupDu). Issue #522,
+// partie 5 : envoie en plus une action dédiée — sans elle, le message déjà
+// mémorisé côté serveur (session["erreur_signalee"]) réapparaîtrait au
+// prochain "finale_etat" (ex. la réponse d'un calcul encore en vol), et
+// resterait affiché après un rechargement de page (qui rejoue le dernier
+// "finale_etat" mémorisé par server.py) — jamais réglé par "config_save"
+// seul, qui ne fait que persister la préférence.
 function finaleToggleSignalerErreurs(checked) {
   _finaleSignalerErreurs = !!checked;
   socket.emit("config_save", { finales_signaler_erreurs: _finaleSignalerErreurs });
@@ -188,6 +204,7 @@ function finaleToggleSignalerErreurs(checked) {
     const erreurEl = document.getElementById("finale-erreur-signalee");
     if (erreurEl) { erreurEl.style.display = "none"; erreurEl.textContent = ""; }
   }
+  sendAction({ type: "finale_signaler_erreurs_toggle", value: _finaleSignalerErreurs });
 }
 
 // Verdict de la position de DÉPART (point 1), calculé en arrière-plan par
@@ -407,6 +424,90 @@ function finaleBuildBoard() {
   }
 }
 
+// Issue #522 : orientation RÉELLEMENT affichée — le camp d'Alain
+// (_finaleCampAlain, lu depuis "finale_etat") combiné au retournement
+// manuel (_finaleManualFlip, "mon camp est en haut") — jamais l'inverse :
+// si le camp d'Alain change (ex. "Camps inversés"), un retournement déjà
+// actif continue de signifier "mon camp en haut" sur le NOUVEAU camp.
+function _finaleComputeBoardFlipped() {
+  const natural = orientationIsFlipped(_finaleCampAlain === "b" ? "black" : "white");
+  return _finaleManualFlip ? !natural : natural;
+}
+
+// Noms "Vous"/"Ordinateur" + petit pion de la couleur du camp de chacun —
+// suivent le retournement (_finaleManualFlip, "mon camp en haut") ET le
+// camp d'Alain (corrige le pion figé noir en haut/blanc en bas, faux dès
+// qu'Alain jouait les Noirs, même sans aucun retournement). Appelée par
+// socket.on("finale_etat") ET par finaleFlipBoard ci-dessous.
+function _finaleRenderPlayerLabels() {
+  const alainEnHaut = _finaleManualFlip;
+  const alainPawn = _finaleCampAlain === "b" ? "♟" : "♙";
+  const ordiPawn  = _finaleCampAlain === "b" ? "♙" : "♟";
+  const top        = document.getElementById("finale-player-top");
+  const bottom     = document.getElementById("finale-player-bottom");
+  const topPawn    = document.getElementById("finale-player-top-pawn");
+  const bottomPawn = document.getElementById("finale-player-bottom-pawn");
+  if (top)       top.textContent    = t(alainEnHaut ? "finales.label.vous" : "finales.label.ordinateur");
+  if (bottom)    bottom.textContent = t(alainEnHaut ? "finales.label.ordinateur" : "finales.label.vous");
+  if (topPawn)    topPawn.textContent    = alainEnHaut ? alainPawn : ordiPawn;
+  if (bottomPawn) bottomPawn.textContent = alainEnHaut ? ordiPawn  : alainPawn;
+  const flipBtn = document.getElementById("finale-btn-flip");
+  if (flipBtn) flipBtn.title = t(_finaleBoardFlipped ? "game.flip_blancs" : "game.flip_noirs");
+}
+
+// Bouton « ⇅ » (issue #522) : retournement d'AFFICHAGE seul — jamais de
+// coup, jamais d'envoi au serveur, le camp d'Alain/le trait/la partie/
+// "Camps inversés" ne changent pas. Une pièce sélectionnée au moment du
+// clic est annulée proprement (sans marque ni sélection fantôme) plutôt
+// que risquée sur la case désormais visuellement différente. Les cases
+// portent toujours la même coordonnée ABSOLUE (file-rank, jamais la
+// position visuelle) : même principe que laboFlipBoard (app_labo.js) —
+// capture des marques déjà posées avant reconstruction du plateau (par
+// coordonnée), restaurées après, pour que hachures/dernier coup/indice/
+// coup fautif restent sur leurs cases (point 3) — l'indice n'étant jamais
+// mémorisé ailleurs, le perdre ici serait définitif (ne peut pas être
+// redemandé).
+function finaleFlipBoard() {
+  _virtClearBoardHighlights("finale-board");
+  _virtSelected   = null;
+  _virtLegalDests = [];
+
+  const snapshot = {};
+  for (let rank = 0; rank <= 7; rank++) {
+    for (let file = 0; file <= 7; file++) {
+      const id = `${file}-${rank}`;
+      const sq = document.getElementById(`finale-sq-${id}`);
+      if (sq) {
+        snapshot[id] = {
+          html: sq.innerHTML,
+          hachure:     sq.classList.contains("finale-hachure"),
+          indice:      sq.classList.contains("finale-indice"),
+          coupDu:      sq.classList.contains("finale-coup-du"),
+          dernierCoup: sq.classList.contains("finale-dernier-coup"),
+        };
+      }
+    }
+  }
+
+  _finaleManualFlip   = !_finaleManualFlip;
+  _finaleBoardFlipped = _finaleComputeBoardFlipped();
+  _finaleBoardBuilt   = null; // force la reconstruction (nouvel ordre des cases)
+  finaleBuildBoard();
+
+  for (const id in snapshot) {
+    const sq = document.getElementById(`finale-sq-${id}`);
+    if (!sq) continue;
+    const s = snapshot[id];
+    sq.innerHTML = s.html;
+    if (s.hachure)     sq.classList.add("finale-hachure");
+    if (s.indice)      sq.classList.add("finale-indice");
+    if (s.coupDu)      sq.classList.add("finale-coup-du");
+    if (s.dernierCoup) sq.classList.add("finale-dernier-coup");
+  }
+
+  _finaleRenderPlayerLabels();
+}
+
 function finaleRenderBoard(fen) {
   finaleBuildBoard();
   const grid = fenToBoard(fen);
@@ -521,6 +622,10 @@ function finaleInitPlaying(data) {
   _finaleLastEtat = null;
   _finaleEnReflexion = false;
   _finaleEtape = null;
+  // Issue #522, point 4 : le retournement manuel ne survit ni à une autre
+  // finale choisie, ni à un rechargement de page — les deux déclenchent cet
+  // appel (voir docstring ci-dessus), jamais "finale_etat" seul.
+  _finaleManualFlip = false;
   const navWrap = document.getElementById("finale-demo-nav");
   if (navWrap) navWrap.style.display = "none";
   const ligneMenu = document.getElementById("finale-ligne-menu");
@@ -1253,7 +1358,11 @@ socket.on("finale_etat", (data) => {
   _finaleLastEtat = data;
   _finaleEnReflexion = !!data.reflexion;
   _finaleCampAlain = data.camp_alain === "noirs" ? "b" : "w";
-  _finaleBoardFlipped = orientationIsFlipped(data.camp_alain === "noirs" ? "black" : "white");
+  // Issue #522 : tient compte du retournement manuel éventuel
+  // (_finaleManualFlip, persistant pour la session) — jamais recalculé "à
+  // nu" comme avant cette issue, ce qui annulait le choix d'Alain au coup
+  // suivant.
+  _finaleBoardFlipped = _finaleComputeBoardFlipped();
 
   const enPartieLibre = data.etape === "partie_libre";
   const enHasard = data.etape === "position_hasard";
@@ -1396,10 +1505,10 @@ socket.on("finale_etat", (data) => {
   finaleRenderCinquanteCoups(data.cinquante_coups);
   if (_virtualMode) _virtSyncChess(data.fen);
 
-  const top    = document.getElementById("finale-player-top");
-  const bottom = document.getElementById("finale-player-bottom");
-  if (top)    top.textContent    = t("finales.label.ordinateur");
-  if (bottom) bottom.textContent = t("finales.label.vous");
+  // Issue #522 : noms + petit pion suivent désormais le retournement ET le
+  // camp d'Alain (voir _finaleRenderPlayerLabels) — jamais plus figés
+  // "Ordinateur" en haut/"Vous" en bas.
+  _finaleRenderPlayerLabels();
 
   // Coup d'Alain envoyé, réponse de l'ordinateur pas encore arrivée (#482,
   // point A) : indicateur discret + "Reprendre mon coup" inactif — le

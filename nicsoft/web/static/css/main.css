@@ -2329,6 +2329,18 @@
 
 .game-btn-flip { background: none; border:none; color: #3a5a7a; cursor: pointer; font-size: 0.8rem; padding: 0.125rem 0.375rem; margin-left: auto; opacity: 0.6; transition: opacity 0.2s; }
 .game-btn-flip:hover { opacity: 1; }
+/* Issue #522 : bouton « ⇅ » des Finales — .pos-init-label (bottom) n'est
+   PAS étirée à la largeur de l'échiquier (centrée sous lui, comme
+   #screen-pos-init, voir interface.md) : un .game-btn-flip normal en
+   flex (margin-left:auto) élargirait donc cette rangée et la recentrerait,
+   déplaçant le pion/le nom qui la précèdent — interdit par l'issue. Bouton
+   sorti du flux (position:absolute, ancré au nom via .pos-init-label en
+   position:relative) : la largeur de .pos-init-label pour le centrage ne
+   compte donc que le pion+le nom, exactement comme avant son ajout. */
+.pos-init-label.finale-player-row-bottom { position: relative; }
+.pos-init-label.finale-player-row-bottom .game-btn-flip {
+  position: absolute; left: 100%; top: 50%; margin-left: 0.5rem; transform: translateY(-50%);
+}
 
 .game-subtitle-text { color: #445; margin-bottom: 0.875rem; font-size: 0.9rem; }
 .game-pause-row { align-items: center; gap: 0.625rem; }

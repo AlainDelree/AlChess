@@ -131,6 +131,44 @@ def test_resultat_fin_partie_en_cours_none():
     assert fse.resultat_sur_fin_partie(board) is None
 
 
+# ── resultat_sur_fin_partie — issue #522 : 75 coups, jamais 50 ─────────────
+# La partie elle-même (finale_partie.py) continue jusqu'au 75e coup — Alain
+# ne peut jamais réclamer la nulle des 50 coups. can_claim_fifty_moves()
+# (comportement d'avant cette issue) déclenchait pourtant une "nulle" dès le
+# 50e coup (halfmove_clock >= 100), signalant à tort un coup correct en
+# position gagnante comme une erreur à chaque coup du 50e au 75e.
+
+def test_resultat_fin_partie_cinquante_coups_jamais_nulle():
+    board = chess.Board("4k3/8/8/8/4K3/8/8/4R3 w - - 100 60")  # 50 coups complets
+    assert board.can_claim_fifty_moves()
+    assert not board.is_seventyfive_moves()
+    assert fse.resultat_sur_fin_partie(board) is None
+
+
+@pytest.mark.parametrize("halfmove_clock", [98, 99, 120, 148])
+def test_resultat_fin_partie_sous_75_coups_jamais_nulle(halfmove_clock):
+    board = chess.Board(f"4k3/8/8/8/4K3/8/8/4R3 w - - {halfmove_clock} 90")
+    assert not board.is_seventyfive_moves()
+    assert fse.resultat_sur_fin_partie(board) is None
+
+
+def test_resultat_fin_partie_75_coups_nulle():
+    board = chess.Board("4k3/8/8/8/4K3/8/8/4R3 w - - 150 90")
+    assert board.is_seventyfive_moves()
+    assert fse.resultat_sur_fin_partie(board) == "nulle"
+
+
+@pytest.mark.parametrize("halfmove_clock", [98, 99, 120, 148])
+def test_juger_erreur_coup_gagnant_sous_75_coups_jamais_signale(monkeypatch, halfmove_clock):
+    # Issue #522 : un coup correct (qui garde "gagnant") dans une position
+    # gagnante ne doit jamais être signalé comme une erreur entre le 50e et
+    # le 75e coup, quel que soit le compteur de demi-coups exact.
+    _mock_verdict_local(monkeypatch, "gagnant", "gagnant")
+    avant = chess.Board("4k3/8/8/8/4K3/8/8/4R3 w - - 0 1")
+    apres = chess.Board(f"4k3/8/8/8/3K4/8/8/4R3 b - - {halfmove_clock} 1")
+    assert fse.juger_erreur_alain(avant, apres, BLANCS, None) is None
+
+
 # ── juger_erreur_alain — tables locales (comparaison exacte) ───────────────
 # verdict_local_pour_alain mocké (voir _mock_verdict_local) : la position
 # d'APRÈS n'étant jamais une fin de partie ici, les DEUX appels ont lieu

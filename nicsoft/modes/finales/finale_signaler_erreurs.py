@@ -38,7 +38,7 @@ finale_hasard.py/finale_tablebase.py)."""
 
 import chess
 
-from nicsoft.modes.finales import finale_stockfish_hasard, syzygy_tables
+from nicsoft.modes.finales import finale_partie, finale_stockfish_hasard, syzygy_tables
 
 _ORDRE_RESULTAT = {"gagnant": 2, "nulle": 1, "perdant": 0}
 
@@ -60,17 +60,23 @@ def verdict_local_pour_alain(board: chess.Board, camp_alain_color: bool) -> str 
 
 def resultat_sur_fin_partie(board_apres: chess.Board) -> str | None:
     """Résultat SÛR si `board_apres` (juste après le coup d'Alain) est une
-    partie terminée — None si elle continue (voir docstring de module)."""
-    if board_apres.is_checkmate():
-        return "gagnant"
-    if (
-        board_apres.is_stalemate()
-        or board_apres.is_insufficient_material()
-        or board_apres.can_claim_fifty_moves()
-        or board_apres.is_repetition(3)
-    ):
+    partie terminée — None si elle continue (voir docstring de module).
+
+    Issue #522 : réutilise la fin de partie SERVEUR de la partie elle-même
+    (`finale_partie.etat_fin_partie`, mat/pat/matériel insuffisant/triple
+    répétition/75 coups) au lieu de `can_claim_fifty_moves()` — cette
+    dernière déclenchait à tort une "nulle" dès le 50e coup sans prise ni
+    coup de pion, alors que la partie continue jusqu'au 75e et qu'Alain ne
+    peut jamais la réclamer lui-même : un coup correct dans une position
+    gagnante était donc signalé comme une erreur du 50e au 75e coup."""
+    fin = finale_partie.etat_fin_partie(board_apres)
+    if fin is None:
+        return None
+    if fin["gagnant"] is None:
         return "nulle"
-    return None
+    # Alain vient de jouer ce coup (board_apres = juste après) : un mat
+    # qu'il donne est TOUJOURS un gain pour lui, jamais "perdant" ici.
+    return "gagnant"
 
 
 def juger_erreur_alain(

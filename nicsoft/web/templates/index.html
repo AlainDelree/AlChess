@@ -2852,15 +2852,22 @@
   <div class="finale-col-center">
     <div class="pos-init-board-col">
       <div class="pos-init-label">
-        <span>♟</span><span id="finale-player-top"></span>
+        <span id="finale-player-top-pawn">♟</span><span id="finale-player-top"></span>
       </div>
       <div class="pos-init-board-row">
         <div class="coord-rank" id="finale-coord-rank"></div>
         <div id="finale-board"></div>
       </div>
       <div class="coord-file" id="finale-coord-file"></div>
-      <div class="pos-init-label">
-        <span>♙</span><span id="finale-player-bottom"></span>
+      <!-- Issue #522 : bouton « ⇅ » (même apparence/infobulles que
+           .game-btn-flip de l'écran de jeu/Laboratoire) — sur la ligne du
+           nom du bas, à droite. Retournement d'AFFICHAGE seul (jamais
+           d'envoi au serveur, voir finaleFlipBoard, app_finales.js) :
+           positionné en absolu (finale-player-row-bottom, main.css) pour
+           ne jamais déplacer l'échiquier ni les noms. -->
+      <div class="pos-init-label finale-player-row-bottom">
+        <span id="finale-player-bottom-pawn">♙</span><span id="finale-player-bottom"></span>
+        <button id="finale-btn-flip" class="game-btn-flip" onclick="finaleFlipBoard()" title="Noirs en bas">⇅</button>
       </div>
     </div>
   </div>

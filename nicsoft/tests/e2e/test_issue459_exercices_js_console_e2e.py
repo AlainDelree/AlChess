@@ -1194,6 +1194,27 @@ def _open_finales_onglets(page):
         "() => document.getElementById('finale-moves-list').children.length === 0",
         timeout=5000,
     )
+    # Issue #522, point 2 : Alain passe aux Noirs (« Camps inversés ») — les
+    # noms ET les petits pions doivent suivre, y compris sans aucun
+    # retournement manuel (corrige le bug pré-existant : pion toujours noir
+    # en haut/blanc en bas, quel que soit le camp d'Alain). La FEN de départ
+    # donne le trait aux Noirs : Alain (désormais Noirs) a donc la main dès
+    # le départ, sans ouverture automatique de l'adversaire (liste toujours
+    # vide, contrairement au retour à "Blancs" ci-dessous).
+    page.wait_for_function("() => _finaleCampAlain === 'b'", timeout=5000)
+    assert page.evaluate("() => document.getElementById('finale-moves-list').children.length") == 0
+    assert page.evaluate(
+        "() => document.getElementById('finale-player-bottom-pawn').textContent"
+    ) == "♟"
+    assert page.evaluate(
+        "() => document.getElementById('finale-player-top-pawn').textContent"
+    ) == "♙"
+    assert page.evaluate(
+        "() => document.getElementById('finale-player-bottom').textContent"
+    ) == page.evaluate("() => t('finales.label.vous')")
+    assert page.evaluate(
+        "() => document.getElementById('finale-player-top').textContent"
+    ) == page.evaluate("() => t('finales.label.ordinateur')")
     page.locator("#finale-playing-camps-inverses").click()
     page.wait_for_function(
         "() => document.getElementById('finale-moves-list').children.length === 1",
@@ -1464,6 +1485,171 @@ def _open_finales_onglets(page):
         "() => document.querySelectorAll('#finale-board .finale-coup-du').length"
     ) == 0
 
+    # Issue #522 : bouton « ⇅ » — retournement d'AFFICHAGE seul. On est ici
+    # juste après « Reprendre mon coup » : au trait d'Alain (Blancs), aucun
+    # retournement manuel encore appliqué. Recoche « Indice » (décochée plus
+    # haut) pour disposer d'une marque déjà posée AVANT le retournement
+    # (point 3) — les hachures de la case « Hachures » (cochée) sont, elles,
+    # comparées mais pas nécessairement non vides selon l'entrée.
+    page.locator("#finale-playing-indice").click()
+    page.wait_for_function(
+        "() => document.querySelectorAll('#finale-board .finale-indice').length > 0",
+        timeout=5000,
+    )
+    # Les hachures n'existent pas forcément pour cette entrée précise (zone
+    # interdite non applicable à cette position) : comparées quand même
+    # (même vides des deux côtés, point 3 reste honnêtement vérifié), mais
+    # seul l'indice (toujours présent ici, trait d'Alain) doit être non vide.
+    hachures_avant = sorted(page.evaluate(
+        "() => [...document.querySelectorAll('#finale-board .finale-hachure')].map(sq => sq.id)"
+    ))
+    indices_avant = sorted(page.evaluate(
+        "() => [...document.querySelectorAll('#finale-board .finale-indice')].map(sq => sq.id)"
+    ))
+    assert indices_avant
+
+    assert page.evaluate("() => _finaleManualFlip") is False
+    assert page.evaluate("() => _finaleBoardFlipped") is False
+    titre_flip_avant = page.locator("#finale-btn-flip").get_attribute("title")
+    assert titre_flip_avant == page.evaluate("() => t('game.flip_noirs')")
+
+    # Rien n'est envoyé au serveur par ce bouton (point 2) : le camp
+    # d'Alain, le trait, la partie et « Camps inversés » restent inchangés —
+    # vérifié en interceptant TOUT appel à `socket.emit` le temps du clic
+    # (restauré juste après, jamais laissé en place pour la suite du
+    # scénario).
+    page.evaluate(
+        "() => { window.__origEmit522 = socket.emit.bind(socket); window.__emits522 = []; "
+        "socket.emit = (...a) => { window.__emits522.push(a[0]); return window.__origEmit522(...a); }; }"
+    )
+    camp_avant_flip = page.evaluate("() => _finaleCampAlain")
+    fen_avant_flip = page.evaluate("() => _chessInstance.fen()")
+    page.locator("#finale-btn-flip").click()
+    assert page.evaluate("() => window.__emits522") == []
+    page.evaluate("() => { socket.emit = window.__origEmit522; delete window.__origEmit522; delete window.__emits522; }")
+
+    assert page.evaluate("() => _finaleManualFlip") is True
+    assert page.evaluate("() => _finaleBoardFlipped") is True
+    assert page.evaluate("() => _finaleCampAlain") == camp_avant_flip
+    assert page.evaluate("() => _chessInstance.fen()") == fen_avant_flip
+    assert not page.locator("#finale-playing-camps-inverses").is_checked()
+    assert page.locator("#finale-btn-flip").get_attribute("title") == page.evaluate(
+        "() => t('game.flip_blancs')"
+    )
+    # Alain (Blancs ici) passe en haut, avec ses noms ET son pion blanc —
+    # l'Ordinateur descend avec son pion noir (point 2).
+    assert page.evaluate(
+        "() => document.getElementById('finale-player-top').textContent"
+    ) == page.evaluate("() => t('finales.label.vous')")
+    assert page.evaluate(
+        "() => document.getElementById('finale-player-bottom').textContent"
+    ) == page.evaluate("() => t('finales.label.ordinateur')")
+    assert page.evaluate(
+        "() => document.getElementById('finale-player-top-pawn').textContent"
+    ) == "♙"
+    assert page.evaluate(
+        "() => document.getElementById('finale-player-bottom-pawn').textContent"
+    ) == "♟"
+    # Point 3 : hachures et indice toujours sur les MÊMES cases (coordonnée
+    # absolue, jamais la position visuelle) après le retournement.
+    assert sorted(page.evaluate(
+        "() => [...document.querySelectorAll('#finale-board .finale-hachure')].map(sq => sq.id)"
+    )) == hachures_avant
+    assert sorted(page.evaluate(
+        "() => [...document.querySelectorAll('#finale-board .finale-indice')].map(sq => sq.id)"
+    )) == indices_avant
+
+    # Un coup joué par un vrai clic SUR L'ÉCHIQUIER RETOURNÉ — les cases
+    # portent toujours leur coordonnée absolue, un clic réel fonctionne donc
+    # à l'identique, retourné ou non.
+    coups_avant_flip = page.evaluate(
+        "() => document.getElementById('finale-moves-list').children.length"
+    )
+    de_flip, vers_flip = page.evaluate(
+        "() => { const m = _chessInstance.moves({verbose: true})[0]; "
+        "return [_algToCoord(m.from), _algToCoord(m.to)]; }"
+    )
+    page.locator(f"#finale-sq-{de_flip}").click()
+    page.locator(f"#finale-sq-{vers_flip}").click()
+    page.wait_for_function(
+        "(n) => document.getElementById('finale-moves-list').children.length > n",
+        arg=coups_avant_flip, timeout=10000,
+    )
+    # Réponse de l'ordinateur : l'orientation est gardée (point 4).
+    page.wait_for_function(
+        "(n) => document.getElementById('finale-moves-list').children.length === n",
+        arg=coups_avant_flip + 2, timeout=10000,
+    )
+    assert page.evaluate("() => _finaleBoardFlipped") is True
+    assert page.evaluate("() => _finaleManualFlip") is True
+    dernier_coup_avant = sorted(page.evaluate(
+        "() => [...document.querySelectorAll('#finale-board .finale-dernier-coup')].map(sq => sq.id)"
+    ))
+    coup_du_avant = sorted(page.evaluate(
+        "() => [...document.querySelectorAll('#finale-board .finale-coup-du')].map(sq => sq.id)"
+    ))
+    assert dernier_coup_avant and coup_du_avant
+
+    # Une pièce sélectionnée au moment du clic doit être annulée proprement
+    # (point 3) — jamais de marque ni de sélection fantôme. Combine ce
+    # contrôle avec le retournement RETOUR (second clic sur le bouton) : les
+    # marques « dernier coup »/« coup dû » posées ci-dessus doivent, elles
+    # aussi, survivre à ce second retournement.
+    de_sel, _ = page.evaluate(
+        "() => { const m = _chessInstance.moves({verbose: true})[0]; "
+        "return [_algToCoord(m.from), _algToCoord(m.to)]; }"
+    )
+    page.locator(f"#finale-sq-{de_sel}").click()
+    assert page.evaluate("() => _virtSelected") is not None
+    page.locator("#finale-btn-flip").click()
+    assert page.evaluate("() => _virtSelected") is None
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-board .virt-selected, "
+        "#finale-board .virt-legal, #finale-board .virt-legal-capture').length"
+    ) == 0
+    assert page.evaluate("() => _finaleManualFlip") is False
+    assert page.evaluate("() => _finaleBoardFlipped") is False
+    assert sorted(page.evaluate(
+        "() => [...document.querySelectorAll('#finale-board .finale-dernier-coup')].map(sq => sq.id)"
+    )) == dernier_coup_avant
+    assert sorted(page.evaluate(
+        "() => [...document.querySelectorAll('#finale-board .finale-coup-du')].map(sq => sq.id)"
+    )) == coup_du_avant
+
+    # « Reprendre mon coup » — l'orientation (ici redevenue normale) est
+    # gardée (point 4), annule le coup joué sur l'échiquier retourné ci-dessus
+    # pour rendre la main au reste du scénario dans le même état qu'avant ce
+    # passage.
+    page.locator('#screen-finale-playing button[onclick="finaleReprendre()"]').click()
+    page.wait_for_function(
+        "(n) => document.getElementById('finale-moves-list').children.length === n",
+        arg=coups_avant_flip, timeout=10000,
+    )
+    assert page.evaluate("() => _finaleManualFlip") is False
+    assert page.evaluate("() => _finaleBoardFlipped") is False
+
+    # Changement d'étape — l'orientation est gardée (point 4) dans les deux
+    # sens. Des coups ont déjà été joués : confirmation nécessaire
+    # (_finaleEtapeEnCoursNonTerminee), acceptée le temps de ces deux clics.
+    def _accepter_dialogue_522(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter_dialogue_522)
+    try:
+        page.locator("#finale-etape-demonstration").click()
+        page.wait_for_function("() => _finaleEtape === 'demonstration'", timeout=10000)
+        assert page.evaluate("() => _finaleManualFlip") is False
+        assert page.evaluate("() => _finaleBoardFlipped") is False
+        page.locator("#finale-etape-partie-libre").click()
+        page.wait_for_function("() => _finaleEtape === 'partie_libre'", timeout=10000)
+        assert page.evaluate("() => _finaleManualFlip") is False
+        assert page.evaluate("() => _finaleBoardFlipped") is False
+    finally:
+        page.remove_listener("dialog", _accepter_dialogue_522)
+    page.wait_for_function(
+        "() => _chessInstance && _chessInstance.turn() === _finaleCampAlain",
+        timeout=10000,
+    )
+
     # #482, point B : message de coup illégal — déclenché directement (un
     # clic réel sur l'échiquier ne propose jamais une destination illégale),
     # jamais "showToast" (inexistant, voir app.js) : ni erreur JS (vérifié
@@ -1498,6 +1684,13 @@ def _open_finales_onglets(page):
         timeout=5000,
     )
 
+    # Issue #522, point 4 : un retournement manuel actif ne doit PAS
+    # survivre au choix d'une autre finale (seuls ce choix et un
+    # rechargement de page réinitialisent l'orientation — jamais un simple
+    # changement d'étape, déjà vérifié plus haut).
+    page.locator("#finale-btn-flip").click()
+    assert page.evaluate("() => _finaleManualFlip") is True
+
     page.locator('#screen-finale-playing button[onclick="finaleChoisirAutre()"]').click()
     page.wait_for_selector("#screen-finales", state="visible", timeout=10000)
 
@@ -1516,6 +1709,10 @@ def _open_finales_onglets(page):
         "() => _chessInstance && _chessInstance.turn() === _finaleCampAlain",
         timeout=10000,
     )
+    # Issue #522, point 4 : orientation normale restaurée par le choix de
+    # cette nouvelle finale (jamais conservée depuis la finale précédente).
+    assert page.evaluate("() => _finaleManualFlip") is False
+    assert page.evaluate("() => _finaleBoardFlipped") is False
     de2, vers2 = page.evaluate(
         "() => { const m = _chessInstance.moves({verbose: true})[0]; "
         "return [_algToCoord(m.from), _algToCoord(m.to)]; }"

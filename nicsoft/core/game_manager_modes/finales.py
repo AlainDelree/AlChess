@@ -1232,6 +1232,9 @@ def _demarrer_tirage_hasard(
                 send_event("finale_erreur", {"message_key": "finales.erreur.hasard_echec"})
                 return
             session["hasard_fen"] = resultat["fen"]
+            # Issue #522, point 5 : nouvelle partie tirée — tout message de
+            # « Signaler mes erreurs » affiché concernait l'ancienne.
+            session["erreur_signalee"] = None
             session["partie"] = PartieFinale(
                 resultat["fen"], entree["camp_alain"], False, jouer_fn_adv, juger_coup_fn,
                 categorie=entree.get("categorie", "finale"),
@@ -1394,6 +1397,9 @@ def _lancer_tirage_autre(ctx: dict) -> None:
             # affichée (disparaît ici si CETTE nouvelle position a, elle, pu
             # être vérifiée en ligne).
             entree["mat_pas_avant_ignore"] = bool(resultat.get("mat_pas_avant_ignore"))
+            # Issue #522, point 5 : nouvelle partie tirée — tout message de
+            # « Signaler mes erreurs » affiché concernait l'ancienne.
+            session["erreur_signalee"] = None
             session["partie"] = _nouvelle_partie_pour_entree(entree, False, jouer_fn_adv, juger_coup_fn)
             session["demo"] = None
             session["repetition"] = None
@@ -1628,6 +1634,21 @@ def _handle_finale_action(
         if _etape_libre_active(session):
             indice.set_enabled(bool(action.get("value")))
             indice.notifier(session["partie"], partie_lock)
+    elif atype == "finale_signaler_erreurs_toggle":
+        # « Signaler mes erreurs » décochée (issue #522, point 5) : efface
+        # tout de suite le message déjà mémorisé côté serveur ET annule un
+        # calcul encore en vol (jeton bumpé, voir _ErreurCoordinator.
+        # invalider) — sans ça, son retour tardif réafficherait le message
+        # quand même, et un rechargement de page (qui rejoue le dernier
+        # "finale_etat" mémorisé par server.py) le ferait réapparaître.
+        # Cochée : rien à faire ici, la préférence relue FRAIS (config.json)
+        # suffit à réactiver le calcul au prochain coup d'Alain.
+        if not bool(action.get("value")) and session.get("erreur_signalee") is not None:
+            erreur_coord.invalider()
+            with partie_lock:
+                session["erreur_signalee"] = None
+                etat = _etat_unifie(session, lignes_demo, ligne_pref)
+            send_event("finale_etat", {**etat, "reflexion": en_reflexion.is_set()})
     elif atype == "finale_accepter_nulle":
         if not en_reflexion.is_set() and _etape_libre_active(session):
             with partie_lock:
@@ -1722,6 +1743,15 @@ def _handle_finale_action(
             en_reflexion.set()
             with partie_lock:
                 ok = _lancer_etape(session, etape_cible, entree, jouer_fn_adv, juger_coup_fn, ligne_demandee)
+                if ok:
+                    # Issue #522, point 5 : la partie vient d'être remplacée
+                    # (_lancer_etape construit toujours un nouvel objet) —
+                    # tout message de « Signaler mes erreurs » concernait
+                    # l'ancienne, jamais affiché pour celle-ci. Un calcul
+                    # encore en vol pour l'ancienne partie est déjà ignoré
+                    # par _ErreurCoordinator (comparaison d'identité avec
+                    # `partie_ref`), sans rien de plus ici.
+                    session["erreur_signalee"] = None
                 etat = _etat_unifie(session, lignes_demo, ligne_pref) if ok else None
             en_reflexion.clear()
             if not ok:
@@ -1843,6 +1873,9 @@ def _handle_finale_action(
                 demo = session["demo"]
                 if demo.fin is None:
                     board_actuel, coups_herites = demo.jouer_a_partir_d_ici()
+                    # Issue #522, point 5 : nouvelle partie — jamais de
+                    # message hérité d'une session précédente.
+                    session["erreur_signalee"] = None
                     session["partie"] = PartieFinale.depuis_demo(
                         entree["fen"], entree["camp_alain"], entree.get("categorie", "finale"),
                         board_actuel, coups_herites, jouer_fn_adv, juger_coup_fn,
