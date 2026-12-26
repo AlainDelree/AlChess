@@ -201,3 +201,11 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes statisti
   "exercice_init" (à zéro) et "exercice_end_of_line" sous `drill_progress` ;
   le pourcentage (arrondi vers le bas) est calculé côté client
   (`_exUpdateDrillProgress`, app_exercices.js), jamais ici.
+  `_on_line_completed(keys: list[str])` (issue #521) prend la LISTE des
+  clés "source" correspondant à `played_ucis` (plusieurs si des lignes
+  sélectionnées sont des doublons exacts), appelée UNE SEULE fois par
+  `_finalize_line_stats` : « Lignes jouées » n'avance que de 1 (une seule
+  vraie fin de ligne), « Lignes vues » reçoit TOUTES les clés — chaque
+  doublon compte comme vu séparément. `ExerciceStats.record_line` reste
+  appelé pour CHAQUE clé correspondante (inchangé) : les statistiques
+  persistées par ligne ne sont pas affectées par ce correctif.

@@ -720,12 +720,14 @@ class ExerciceSession:
         pendant toute la session, rien à ajouter ici."""
         return None
 
-    def _on_line_completed(self, key: str) -> None:
-        """Hook appelé par _finalize_line_stats ci-dessous pour CHAQUE ligne
-        réellement terminée et comptée (jamais sur abandon ni passage "non
-        compté" - déjà filtré par l'appelant) : no-op hors Drill (issue
-        #519). Voir DrillSession._on_line_completed pour les compteurs
-        "Lignes jouées"/"Lignes vues au moins une fois"."""
+    def _on_line_completed(self, keys: list[str]) -> None:
+        """Hook appelé par _finalize_line_stats ci-dessous à CHAQUE vraie fin
+        de ligne comptée (jamais sur abandon ni passage "non compté" - déjà
+        filtré par l'appelant), avec la liste des clés "source" des lignes
+        personnelles dont les coups correspondent exactement (plusieurs clés
+        si des doublons exacts sont sélectionnés, issue #521) : no-op hors
+        Drill (issue #519). Voir DrillSession._on_line_completed pour les
+        compteurs "Lignes jouées"/"Lignes vues au moins une fois"."""
 
     def _drill_progress(self) -> dict | None:
         """Compteurs du Drill en cours (issue #519) : None hors Drill (ligne
@@ -847,20 +849,29 @@ class ExerciceSession:
         flawless = all(b["attempts"] == 1 for b in self._this_line_bilan)
         played_ucis = [m.uci() for m in self.board.move_stack]
         if not uncounted:
+            completed_keys = []
             for l in self._lignes_for_stats:
                 full = l.get("line", l.get("init", []))
                 if full == played_ucis:
                     key = l.get("source")
                     if key:
                         self._stats.record_line(key, l.get("nom", ""), flawless, duration)
-                        # Compteurs du Drill en cours (issue #519) — même
-                        # ligne "réellement terminée et comptée" que
-                        # ci-dessus, jamais recalculée séparément : les DEUX
-                        # points d'appel de _finalize_line_stats (fin après
-                        # un coup d'Alain ou de l'adversaire, _play_line_loop)
-                        # passent forcément par ici, jamais deux fois pour la
-                        # même ligne.
-                        self._on_line_completed(key)
+                        completed_keys.append(key)
+            # Compteurs du Drill en cours (issue #519) — appelé UNE SEULE
+            # fois ici, hors de la boucle ci-dessus, avec la liste complète
+            # des clés correspondantes : deux lignes personnelles aux coups
+            # strictement identiques (doublons exacts) matchent toutes les
+            # deux `played_ucis`, mais ne forment qu'UNE seule fin de ligne
+            # réelle — "Lignes jouées" ne doit donc augmenter que de 1, pas
+            # une fois par clé (issue #521, point 3 ; chaque clé reste
+            # comptée dans "Lignes vues", voir DrillSession._on_line_completed).
+            # Même ligne "réellement terminée et comptée" que ci-dessus,
+            # jamais recalculée séparément : les DEUX points d'appel de
+            # _finalize_line_stats (fin après un coup d'Alain ou de
+            # l'adversaire, _play_line_loop) passent forcément par ici,
+            # jamais deux fois pour la même ligne.
+            if completed_keys:
+                self._on_line_completed(completed_keys)
         bilan = {
             "flawless":     flawless,
             "errors":       [b for b in self._this_line_bilan if b["attempts"] > 1],
@@ -1974,14 +1985,18 @@ class DrillSession(ExerciceSession):
             return None
         return ligne.get("source") or None
 
-    def _on_line_completed(self, key: str) -> None:
-        """Compteurs du Drill (issue #519) — "lignes jouées" augmente à
-        CHAQUE fin de ligne comptée, même pour une ligne déjà vue ;
-        "lignes vues" est un ensemble de clés "source", qui dédoublonne
-        naturellement. Jamais appelé sur abandon ni passage "non compté"
-        (filtré par _finalize_line_stats avant son appel)."""
+    def _on_line_completed(self, keys: list[str]) -> None:
+        """Compteurs du Drill (issue #519) — "lignes jouées" augmente de 1 à
+        CHAQUE fin de ligne comptée, même pour une ligne déjà vue ET même si
+        plusieurs lignes personnelles identiques (doublons exacts) y
+        correspondent à la fois (issue #521, point 3 — une seule vraie fin
+        de ligne, un seul point) ; "lignes vues" est un ensemble de clés
+        "source", qui reçoit TOUTES les clés de `keys` (chaque doublon
+        compte bien comme vu séparément) et dédoublonne naturellement les
+        fins suivantes de la même clé. Jamais appelé sur abandon ni passage
+        "non compté" (filtré par _finalize_line_stats avant son appel)."""
         self._drill_lines_played += 1
-        self._drill_lines_seen.add(key)
+        self._drill_lines_seen.update(keys)
 
     def _drill_progress(self) -> dict:
         """Snapshot des compteurs du Drill en cours, envoyé au client dès le

@@ -2008,22 +2008,28 @@
 .ex-tab-btn { padding: 0.625rem 2rem; font-size: 0.95rem; font-weight: bold; cursor: pointer; border:none; transition: opacity 0.15s; }
 .ex-tab-btn-active-init { background: #e8c840; color: #d8e4f0; }
 .ex-tab-btn-inactive-init { background: #c2d4e8; color: #3a5a7a; }
-.ex-drill-bar { display: none; width: 100%; max-width: 60rem; background: #c2d4e8; border:1px solid #a0b8d0; border-radius: 0.5rem; padding: 0.5rem 0.75rem; margin-bottom: 0.5rem; align-items: center; gap: 0.5rem; }
-/* Issue #519 : juste à gauche du bouton Drill (dernier enfant de la barre,
-   voir index.html) — margin-left:auto le pousse, avec lui, vers la droite
-   de la barre, sans toucher le groupe de contrôles qui précède (inchangé,
-   toujours tassé à gauche). Pas de flex-wrap sur .ex-drill-bar : chaque
-   `.btn` (main.css, width:100%) y a pour flex-basis la largeur du
-   conteneur — un wrap ferait alors retomber CHAQUE bouton sur sa propre
-   ligne (un conteneur jamais assez large pour un 2e bouton à 100%),
-   constaté à l'essai (captures Playwright, voir rapport de clôture) ;
-   comportement de rétrécissement déjà en place avant cette issue (chaque
-   bouton se tasse à son contenu, jamais de débordement constaté aux
-   tailles mesurées), inchangé ici. */
+/* Issue #521, point 1 : la barre est maintenant 2 rangées EMPILÉES
+   (flex-direction:column — voir index.html), jamais 1 rangée en wrap
+   (un `.btn`, width:100% par défaut, y aurait pour flex-basis la largeur
+   du conteneur : un wrap ferait retomber CHAQUE bouton sur sa propre
+   ligne, constaté à l'essai dans #519). `.ex-drill-bar button` borne la
+   largeur de TOUS les boutons de la barre (icône 📁/← Menu/📊/🎲, même
+   motif que docs/contexte/interface.md #447/#453) : sans elle, un bouton
+   hérite de .btn (display:block; width:100%) et peut à lui seul dépasser
+   le cadre quelle que soit la police ; `white-space:nowrap` garantit par
+   ailleurs qu'aucun de ces boutons ne passe sur 2 lignes de texte. */
+.ex-drill-bar { display: none; width: 100%; max-width: 60rem; background: #c2d4e8; border:1px solid #a0b8d0; border-radius: 0.5rem; padding: 0.5rem 0.75rem; margin-bottom: 0.5rem; flex-direction: column; gap: 0.4rem; box-sizing: border-box; }
+.ex-drill-bar-row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.ex-drill-bar-row2 { flex-wrap: wrap; }
+.ex-drill-bar button { flex: 0 0 auto; width: auto; white-space: nowrap; }
+/* Issue #519 : juste à gauche du bouton Drill (dernier enfant de la
+   rangée 1, voir index.html) — margin-left:auto le pousse, avec lui, vers
+   la droite de la rangée sans toucher le groupe de boutons qui précède
+   (inchangé, toujours tassé à gauche). */
 .ex-drill-count { font-size: 0.88rem; font-weight: 700; color: #1a2a3a; white-space: nowrap; margin-left: auto; flex: 0 0 auto; }
 .ex-drill-btn-menu { padding: 0.4375rem 0.875rem; font-size: 0.82rem; background: #c2d4e8; color: #1a2a3a; border:1px solid #333; }
 .ex-drill-btn-launch { padding: 0.4375rem 1.125rem; font-size: 0.85rem; }
-.ex-drill-priority { display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: #3a5a7a; white-space: nowrap; cursor: pointer; }
+.ex-drill-priority { display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: #3a5a7a; white-space: nowrap; cursor: pointer; flex: 0 0 auto; }
 .ex-drill-priority input { cursor: pointer; }
 .ex-ouvertures-list { width: 100%; max-width: 60rem; }
 
@@ -2054,9 +2060,14 @@
 .ex-scroll-top-btn:hover { background: #16213e; }
 
 /* Compteurs du Drill en cours (issue #519), carte PROGRESSION de l'écran
-   d'exercice — jamais affiché pour une ligne seule/le catalogue. */
+   d'exercice — jamais affiché pour une ligne seule/le catalogue. Couleur
+   #8aa (issue #519) sur le fond réel #c2d4e8 de .card ne donnait qu'un
+   contraste ~1.7:1 (quasi illisible) ; #1a2a3a (issue #521, point 2) est
+   déjà la couleur des autres indications fortes de cette même carte
+   PROGRESSION (.exr-run-status/.exr-run-moves-count) — contraste ~9.7:1,
+   bien au-delà des 4.5:1 requis. */
 .exr-run-drill-progress { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid #0f3460; }
-.exr-run-drill-line { font-size: 0.8rem; color: #8aa; margin-bottom: 0.25rem; }
+.exr-run-drill-line { font-size: 0.8rem; color: #1a2a3a; margin-bottom: 0.25rem; }
 
 /* ── Écran "Exercice en cours" (issue #229) ── */
 .exr-col-left { display: flex; flex-direction: column; gap: 0.5rem; }

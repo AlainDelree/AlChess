@@ -1655,27 +1655,38 @@
   </div>
 
   <!-- Liste des ouvertures groupées -->
-  <!-- Barre drill compacte -->
+  <!-- Barre drill compacte — 2 rangées voulues (issue #521, point 1) :
+       aucun contenu ne doit dépendre de la police/langue/largeur pour
+       rester dans le cadre. Rangée 1 : boutons + compteur + Drill ;
+       rangée 2 : les 2 cases de priorité + l'aide "?". PAS de flex-wrap
+       sur une rangée unique (voir .ex-drill-bar button ci-dessous,
+       main.css) : un `.btn` (width:100% par défaut) y a pour flex-basis
+       la largeur du conteneur — un wrap ferait retomber CHAQUE bouton
+       sur sa propre ligne (constaté à l'essai dans #519). -->
   <div id="ex-drill-bar" class="ex-drill-bar">
-    <button id="ex-drill-ranger-btn" class="btn" style="flex:0 0 auto; width:auto; margin:0;"
-      disabled onclick="exOuvrirRangerPanel()" data-i18n="exercices.ranger.btn">📁 Ranger</button>
-    <button class="btn ex-drill-btn-menu" data-action="back">← Menu</button>
-    <button class="btn" onclick="exOpenWeakpoints()" data-i18n="exercices.points_faibles.btn">📊 Mes statistiques</button>
-    <label class="ex-drill-priority" data-i18n-title="exercices.drill.priorite_title" title="Les lignes et positions que vous ratez le plus souvent reviennent plus souvent, mais jamais seules — et tout redevient normal dès que vous les réussissez plusieurs fois de suite.">
-      <input type="checkbox" id="ex-drill-priorite" onchange="exDrillSavePrioritizePref(this.checked)">
-      <span data-i18n="exercices.drill.priorite">Jouer en priorité les lignes ratées</span>
-    </label>
-    <label class="ex-drill-priority" data-i18n-title="exercices.drill.priorite_neuves_title" title="Une ligne jamais terminée en entier revient plus souvent, pour voir vite toutes les lignes d'un groupe — jusqu'à sa première partie terminée.">
-      <input type="checkbox" id="ex-drill-priorite-neuves" onchange="exDrillSavePrioritizeNewPref(this.checked)">
-      <span data-i18n="exercices.drill.priorite_neuves">Jouer en priorité les lignes jamais jouées</span>
-    </label>
-    <span class="aide-panier-icone" data-action="ex_aide_drill_priorite" data-i18n-title="exercices.drill.aide_icone_title" title="Aide sur les priorités du Drill">?</span>
-    <!-- Issue #519 : compteur juste à gauche du bouton Drill, bien lisible
-         (margin-left:auto sur le span, CSS, pousse la paire compteur+bouton
-         vers la droite de la barre sans affecter le groupe de contrôles
-         précédent). -->
-    <span id="ex-drill-count" class="ex-drill-count"></span>
-    <button id="ex-drill-btn" class="btn btn-reprendre ex-drill-btn-launch" data-action="ex_lancer_drill" data-i18n="exercices.drill">🎲 Drill</button>
+    <div class="ex-drill-bar-row">
+      <button id="ex-drill-ranger-btn" class="btn"
+        disabled onclick="exOuvrirRangerPanel()" data-i18n="exercices.ranger.btn">📁 Ranger</button>
+      <button class="btn ex-drill-btn-menu" data-action="back">← Menu</button>
+      <button class="btn" onclick="exOpenWeakpoints()" data-i18n="exercices.points_faibles.btn">📊 Mes statistiques</button>
+      <!-- Issue #519 : compteur juste à gauche du bouton Drill, bien lisible
+           (margin-left:auto sur le span, CSS, pousse la paire compteur+bouton
+           vers la droite de la rangée sans affecter le groupe de contrôles
+           précédent). -->
+      <span id="ex-drill-count" class="ex-drill-count"></span>
+      <button id="ex-drill-btn" class="btn btn-reprendre ex-drill-btn-launch" data-action="ex_lancer_drill" data-i18n="exercices.drill">🎲 Drill</button>
+    </div>
+    <div class="ex-drill-bar-row ex-drill-bar-row2">
+      <label class="ex-drill-priority" data-i18n-title="exercices.drill.priorite_title" title="Les lignes et positions que vous ratez le plus souvent reviennent plus souvent, mais jamais seules — et tout redevient normal dès que vous les réussissez plusieurs fois de suite.">
+        <input type="checkbox" id="ex-drill-priorite" onchange="exDrillSavePrioritizePref(this.checked)">
+        <span data-i18n="exercices.drill.priorite">Jouer en priorité les lignes ratées</span>
+      </label>
+      <label class="ex-drill-priority" data-i18n-title="exercices.drill.priorite_neuves_title" title="Une ligne jamais terminée en entier revient plus souvent, pour voir vite toutes les lignes d'un groupe — jusqu'à sa première partie terminée.">
+        <input type="checkbox" id="ex-drill-priorite-neuves" onchange="exDrillSavePrioritizeNewPref(this.checked)">
+        <span data-i18n="exercices.drill.priorite_neuves">Jouer en priorité les lignes jamais jouées</span>
+      </label>
+      <span class="aide-panier-icone" data-action="ex_aide_drill_priorite" data-i18n-title="exercices.drill.aide_icone_title" title="Aide sur les priorités du Drill">?</span>
+    </div>
   </div>
   <div id="ex-ouvertures-list" class="ex-ouvertures-list"></div>
 
