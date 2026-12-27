@@ -660,6 +660,10 @@ def _handle_menu_action(action):
         gm.finale_recette_ajouter(action)
     elif atype == "finale_recette_supprimer":
         gm.finale_recette_supprimer(action)
+    elif atype == "finale_enregistrer_toggle":
+        gm.finale_enregistrer_toggle(action)
+    elif atype == "finale_enregistrer_dossier":
+        gm.finale_enregistrer_dossier(action)
     elif atype == "mode" and action.get("value") == "finale_np":
         # Garde-fou serveur (#400) : même principe que pour "finales" —
         # le lancement RÉEL d'une partie (finale_np_jouer) revérifie lui

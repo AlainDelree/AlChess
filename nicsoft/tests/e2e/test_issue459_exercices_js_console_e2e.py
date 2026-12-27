@@ -2341,6 +2341,11 @@ def _open_finale_np_onglets(page):
         "() => Array.from(document.getElementById('finale-recette-jouer-moves').children).map(s => s.textContent).join(' ')"
     ) == "1. e4 d5"
     assert page.evaluate("() => document.getElementById('finale-recette-jouer-nom').value") == "E2E Doublon"
+    # Défaut #528 A.1 : un refus depuis "Jouer les coups" doit remettre
+    # _finaleRecettesKeepOpenNext à faux tout de suite (sinon la PROCHAINE
+    # arrivée fraîche sur l'écran des Finales retrouve à tort ce panneau
+    # périmé au lieu des deux listes).
+    assert page.evaluate("() => _finaleRecettesKeepOpenNext") is False
 
     # « Annuler » avec un coup joué : confirmation demandée — rejetée
     # d'abord (l'écran reste ouvert), puis acceptée (ferme sans enregistrer).
@@ -2375,6 +2380,35 @@ def _open_finale_np_onglets(page):
     page.wait_for_selector("#finale-recette-jouer-panel", state="visible", timeout=5000)
     page.locator('button[onclick="finaleRecetteJouerAnnuler()"]').click()
     page.wait_for_selector("#finale-recette-jouer-panel", state="hidden", timeout=5000)
+
+    # Défaut #528 A.2 : enregistrer avec un nom, se faire refuser (doublon
+    # de "E2E Jouer Ligne" ci-dessus), vider le champ, jouer un coup de
+    # plus, enregistrer — doit prendre "Ligne N" (premier numéro libre),
+    # jamais l'ancien nom resté sur l'objet chess.js partagé (l'étiquette
+    # Event n'était remise à jour QUE si le champ était non vide).
+    page.locator('button[onclick="finaleRecetteJouerOuvrir()"]').click()
+    page.wait_for_selector("#finale-recette-jouer-panel", state="visible", timeout=5000)
+    _clic_case("4-1"); _clic_case("4-3")   # e4
+    _clic_case("3-6"); _clic_case("3-4")   # d5
+    page.wait_for_function(
+        "() => Array.from(document.getElementById('finale-recette-jouer-moves').children).map(s => s.textContent).join(' ') === '1. e4 d5'", timeout=5000,
+    )
+    page.fill("#finale-recette-jouer-nom", "E2E Ancien Nom")
+    page.locator("#finale-recette-jouer-save").click()
+    page.wait_for_selector("#finale-recette-jouer-erreur", state="visible", timeout=5000)
+    page.fill("#finale-recette-jouer-nom", "")
+    _clic_case("6-0"); _clic_case("5-2")   # Ng1-f3 — diverge du doublon
+    page.wait_for_function(
+        "() => Array.from(document.getElementById('finale-recette-jouer-moves').children).map(s => s.textContent).join(' ') === '1. e4 d5 2. Nf3'", timeout=5000,
+    )
+    page.locator("#finale-recette-jouer-save").click()
+    page.wait_for_selector("#finale-recette-jouer-panel", state="hidden", timeout=5000)
+    page.wait_for_function(
+        "() => document.querySelectorAll('#finale-recettes-liste .finale-recette-row').length === 2", timeout=5000,
+    )
+    lignes_ligne_n = page.locator("#finale-recettes-liste .finale-recette-row").all_inner_texts()
+    assert any("Ligne 1" in l for l in lignes_ligne_n), lignes_ligne_n
+    assert not any("E2E Ancien Nom" in l for l in lignes_ligne_n), lignes_ligne_n
 
     # Point 12/14 : une saisie ABANDONNÉE (coup joué, jamais enregistré) ne
     # doit laisser AUCUNE trace dans _chessInstance — lancer une finale
@@ -2516,6 +2550,19 @@ def _open_finale_np_onglets(page):
     assert "1... e5" in apercu_527
     page.locator('button[onclick="finaleRecettesRetour()"]').click()
     page.wait_for_selector("#finale-recettes-panel", state="hidden", timeout=5000)
+
+    # Issue #528, défaut A.5 : « Je joue » (camp_alain) est un état de
+    # PROCESS volontairement conservé d'une visite à l'autre de l'écran
+    # (finale_np.py::launch_finale_np, jamais réinitialisé à l'arrivée) —
+    # ce scénario laisse Alain aux Noirs juste au-dessus, ce qui faisait
+    # échouer à volonté test_issue516_finale_hachures_dernier_coup_e2e.py::
+    # test_hachure_survit_sous_le_dernier_coup quand il s'exécutait après
+    # dans la MÊME suite (position posée avec le trait aux Blancs, mais
+    # "Je joue" encore aux Noirs forçant le trait à suivre). Remis aux
+    # Blancs ici, en sortant, plutôt que de compter sur chaque test suivant
+    # pour s'en prémunir.
+    page.evaluate("() => sendAction({type: 'finale_np_set_camp_alain', camp: 'blancs'})")
+    page.wait_for_function("() => _npData && _npData.camp_alain === 'blancs'", timeout=5000)
 
     # 8. Position illégale (point 9), en dernier : envoyée directement au
     #    serveur (celui-ci revérifie tout ce qui vient du navigateur,
