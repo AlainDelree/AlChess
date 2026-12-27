@@ -92,11 +92,6 @@ FINALE_STOCKFISH_MARGE_ERREUR = 150
 FINALES_PATH = DATA_DIR / "finales" / "finales.json"
 FINALE_DEMOS_DIR = DATA_DIR / "finales" / "demos"
 
-# Bouton "Ajouter une recette PGN" : taille maximale acceptée pour le texte
-# PGN fourni (fichier choisi ou texte collé), en octets UTF-8 — même valeur
-# que ChessCoach.
-FINALE_DEMO_AJOUT_MAX_OCTETS = 200_000
-
 # Import PGN du mode "Travail de finales" : en dehors du périmètre des
 # tables Syzygy, en-dessous de ce seuil (centipawns, valeur absolue, du
 # point de vue du camp d'Alain), la position est considérée comme une

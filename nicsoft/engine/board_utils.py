@@ -20,6 +20,31 @@ def san_ep(board: chess.Board, move: chess.Move) -> str:
     return s
 
 
+_SUFFIXE_EP = " e.p."
+
+
+def san_sans_ep(san: str) -> str:
+    """Retire le suffixe ' e.p.' ajouté par san_ep() ci-dessus — nécessaire
+    avant tout nouvel appel à board.parse_san()/Board.parse_san(), qui ne
+    reconnaît pas cette marque (python-chess n'écrit jamais 'e.p.' dans une
+    SAN) : un coup de prise en passant obtenu via san_ep() ne peut sinon
+    plus être reparsé, voir docs/contexte/finales.md (issue #526)."""
+    return san[: -len(_SUFFIXE_EP)] if san.endswith(_SUFFIXE_EP) else san
+
+
+def pgn_valeur_entete(valeur: str) -> str:
+    """Nettoie un texte quelconque (titre fourni par Alain ou lu dans un
+    fichier) avant de l'utiliser comme VALEUR d'une étiquette PGN
+    (`[Clé "valeur"]`) : python-chess (chess.pgn.StringExporter) écrit cette
+    valeur telle quelle entre guillemets, sans jamais échapper un guillemet
+    interne — un titre contenant lui-même un guillemet produit alors une
+    étiquette PGN mal formée au sens strict (issue #526). Retire les
+    guillemets et les retours à la ligne (une étiquette PGN tient toujours
+    sur une seule ligne) ; ne touche à rien d'autre (accents, ponctuation
+    normale conservés)."""
+    return valeur.replace('"', "").replace("\n", " ").replace("\r", " ")
+
+
 def pgn_move_number(half_moves: int) -> int:
     """Numéro de coup selon la convention PGN (une paire blanc+noir = un coup).
     `half_moves` est le nombre de demi-coups déjà joués (len(board.move_stack)) :

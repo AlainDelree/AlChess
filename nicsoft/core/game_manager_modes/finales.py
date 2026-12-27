@@ -47,15 +47,15 @@ import chess
 
 from nicsoft import config
 from nicsoft.core.ihm_port import (
-    send_event, set_app_state, get_action, set_virtual_board,
+    send_event, set_app_state, get_action, get_app_state, set_virtual_board,
     app_state_proxy as web_server,
 )
 from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_nl_inst_ref
 from nicsoft.engine.board_utils import san_ep
 from nicsoft.modes.finales import (
-    finale_coup_du, finale_demo_session, finale_demos, finale_hasard, finale_indice, finale_pgn_import,
-    finale_repetition, finale_signaler_erreurs, finale_stockfish_hasard, finale_tablebase, finale_verdict_estime,
-    syzygy_tables,
+    finale_coup_du, finale_demo_add, finale_demo_session, finale_demos, finale_hasard, finale_indice,
+    finale_pgn_import, finale_repetition, finale_signaler_erreurs, finale_stockfish_hasard, finale_tablebase,
+    finale_verdict_estime, syzygy_tables,
 )
 from nicsoft.modes.finales.finale_adversaire_varie import choisir_coup_adversaire_varie
 from nicsoft.modes.finales.finales import (
@@ -154,16 +154,25 @@ def _nouvelle_partie_pour_entree(entree: dict, camps_inverses: bool, jouer_fn_ad
     return nouvelle_partie(entree, camps_inverses, jouer_fn_adversaire, juger_coup_fn)
 
 
-def _avec_fournie(entries: list[dict]) -> list[dict]:
-    """Ajoute le champ "fournie" (issue #518, partie B, point 4) à chaque
-    entrée — SEULE la bibliothèque livrée avec AlChess (finales.est_fournie)
+def _avec_fournie_et_recettes(entries: list[dict], compteur: dict) -> list[dict]:
+    """Ajoute à chaque entrée le champ "fournie" (issue #518, partie B,
+    point 4) — SEULE la bibliothèque livrée avec AlChess (finales.est_fournie)
     l'a à True ; le client n'y affiche alors jamais les boutons renommer/
     supprimer, et le serveur les refuse de toute façon (voir
-    finale_renommer/finale_supprimer)."""
+    finale_renommer/finale_supprimer) — et "recettes" (issue #526, point
+    A.1/A.4) : nombre de recettes VALIDES pour cette position, lu dans
+    `compteur` (finale_demos.compter_recettes_valides_par_position(),
+    calculé UNE SEULE FOIS par l'appelant pour TOUTE la liste, jamais
+    relu par finale ici — voir _finales_screen_payload)."""
     out = []
     for e in entries:
         entry = dict(e)
         entry["fournie"] = est_fournie(entry.get("id", ""))
+        try:
+            cle = finale_demos.position_cle(chess.Board(entry.get("fen", "")))
+        except Exception:
+            cle = None
+        entry["recettes"] = compteur.get(cle, 0) if cle is not None else 0
         out.append(entry)
     return out
 
@@ -171,11 +180,14 @@ def _avec_fournie(entries: list[dict]) -> list[dict]:
 def _finales_screen_payload() -> dict:
     """Données de l'écran de choix (deux listes seulement, issue #484 —
     « Hachures »/« Camps inversés » ont déménagé dans l'écran de la partie,
-    voir docs/contexte/finales.md)."""
+    voir docs/contexte/finales.md). Issue #526, point A.4 : le dossier des
+    recettes n'est parcouru qu'UNE SEULE FOIS pour toute la liste
+    (compter_recettes_valides_par_position), pas une fois par entrée."""
     fusionner_mats_fournis()
+    compteur = finale_demos.compter_recettes_valides_par_position()
     return {
-        "finales": _avec_fournie(get_finales("finale")),
-        "mats": _avec_fournie(get_finales("mat")),
+        "finales": _avec_fournie_et_recettes(get_finales("finale"), compteur),
+        "mats": _avec_fournie_et_recettes(get_finales("mat"), compteur),
     }
 
 
@@ -234,6 +246,121 @@ def finale_supprimer(action: dict) -> None:
         send_event("finale_gestion_erreur", {"message_key": "finales.gestion.erreur.echec"})
         return
     logger.info("[FINALES] Entrée %r supprimée de la bibliothèque.", finale_id)
+    set_app_state("finales", _finales_screen_payload())
+
+
+# =============================================================================
+# Issue #526 — « Garder une trace », étape 6 (1/2) : panneau « Recettes » de
+# l'écran de choix (ajouter/lister/supprimer une recette PGN). Point 16 :
+# ces trois actions ne sont acceptées QUE sur l'écran de choix des finales
+# ("finales") — une demande reçue d'un autre écran (changement d'écran en
+# vol côté client, ou action rejouée) est refusée sans rien écrire, jamais
+# une confiance dans ce que le client affiche.
+# =============================================================================
+
+def _autres_finales_meme_position(finale_id: str, board: chess.Board) -> list[str]:
+    """Noms des AUTRES entrées de la bibliothèque (toute catégorie) qui
+    partagent la même position de départ que `board` (issue #526, point
+    C.11) — pour que la confirmation de suppression d'une recette signale
+    qu'une autre finale la perd aussi (une recette est associée par
+    position, jamais par id, voir finale_demos.py)."""
+    cible = finale_demos.position_cle(board)
+    noms = []
+    for e in get_finales():
+        if e.get("id") == finale_id:
+            continue
+        try:
+            if finale_demos.position_cle(chess.Board(e.get("fen", ""))) == cible:
+                noms.append(e.get("nom", e.get("id", "")))
+        except Exception:
+            continue
+    return noms
+
+
+def finale_recettes_ouvrir(action: dict) -> None:
+    """Ouvre le panneau « Recettes » d'une finale (issue #526, point A.2/
+    A.3) — jamais mémorisé côté serveur (set_app_state), un rechargement de
+    page ramène simplement aux deux listes (voir docs/contexte/finales.md) :
+    `send_event` suffit, sans ajouter de branche de mémorisation."""
+    if get_app_state() != "finales":
+        send_event("finale_recette_erreur", {"message_key": "finales.recettes.erreur.ecran"})
+        return
+    finale_id = action.get("id", "")
+    entree = get_finale_by_id(finale_id)
+    if entree is None:
+        send_event("finale_recette_erreur", {"message_key": "finales.recettes.erreur.finale_inconnue"})
+        return
+    board = chess.Board(entree["fen"])
+    send_event("finale_recettes_etat", {
+        "id": finale_id,
+        "nom": entree.get("nom", finale_id),
+        "recettes": finale_demo_add.lister_recettes_pour_gestion(board),
+        "autres_finales": _autres_finales_meme_position(finale_id, board),
+    })
+
+
+def finale_recette_ajouter(action: dict) -> None:
+    """Ajoute, en une fois, toutes les parties légales du texte PGN fourni
+    qui partent de la position de `id` (issue #526, points B.5 à B.9) —
+    texte déjà lu CÔTÉ NAVIGATEUR (fichier choisi ou collé, jamais un
+    chemin transmis), mêmes limites que l'écran « Nouvelle position »
+    (finale_pgn_import.MAX_TAILLE_OCTETS/MAX_PARTIES — config.
+    FINALE_DEMO_AJOUT_MAX_OCTETS, propre à l'ancien module jamais branché,
+    est retiré par cette même issue)."""
+    if get_app_state() != "finales":
+        send_event("finale_recette_erreur", {"message_key": "finales.recettes.erreur.ecran"})
+        return
+    finale_id = action.get("id", "")
+    entree = get_finale_by_id(finale_id)
+    if entree is None:
+        send_event("finale_recette_erreur", {"message_key": "finales.recettes.erreur.finale_inconnue"})
+        return
+    texte = action.get("texte") or ""
+    if len(texte.encode("utf-8")) > finale_pgn_import.MAX_TAILLE_OCTETS:
+        send_event("finale_recette_erreur", {"message_key": "finales.np.erreur.pgn_trop_grand"})
+        return
+    board = chess.Board(entree["fen"])
+    resultat = finale_demo_add.ajouter_recettes(entree.get("nom", finale_id), board, texte)
+    send_event("finale_recette_resultat", resultat)
+    send_event("finale_recettes_etat", {
+        "id": finale_id,
+        "nom": entree.get("nom", finale_id),
+        "recettes": finale_demo_add.lister_recettes_pour_gestion(board),
+        "autres_finales": _autres_finales_meme_position(finale_id, board),
+    })
+    if resultat["ajoutees"]:
+        logger.info(
+            "[FINALES] %d recette(s) ajoutée(s) à %r.", len(resultat["ajoutees"]), finale_id,
+        )
+        set_app_state("finales", _finales_screen_payload())
+
+
+def finale_recette_supprimer(action: dict) -> None:
+    """Supprime (déplace vers le sous-dossier "supprimees") une recette de
+    `id` (issue #526, points C.11 à C.14) — `fichier` doit être le nom
+    EXACT d'une recette de CETTE finale (revérifié par
+    finale_demo_add.supprimer_recette, jamais une confiance dans ce que le
+    client envoie)."""
+    if get_app_state() != "finales":
+        send_event("finale_recette_erreur", {"message_key": "finales.recettes.erreur.ecran"})
+        return
+    finale_id = action.get("id", "")
+    entree = get_finale_by_id(finale_id)
+    if entree is None:
+        send_event("finale_recette_erreur", {"message_key": "finales.recettes.erreur.finale_inconnue"})
+        return
+    board = chess.Board(entree["fen"])
+    fichier = action.get("fichier", "")
+    if not finale_demo_add.supprimer_recette(board, fichier):
+        send_event("finale_recette_erreur", {"message_key": "finales.recettes.erreur.supprimer"})
+        return
+    logger.info("[FINALES] Recette %r supprimée (%r).", fichier, finale_id)
+    send_event("finale_recettes_etat", {
+        "id": finale_id,
+        "nom": entree.get("nom", finale_id),
+        "recettes": finale_demo_add.lister_recettes_pour_gestion(board),
+        "autres_finales": _autres_finales_meme_position(finale_id, board),
+    })
     set_app_state("finales", _finales_screen_payload())
 
 

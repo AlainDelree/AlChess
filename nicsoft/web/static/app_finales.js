@@ -292,15 +292,31 @@ function _finaleEntryRow(entree) {
     row.appendChild(desc);
   }
 
+  // Issue #526, point A.1 : bouton « Recettes » (nombre de recettes
+  // VALIDES, 0 compris) sur TOUTE entrée, fournie comprise — un clic
+  // dessus ouvre le panneau « Recettes » (finaleRecettesOuvrir), jamais la
+  // finale elle-même (stopPropagation, même principe que ✏️/🗑 ci-dessous).
+  const spacer0 = document.createElement("span");
+  spacer0.style.cssText = "flex:1 1 auto;";
+  row.appendChild(spacer0);
+
+  const btnRecettes = document.createElement("button");
+  btnRecettes.className = "btn";
+  btnRecettes.style.cssText = "flex:0 0 auto; width:auto; padding:0.2rem 0.5rem;";
+  btnRecettes.textContent = "📖 " + (entree.recettes || 0);
+  btnRecettes.title = t("finales.recettes.btn.title");
+  btnRecettes.setAttribute("data-i18n-title", "finales.recettes.btn.title");
+  btnRecettes.onclick = (ev) => {
+    ev.stopPropagation();
+    finaleRecettesOuvrir(entree.id);
+  };
+  row.appendChild(btnRecettes);
+
   // Issue #518, partie B, point 4 : ✏️/🗑 uniquement sur les entrées
   // D'ALAIN (jamais sur une position fournie avec AlChess, voir
   // finales.est_fournie côté serveur, repris tel quel dans "fournie") — un
   // clic dessus ne lance jamais la finale (stopPropagation).
   if (!entree.fournie) {
-    const spacer = document.createElement("span");
-    spacer.style.cssText = "flex:1 1 auto;";
-    row.appendChild(spacer);
-
     const nom = entree.nom || entree.id || "";
 
     const btnEdit = document.createElement("button");
@@ -349,6 +365,19 @@ function finaleRenderListes(data) {
   // ouvert de la fois précédente n'a plus de sens, voir
   // finaleGestionOuvrirRenommer ci-dessous.
   finaleGestionRenommerAnnuler();
+  // Issue #526, point D.14 : un ajout/suppression de recette redessine
+  // aussi les deux listes (nombre à côté de 📖 à jour) SANS fermer le
+  // panneau « Recettes » resté ouvert — distingué d'une arrivée FRAÎCHE sur
+  // l'écran (qui, elle, doit tout refermer, "rien ne doit rester ouvert
+  // d'une finale à l'autre") via _finaleRecettesKeepOpenNext, posé juste
+  // avant d'envoyer finale_recette_ajouter/finale_recette_supprimer —
+  // jamais posé par finale_recettes_ouvrir lui-même (qui ne redessine pas
+  // les listes, voir plus bas).
+  if (_finaleRecettesKeepOpenNext) {
+    _finaleRecettesKeepOpenNext = false;
+  } else {
+    finaleRecettesRetour();
+  }
 }
 
 // ── Renommer/supprimer une position d'Alain (issue #518, partie B) ──────────
@@ -435,6 +464,219 @@ function finaleGestionConfirmerSuppression(id, nom) {
 // finales.py::launch_finale).
 function finaleSelectEntry(id) {
   sendAction({ type: "start_finale", id: id });
+}
+
+// ── Panneau « Recettes » (issue #526, étape 6, 1/2) ──────────────────────────
+// Remplace les deux listes dans #screen-finales tant qu'il est ouvert —
+// jamais mémorisé côté serveur (voir finale_recettes_ouvrir) : un
+// rechargement de page revient simplement aux listes (point A.2). Posé à
+// _finaleRecettesKeepOpenNext = true juste avant d'envoyer
+// finale_recette_ajouter/finale_recette_supprimer (voir finaleRenderListes
+// ci-dessus), jamais par finale_recettes_ouvrir (qui ne redessine pas les
+// listes).
+
+let _finaleRecettesId            = null;   // id de la finale affichée dans le panneau, ou null (fermé)
+let _finaleRecettesKeepOpenNext  = false;
+let _finaleRecettesPendingSuppr  = null;    // {fichier, titre} en attente de confirmation
+let _finaleRecettesAutresFinales = [];      // noms des autres finales partageant la même position (point C.11)
+
+function finaleRecettesOuvrir(id) {
+  sendAction({ type: "finale_recettes_ouvrir", id: id });
+}
+
+function finaleRecettesRetour() {
+  _finaleRecettesId = null;
+  _finaleRecettesPendingSuppr = null;
+  const panel = document.getElementById("finale-recettes-panel");
+  const listes = document.getElementById("finales-listes");
+  if (panel) panel.style.display = "none";
+  if (listes) listes.style.display = "block";
+  // Rien ne doit rester affiché d'une finale à l'autre (texte collé,
+  // fichier choisi, message de résultat) — remis à zéro à chaque
+  // fermeture, pas seulement à l'ouverture suivante.
+  const fichier = document.getElementById("finale-recettes-file");
+  const texte   = document.getElementById("finale-recettes-textarea");
+  const resultat = document.getElementById("finale-recettes-resultat");
+  if (fichier) fichier.value = "";
+  if (texte) texte.value = "";
+  if (resultat) { resultat.style.display = "none"; resultat.innerHTML = ""; }
+}
+
+function _finaleRecettesLigneRow(ligne) {
+  const row = document.createElement("div");
+  row.className = "finale-recette-row" + (ligne.valide ? "" : " finale-recette-invalide");
+  row.style.cssText = "display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; "
+    + "padding:0.5rem 0.75rem; margin-bottom:0.4rem; background:#16213e; "
+    + "border:1px solid #0f3460; border-radius:6px;";
+
+  const titre = document.createElement("span");
+  titre.style.cssText = "font-weight:bold; color:#e0e0e0;";
+  titre.textContent = ligne.titre || ligne.fichier || "";
+  row.appendChild(titre);
+
+  if (ligne.valide) {
+    const n = ligne.nb_demi_coups || 0;
+    const infos = document.createElement("span");
+    infos.style.cssText = "color:#8aa0b0; font-size:0.8rem;";
+    infos.textContent = n === 1 ? t("common.n_coup", { n }) : t("common.n_coups", { n });
+    row.appendChild(infos);
+
+    if (ligne.apercu && ligne.apercu.length) {
+      const apercu = document.createElement("span");
+      apercu.style.cssText = "color:#aaa; font-size:0.8rem; font-family:monospace;";
+      apercu.textContent = ligne.apercu.join(" ") + (ligne.apercu_tronque ? " …" : "");
+      row.appendChild(apercu);
+    }
+  } else {
+    const warn = document.createElement("span");
+    warn.style.cssText = "color:#e9a560; font-size:0.8rem; font-style:italic;";
+    warn.textContent = t(ligne.raison_invalide_key || "finales.recettes.ligne_invalide");
+    row.appendChild(warn);
+  }
+
+  const spacer = document.createElement("span");
+  spacer.style.cssText = "flex:1 1 auto;";
+  row.appendChild(spacer);
+
+  const btnDel = document.createElement("button");
+  btnDel.className = "btn btn-warning";
+  btnDel.style.cssText = "flex:0 0 auto; width:auto; padding:0.2rem 0.5rem;";
+  btnDel.textContent = "🗑";
+  btnDel.title = t("finales.gestion.supprimer");
+  btnDel.setAttribute("data-i18n-title", "finales.gestion.supprimer");
+  btnDel.onclick = () => finaleRecetteConfirmerSuppression(ligne.fichier, ligne.titre || ligne.fichier || "");
+  row.appendChild(btnDel);
+
+  return row;
+}
+
+function _finaleRecettesRenderListe(data) {
+  const titreEl = document.getElementById("finale-recettes-titre");
+  if (titreEl) titreEl.textContent = t("finales.recettes.titre", { nom: data.nom || "" });
+
+  const liste = document.getElementById("finale-recettes-liste");
+  if (!liste) return;
+  liste.innerHTML = "";
+  if (!data.recettes || !data.recettes.length) {
+    const vide = document.createElement("p");
+    vide.className = "finale-aide-desc";
+    vide.textContent = t("finales.recettes.vide");
+    liste.appendChild(vide);
+    return;
+  }
+  data.recettes.forEach(ligne => liste.appendChild(_finaleRecettesLigneRow(ligne)));
+}
+
+socket.on("finale_recettes_etat", (data) => {
+  if (!data) return;
+  _finaleRecettesId = data.id;
+  _finaleRecettesAutresFinales = data.autres_finales || [];
+  const panel = document.getElementById("finale-recettes-panel");
+  const listes = document.getElementById("finales-listes");
+  if (panel) panel.style.display = "block";
+  if (listes) listes.style.display = "none";
+  finaleGestionRenommerAnnuler();
+  _finaleRecettesRenderListe(data);
+});
+
+socket.on("finale_recette_erreur", (data) => {
+  afficherToast(t((data && data.message_key) || "toast.erreur_inattendue"), "warning");
+});
+
+// Fichier choisi (issue #526, point B.5 — même principe que l'écran
+// « Nouvelle position », finaleNpImportFileSelected) : lu CÔTÉ NAVIGATEUR,
+// jamais un chemin transmis au serveur.
+function finaleRecetteFileSelected(evt) {
+  const file = evt.target.files && evt.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const textarea = document.getElementById("finale-recettes-textarea");
+    if (textarea) textarea.value = reader.result || "";
+  };
+  reader.readAsText(file);
+}
+
+function finaleRecetteAjouter() {
+  if (!_finaleRecettesId) return;
+  const textarea = document.getElementById("finale-recettes-textarea");
+  const texte = (textarea && textarea.value) || "";
+  if (!texte.trim()) {
+    afficherToast(t("finales.np.erreur.pgn_aucune_partie"), "warning");
+    return;
+  }
+  _finaleRecettesKeepOpenNext = true;
+  sendAction({ type: "finale_recette_ajouter", id: _finaleRecettesId, texte: texte });
+}
+
+// Résultat affiché dans un message FIXE du panneau (point B.8, jamais un
+// toast) : nombre de recettes ajoutées, puis chaque partie refusée avec son
+// titre et sa raison traduite — défile en interne sans pousser le reste
+// hors de l'écran (.finale-recette-resultat, main.css). Le texte collé est
+// vidé si tout a été ajouté, gardé s'il y a eu au moins un refus (point 8).
+socket.on("finale_recette_resultat", (data) => {
+  if (!data) return;
+  const zone = document.getElementById("finale-recettes-resultat");
+  if (!zone) return;
+  const n = (data.ajoutees || []).length;
+  const lignes = [];
+  lignes.push(esc(n === 1 ? t("finales.recettes.n_ajoutee", { n }) : t("finales.recettes.n_ajoutees", { n })));
+  if (data.tronque) lignes.push(esc(t("finales.np.erreur.pgn_tronque")));
+  (data.refusees || []).forEach(r => {
+    lignes.push(
+      esc(t("finales.recettes.refus.ligne", {
+        titre: r.titre || "", raison: t("finales.recettes.refus." + r.raison_key),
+      })),
+    );
+  });
+  zone.innerHTML = lignes.join("<br>");
+  zone.style.display = "block";
+
+  const textarea = document.getElementById("finale-recettes-textarea");
+  const fichier = document.getElementById("finale-recettes-file");
+  if (textarea && (data.refusees || []).length === 0) {
+    textarea.value = "";
+    if (fichier) fichier.value = "";
+  }
+});
+
+// Suppression — même fenêtre de confirmation que pour une position (#518),
+// « Annuler » par défaut (point C.11) ; si une autre finale de la
+// bibliothèque partage la même position, la confirmation le signale en une
+// phrase (elle perd aussi cette recette, association par position).
+function finaleRecetteConfirmerSuppression(fichier, titre) {
+  _finaleRecettesPendingSuppr = { fichier, titre };
+  document.getElementById("modal-title").textContent = t("finales.recettes.confirm_suppr_titre");
+  const sub = document.getElementById("modal-subtitle");
+  if (sub) {
+    let texte = titre;
+    if (_finaleRecettesAutresFinales && _finaleRecettesAutresFinales.length) {
+      texte += "\n" + t("finales.recettes.confirm_suppr_partagee", {
+        noms: _finaleRecettesAutresFinales.join(", "),
+      });
+    }
+    sub.textContent = texte;
+  }
+  const btn = document.getElementById("modal-confirm");
+  btn.textContent = t("finales.gestion.supprimer_btn");
+  btn.className = "btn btn-warning";
+  btn.onclick = () => {
+    fermerModal();
+    if (!_finaleRecettesPendingSuppr || !_finaleRecettesId) return;
+    _finaleRecettesKeepOpenNext = true;
+    sendAction({
+      type: "finale_recette_supprimer", id: _finaleRecettesId,
+      fichier: _finaleRecettesPendingSuppr.fichier,
+    });
+    _finaleRecettesPendingSuppr = null;
+  };
+  const std  = document.getElementById("modal-btns-standard");
+  const coul = document.getElementById("modal-btns-couleur");
+  if (std)  std.style.display  = "flex";
+  if (coul) coul.style.display = "none";
+  document.getElementById("modal-overlay").classList.add("open");
+  const cancel = document.getElementById("modal-cancel");
+  if (cancel) cancel.focus();
 }
 
 // ── Échiquier ────────────────────────────────────────────────────────────────

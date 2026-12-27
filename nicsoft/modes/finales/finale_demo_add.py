@@ -22,6 +22,7 @@ démonstration dans config.FINALE_DEMOS_DIR.
 
 import logging
 import re
+import shutil
 import unicodedata
 from pathlib import Path
 
@@ -29,8 +30,8 @@ import chess
 import chess.pgn
 
 from nicsoft import config
-from nicsoft.engine.board_utils import san_ep
-from nicsoft.modes.finales import finale_demos
+from nicsoft.engine.board_utils import pgn_valeur_entete, san_ep, san_sans_ep
+from nicsoft.modes.finales import finale_demos, finale_pgn_import
 
 logger = logging.getLogger("FinaleDemoAdd")
 
@@ -85,7 +86,16 @@ def ligne_pour_finale(partie, board_finale: chess.Board) -> tuple[list[str] | No
     Retourne (sans, None) si toute la ligne se rejoue légalement (sans =
     notation SAN depuis `board_finale`, pour l'écriture du PGN), ou
     (None, raison) sinon — raison nomme le demi-coup fautif, jamais de
-    plantage."""
+    plantage.
+
+    Issue #526, défaut 3 : une partie SANS AUCUN coup (`partie.ucis` vide)
+    est une PartieImportee valide au sens de finale_pgn_import.py (aucune
+    erreur de lecture), mais ne peut structurellement pas devenir une
+    recette (ecrire_pgn_demo_recette refuse une suite vide) — refusée ICI
+    explicitement, avec une raison dédiée, plutôt que de laisser l'appelant
+    tenter l'écriture et essuyer un ValueError non traité."""
+    if not partie.ucis:
+        return None, "aucun coup (partie vide)"
     board = board_finale.copy()
     sans = []
     for i, uci in enumerate(partie.ucis, start=1):
@@ -156,7 +166,7 @@ def nommer_fichier_demo(dossier: Path, nom_finale: str) -> Path:
 
 
 def ecrire_pgn_demo_recette(
-    nom_finale: str, fen_depart: str, sans: list[str],
+    nom_finale: str, fen_depart: str, sans: list[str], titre: str,
     commentaire_intro: str | None = None, commentaires: list[str | None] | None = None,
 ) -> Path:
     """Écrit un nouveau fichier PGN de démonstration dans
@@ -165,6 +175,16 @@ def ecrire_pgn_demo_recette(
     principe mais PAS le nommage (numéro libre suivant + nom de la finale
     ici, jamais un nom dérivé d'un champ texte fourni par le client : cette
     fonctionnalité n'en expose aucun).
+
+    `nom_finale` ne sert plus QU'AU NOM DE FICHIER (nommer_fichier_demo) —
+    `titre`, lui, devient l'étiquette Event du PGN (issue #526, défaut 2 :
+    avant cette issue, toutes les recettes d'une même finale recevaient le
+    même Event "Recette — <nom_finale>", indistinguables dans le menu
+    « Ligne » ; le calcul d'un titre PAR RECETTE est désormais à la charge
+    de l'appelant, voir ajouter_recettes ci-dessous). `titre` passe par
+    board_utils.pgn_valeur_entete (défaut 4 : un guillemet dans le titre
+    produisait une étiquette PGN mal formée, python-chess n'échappant
+    jamais les valeurs qu'il écrit).
 
     `sans` ne doit jamais être vide : lève ValueError sinon, plutôt que
     d'écrire un PGN sans coup. Défense en profondeur contre toute
@@ -180,14 +200,18 @@ def ecrire_pgn_demo_recette(
 
     game = chess.pgn.Game()
     game.setup(chess.Board(fen_depart))
-    game.headers["Event"] = f"Recette — {nom_finale}"
+    game.headers["Event"] = pgn_valeur_entete(titre)
     game.headers["Result"] = "*"
     if commentaire_intro:
         game.comment = commentaire_intro
     board = chess.Board(fen_depart)
     node = game
     for i, san in enumerate(sans):
-        move = board.parse_san(san)
+        # Défaut 1 : `san` peut porter le suffixe " e.p." (san_ep(), voir
+        # ligne_pour_finale ci-dessus) — jamais reconnu par parse_san, qui
+        # levait alors une exception et faisait planter l'écriture dès
+        # qu'une ligne contenait une prise en passant.
+        move = board.parse_san(san_sans_ep(san))
         node = node.add_variation(move)
         board.push(move)
         if i < len(commentaires) and commentaires[i]:
@@ -203,3 +227,179 @@ def ecrire_pgn_demo_recette(
     chemin.write_text(texte, encoding="utf-8")
     logger.info(f"PGN de recette enregistré depuis l'écran : {chemin}")
     return chemin
+
+
+# =============================================================================
+# Issue #526 — « Garder une trace », étape 6 (1/2) : ajouter/lister/
+# supprimer des recettes depuis l'écran de choix des finales. Orchestration
+# complète de l'ajout (classement + titre + écriture), jamais appelée
+# ailleurs que par le câblage serveur (core/game_manager_modes/finales.py).
+# =============================================================================
+
+_LIGNE_NUMERO_RE = re.compile(r"^Ligne (\d+)$")
+
+# Nombre de demi-coups montrés dans l'aperçu d'une recette (liste de
+# gestion) — assez pour la reconnaître, jamais la ligne entière.
+APERCU_MAX_DEMI_COUPS = 6
+
+
+def _prochain_titre_ligne(titres_existants: set[str]) -> str:
+    """« Ligne N » avec le premier N libre (issue #526, point 9) — numéros
+    déjà utilisés par CETTE finale lus dans `titres_existants` (titres de
+    lignes déjà déposées, valides ou non, PLUS ceux déjà attribués plus tôt
+    dans le même lot d'ajout — voir ajouter_recettes)."""
+    numeros = set()
+    for titre in titres_existants:
+        m = _LIGNE_NUMERO_RE.match(titre)
+        if m:
+            numeros.add(int(m.group(1)))
+    n = 1
+    while n in numeros:
+        n += 1
+    return f"Ligne {n}"
+
+
+def _titre_recette(event_brut: str | None, titres_existants: set[str]) -> str:
+    """Titre d'une nouvelle recette (issue #526, point 9) : l'étiquette
+    Event du PGN importé si présente et réelle (`event_brut`, voir
+    finale_pgn_import.PartieImportee.event — JAMAIS `partie.titre`, qui
+    substitue déjà "Partie N" à une étiquette absente, ce qui ne doit
+    jamais passer pour un vrai titre), sinon "Ligne N" avec le premier
+    numéro libre pour cette finale (_prochain_titre_ligne). Si le titre
+    obtenu est déjà utilisé par cette finale (`titres_existants`), un
+    suffixe " (2)", " (3)"... est ajouté jusqu'à trouver un titre libre —
+    défaut 2 de l'issue : avant elle, toutes les recettes d'une même finale
+    recevaient exactement le même Event, indistinguables dans le menu
+    « Ligne »."""
+    base = pgn_valeur_entete((event_brut or "").strip()).strip() or _prochain_titre_ligne(titres_existants)
+    if base not in titres_existants:
+        return base
+    n = 2
+    while f"{base} ({n})" in titres_existants:
+        n += 1
+    return f"{base} ({n})"
+
+
+def ajouter_recettes(nom_finale: str, board_finale: chess.Board, texte: str) -> dict:
+    """Ajoute en une fois toutes les parties de `texte` (PGN, une ou
+    plusieurs parties) qui partent EXACTEMENT de `board_finale` (pièces +
+    trait) et dont les coups sont légaux — issue #526, points B.6/B.7/B.8.
+    `texte` est déjà borné en taille par l'appelant (voir
+    finale_pgn_import.MAX_TAILLE_OCTETS, même limite que l'écran « Nouvelle
+    position ») ; le nombre de parties lues reste plafonné par
+    finale_pgn_import.lister_parties (MAX_PARTIES) — jamais revérifié ici.
+
+    Retourne {"ajoutees": [{"titre","fichier"}...], "refusees":
+    [{"titre","raison_key"}...], "tronque": bool} — jamais d'exception :
+    toute partie qui ne peut pas devenir une recette (position différente,
+    illisible/illégale, sans aucun coup, ou doublon d'une recette déjà
+    présente OU d'une autre partie du MÊME texte) est refusée avec une
+    clé i18n, sans bloquer les autres. Jamais de proposition de changer la
+    position de la finale (hors périmètre de cette fonctionnalité). Un
+    fichier n'est JAMAIS réécrit : chaque recette ajoutée est un nouveau
+    fichier (nommer_fichier_demo, numéro libre suivant)."""
+    parties, tronque = finale_pgn_import.lister_parties(texte)
+    matching, wrong_position, invalides = filtrer_parties_pour_finale(parties, board_finale)
+
+    titres_existants = {l["titre"] for l in finale_demos.lister_lignes_demo(board_finale)}
+    ucis_du_lot: list[list[str]] = []
+
+    ajoutees: list[dict] = []
+    refusees: list[dict] = []
+
+    for p in wrong_position:
+        refusees.append({"titre": p.titre, "raison_key": "position_differente"})
+    for p in invalides:
+        refusees.append({"titre": p.titre, "raison_key": "illisible"})
+
+    for p in matching:
+        if not p.ucis:
+            refusees.append({"titre": p.titre, "raison_key": "aucun_coup"})
+            continue
+        sans, raison = ligne_pour_finale(p, board_finale)
+        if raison is not None or not sans:
+            refusees.append({"titre": p.titre, "raison_key": "coup_illegal"})
+            continue
+        if p.ucis in ucis_du_lot or nom_doublon(board_finale, p.ucis) is not None:
+            refusees.append({"titre": p.titre, "raison_key": "doublon"})
+            continue
+
+        titre = _titre_recette(p.event, titres_existants)
+        titres_existants.add(titre)
+        ucis_du_lot.append(p.ucis)
+
+        chemin = ecrire_pgn_demo_recette(
+            nom_finale, board_finale.fen(), sans, titre,
+            commentaire_intro=p.commentaire_intro, commentaires=p.commentaires,
+        )
+        ajoutees.append({"titre": titre, "fichier": chemin.name})
+
+    return {"ajoutees": ajoutees, "refusees": refusees, "tronque": tronque}
+
+
+def lister_recettes_pour_gestion(board_finale: chess.Board) -> list[dict]:
+    """Recettes de CETTE finale pour le panneau « Recettes » de l'écran de
+    choix (issue #526, point A.3) — réutilise finale_demos.lister_lignes_demo
+    tel quel pour fichier/titre/nombre de demi-coups/validité, en ajoutant :
+      - "raison_invalide_key" : clé i18n générique ("ligne invalide, non
+        utilisée") si la ligne n'est pas valide, None sinon — JAMAIS la
+        raison brute en français (`raison_invalide` d'origine, retirée).
+      - "apercu" : les APERCU_MAX_DEMI_COUPS premiers coups (SAN san_ep,
+        notation anglaise) d'une ligne VALIDE, pour la reconnaître — liste
+        vide pour une ligne invalide (jamais recalculé, la raison suffit).
+      - "apercu_tronque" : True si la ligne continue au-delà de l'aperçu."""
+    resultat = []
+    for ligne in finale_demos.lister_lignes_demo(board_finale):
+        entry = dict(ligne)
+        entry.pop("raison_invalide", None)
+        entry["raison_invalide_key"] = None if ligne["valide"] else "finales.recettes.ligne_invalide"
+        apercu: list[str] = []
+        apercu_tronque = False
+        if ligne["valide"]:
+            chemin = Path(config.FINALE_DEMOS_DIR) / ligne["fichier"]
+            moves = finale_demos.charger_ligne_demo(chemin, board_finale)
+            if moves:
+                board = board_finale.copy()
+                for move in moves[:APERCU_MAX_DEMI_COUPS]:
+                    apercu.append(san_ep(board, move))
+                    board.push(move)
+                apercu_tronque = len(moves) > APERCU_MAX_DEMI_COUPS
+        entry["apercu"] = apercu
+        entry["apercu_tronque"] = apercu_tronque
+        resultat.append(entry)
+    return resultat
+
+
+def supprimer_recette(board_finale: chess.Board, fichier: str) -> bool:
+    """Supprime UNE recette de `board_finale` (issue #526, points C.11 à
+    C.13) — EN LA DÉPLAÇANT vers un sous-dossier "supprimees" de
+    config.FINALE_DEMOS_DIR (jamais un vrai effacement), sans jamais
+    écraser un fichier déjà présent là (suffixe numérique croissant, même
+    convention que finale_pgn_import._chemin_disponible). Ce sous-dossier
+    n'est jamais lu par trouver_pgn_demo/lister_lignes_demo (parcours non
+    récursif, voir leur docstring) : ni la finale ni les autres recettes ne
+    changent.
+
+    `fichier` doit être EXACTEMENT le nom d'un fichier de la liste des
+    recettes de CETTE finale (valide ou non — revérifié via
+    finale_demos.lister_lignes_demo, jamais une confiance dans ce que le
+    client a pu envoyer) : retourne False sans rien déplacer sinon — jamais
+    un chemin, jamais le fichier d'une autre finale (point 12)."""
+    noms_valides = {l["fichier"] for l in finale_demos.lister_lignes_demo(board_finale)}
+    if fichier not in noms_valides:
+        return False
+    source = Path(config.FINALE_DEMOS_DIR) / fichier
+    if not source.is_file():
+        return False
+
+    corbeille = Path(config.FINALE_DEMOS_DIR) / "supprimees"
+    corbeille.mkdir(parents=True, exist_ok=True)
+    destination = corbeille / source.name
+    n = 2
+    while destination.exists():
+        destination = corbeille / f"{source.stem}_{n}{source.suffix}"
+        n += 1
+
+    shutil.move(str(source), str(destination))
+    logger.info(f"Recette supprimée (déplacée vers {destination}) : {source.name}")
+    return True

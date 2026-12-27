@@ -34,7 +34,7 @@ import chess
 import chess.pgn
 
 from nicsoft import config
-from nicsoft.engine.board_utils import san_ep
+from nicsoft.engine.board_utils import pgn_valeur_entete, san_ep, san_sans_ep
 from nicsoft.modes.finales import finale_demos
 
 logger = logging.getLogger("FinalePgnImport")
@@ -61,6 +61,12 @@ class PartieImportee:
     nb_coups: int          # demi-coups de la ligne principale lus (y compris avant une éventuelle erreur)
     valide: bool
     erreur: str | None
+    # Étiquette Event BRUTE du fichier (issue #526) : None si absente ou
+    # valant "?" — DISTINCT de `titre` ci-dessus, qui la remplace déjà par
+    # "Partie N" dans ce cas (voir _titre_partie) : un appelant qui a besoin
+    # de savoir si un VRAI titre a été fourni (ex. finale_demo_add.py,
+    # titre d'une recette) doit lire ce champ, jamais `titre`.
+    event: str | None = None
     fen_depart: str | None = None
     sans: list[str] = field(default_factory=list)   # ligne principale en SAN depuis fen_depart
     ucis: list[str] = field(default_factory=list)   # mêmes coups en UCI
@@ -329,6 +335,7 @@ def _lire_une_partie(stream: io.StringIO, index: int) -> PartieImportee | None:
 
     headers = game.headers
     titre = _titre_partie(headers, index)
+    event = _champ_ou_none(headers, "Event")
     blancs = _champ_ou_none(headers, "White")
     noirs = _champ_ou_none(headers, "Black")
     resultat = _champ_ou_none(headers, "Result") or "*"
@@ -338,13 +345,13 @@ def _lire_une_partie(stream: io.StringIO, index: int) -> PartieImportee | None:
     except ValueError as e:
         return PartieImportee(
             index=index, titre=titre, blancs=blancs, noirs=noirs, resultat=resultat,
-            nb_coups=0, valide=False,
+            nb_coups=0, valide=False, event=event,
             erreur=f"{titre} : position de départ (FEN) illégale ({e}).",
         )
     if not board.is_valid():
         return PartieImportee(
             index=index, titre=titre, blancs=blancs, noirs=noirs, resultat=resultat,
-            nb_coups=0, valide=False,
+            nb_coups=0, valide=False, event=event,
             erreur=f"{titre} : position de départ (FEN) illégale.",
         )
     fen_depart = board.fen()
@@ -353,7 +360,7 @@ def _lire_une_partie(stream: io.StringIO, index: int) -> PartieImportee | None:
     if game.errors:
         return PartieImportee(
             index=index, titre=titre, blancs=blancs, noirs=noirs, resultat=resultat,
-            nb_coups=len(moves), valide=False,
+            nb_coups=len(moves), valide=False, event=event,
             erreur=(
                 f"{titre} : coup illégal depuis la position de départ "
                 f"(demi-coup numéro {len(moves) + 1})."
@@ -372,7 +379,7 @@ def _lire_une_partie(stream: io.StringIO, index: int) -> PartieImportee | None:
         if move not in verif.legal_moves:
             return PartieImportee(
                 index=index, titre=titre, blancs=blancs, noirs=noirs, resultat=resultat,
-                nb_coups=i - 1, valide=False,
+                nb_coups=i - 1, valide=False, event=event,
                 erreur=f"{titre} : coup illégal depuis la position de départ (demi-coup numéro {i}).",
             )
         sans.append(san_ep(verif, move))
@@ -387,7 +394,7 @@ def _lire_une_partie(stream: io.StringIO, index: int) -> PartieImportee | None:
 
     return PartieImportee(
         index=index, titre=titre, blancs=blancs, noirs=noirs, resultat=resultat,
-        nb_coups=len(moves), valide=True, erreur=None,
+        nb_coups=len(moves), valide=True, erreur=None, event=event,
         fen_depart=fen_depart, sans=sans, ucis=ucis, fens=fens,
         commentaire_intro=commentaire_intro, commentaires=commentaires,
     )
@@ -545,14 +552,14 @@ def ecrire_pgn_demo(
 
     game = chess.pgn.Game()
     game.setup(chess.Board(fen_depart))
-    game.headers["Event"] = f"Importé — {nom_entree}"
+    game.headers["Event"] = pgn_valeur_entete(f"Importé — {nom_entree}")
     game.headers["Result"] = "*"
     if commentaire_intro:
         game.comment = commentaire_intro
     board = game.board()
     node = game
     for i, san in enumerate(sans):
-        move = board.parse_san(san)
+        move = board.parse_san(san_sans_ep(san))
         node = node.add_variation(move)
         board.push(move)
         if i < len(commentaires) and commentaires[i]:

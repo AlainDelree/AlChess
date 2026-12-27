@@ -110,7 +110,7 @@ def test_nommer_fichier_demo_ignore_fichiers_non_numerotes(tmp_path):
 
 
 def test_ecrire_pgn_demo_recette_lisible_par_finale_demos(dossier_demos):
-    chemin = fda.ecrire_pgn_demo_recette("Roi et Dame", FEN_MAT_SIMPLE, ["Qb8#"])
+    chemin = fda.ecrire_pgn_demo_recette("Roi et Dame", FEN_MAT_SIMPLE, ["Qb8#"], "Recette")
     assert chemin.is_file()
     board_depart = chess.Board(FEN_MAT_SIMPLE)
     trouve = finale_demos.trouver_pgn_demo(board_depart)
@@ -119,7 +119,7 @@ def test_ecrire_pgn_demo_recette_lisible_par_finale_demos(dossier_demos):
 
 def test_ecrire_pgn_demo_recette_nom_nettoye_sans_traversee(dossier_demos):
     chemin = fda.ecrire_pgn_demo_recette(
-        "../../../etc/passwd ; rm -rf /", FEN_MAT_SIMPLE, ["Qb8#"],
+        "../../../etc/passwd ; rm -rf /", FEN_MAT_SIMPLE, ["Qb8#"], "Recette",
     )
     assert chemin.resolve().parent == dossier_demos.resolve()
     assert chemin.is_file()
@@ -128,8 +128,8 @@ def test_ecrire_pgn_demo_recette_nom_nettoye_sans_traversee(dossier_demos):
 
 
 def test_ecrire_pgn_demo_recette_jamais_ecrase(dossier_demos):
-    c1 = fda.ecrire_pgn_demo_recette("Meme Nom", FEN_MAT_SIMPLE, ["Qb8#"])
-    c2 = fda.ecrire_pgn_demo_recette("Meme Nom", FEN_ROI_PION, ["Kd6"])
+    c1 = fda.ecrire_pgn_demo_recette("Meme Nom", FEN_MAT_SIMPLE, ["Qb8#"], "Recette")
+    c2 = fda.ecrire_pgn_demo_recette("Meme Nom", FEN_ROI_PION, ["Kd6"], "Recette")
     assert c1 != c2
     assert c1.is_file()
     assert c2.is_file()
@@ -137,13 +137,85 @@ def test_ecrire_pgn_demo_recette_jamais_ecrase(dossier_demos):
 
 def test_ecrire_pgn_demo_recette_suite_vide_leve_value_error(dossier_demos):
     with pytest.raises(ValueError):
-        fda.ecrire_pgn_demo_recette("Vide", FEN_MAT_SIMPLE, [])
+        fda.ecrire_pgn_demo_recette("Vide", FEN_MAT_SIMPLE, [], "Recette")
     assert not dossier_demos.exists()
 
 
 def test_nom_doublon_detecte(dossier_demos):
-    fda.ecrire_pgn_demo_recette("Roi et Dame", FEN_MAT_SIMPLE, ["Qb8#"])
+    fda.ecrire_pgn_demo_recette("Roi et Dame", FEN_MAT_SIMPLE, ["Qb8#"], "Recette")
     board = chess.Board(FEN_MAT_SIMPLE)
     doublon = fda.nom_doublon(board, ["b1b8"])
     assert doublon is not None
     assert fda.nom_doublon(board, ["b1a1"]) is None
+
+
+# ── Issue #526 — défauts corrigés dans finale_demo_add.py ───────────────────
+
+# Partie avec prise en passant légale : pion blanc d4 prend en passant le
+# pion noir qui vient de jouer c7-c5 (en c6) ; "O-O" absent ici, juste une
+# EP — coup déjà légal pour python-chess, san_ep() y ajoute " e.p.".
+FEN_EP = "4k3/8/8/2pP4/8/8/8/4K3 w - c6 0 1"
+PGN_EP_RECETTE = (
+    '[Event "Ligne EP"]\n'
+    f'[SetUp "1"]\n[FEN "{FEN_EP}"]\n[Result "*"]\n\n1. dxc6 *\n'
+)
+
+
+def test_defaut1_prise_en_passant_ecrite_et_relue(dossier_demos):
+    """Défaut 1 : avant le correctif, san_ep() ajoutait ' e.p.' à la SAN
+    transmise à ecrire_pgn_demo_recette, que board.parse_san() ne
+    reconnaît pas — l'écriture levait alors une exception dès qu'une ligne
+    contenait une prise en passant."""
+    board = chess.Board(FEN_EP)
+    parties = _parties(PGN_EP_RECETTE)
+    matching, wrong, invalides = fda.filtrer_parties_pour_finale(parties, board)
+    assert len(matching) == 1 and wrong == [] and invalides == []
+    sans, raison = fda.ligne_pour_finale(matching[0], board)
+    assert raison is None
+    assert sans == ["dxc6 e.p."]
+    chemin = fda.ecrire_pgn_demo_recette("Finale EP", FEN_EP, sans, "Ligne 1")
+    assert chemin.is_file()
+    moves = finale_demos.charger_ligne_demo(chemin, board)
+    assert moves is not None
+    assert [m.uci() for m in moves] == ["d5c6"]
+
+
+def test_defaut2_deux_recettes_meme_finale_titres_distincts(dossier_demos):
+    """Défaut 2 : avant le correctif, ecrire_pgn_demo_recette donnait
+    toujours le même Event ("Recette — <nom>") à toute recette d'une même
+    finale — indistinguables dans le menu « Ligne »."""
+    texte = PGN_MAT_SIMPLE + "\n" + (
+        '[Event "?"]\n'
+        f'[SetUp "1"]\n[FEN "{FEN_MAT_SIMPLE}"]\n[Result "*"]\n\n1. Qh1 *\n'
+    )
+    resultat = fda.ajouter_recettes("Mat simple", chess.Board(FEN_MAT_SIMPLE), texte)
+    titres = [a["titre"] for a in resultat["ajoutees"]]
+    assert len(titres) == 2
+    assert len(set(titres)) == 2  # jamais le même titre deux fois
+
+
+def test_defaut3_partie_sans_coup_refusee_sans_exception(dossier_demos):
+    """Défaut 3 : une partie sans aucun coup (mais légale/valide au sens de
+    finale_pgn_import) était classée "matching" par le tri, puis l'écriture
+    levait un ValueError non traité (sans=[] transmis tel quel)."""
+    texte = f'[Event "Vide"]\n[SetUp "1"]\n[FEN "{FEN_MAT_SIMPLE}"]\n[Result "*"]\n\n*\n'
+    resultat = fda.ajouter_recettes("Mat simple", chess.Board(FEN_MAT_SIMPLE), texte)
+    assert resultat["ajoutees"] == []
+    assert len(resultat["refusees"]) == 1
+    assert resultat["refusees"][0]["raison_key"] == "aucun_coup"
+
+
+def test_defaut4_guillemet_dans_titre_etiquette_bien_formee(dossier_demos):
+    """Défaut 4 : un guillemet dans le titre produisait une étiquette PGN
+    Event mal formée (python-chess n'échappe jamais les valeurs qu'il
+    écrit)."""
+    chemin = fda.ecrire_pgn_demo_recette(
+        "Finale", FEN_MAT_SIMPLE, ["Qb8#"], 'Titre avec "guillemets"',
+    )
+    texte = chemin.read_text(encoding="utf-8")
+    import re as _re
+    # Une seule paire de guillemets ENCADRANT toute la ligne d'étiquette —
+    # aucun guillemet NON échappé/retiré à l'intérieur de la valeur.
+    m = _re.search(r'^\[Event "([^\n]*)"\]$', texte, _re.MULTILINE)
+    assert m is not None
+    assert '"' not in m.group(1)

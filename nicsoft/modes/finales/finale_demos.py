@@ -257,6 +257,44 @@ def lister_lignes_demo(board_depart: chess.Board) -> list[dict]:
     return resultat
 
 
+def compter_recettes_valides_par_position() -> dict[tuple[str, bool], int]:
+    """Parcourt UNE SEULE FOIS config.FINALE_DEMOS_DIR et compte, pour
+    chaque position de départ rencontrée (clé position_cle), le nombre de
+    fichiers *.pgn dont la ligne est valide depuis CETTE position — issue
+    #526, point A.4 : sert à afficher le nombre de recettes de TOUTE la
+    liste des finales sans relire le dossier une fois par finale (jamais
+    O(n_finales) parcours, un seul O(n_fichiers)). Un fichier illisible,
+    sans coup ou dont la FEN de départ est invalide ne bloque rien (ignoré
+    silencieusement, jamais compté) — mêmes garanties que le reste de ce
+    module. Dossier absent/vide : dict vide."""
+    dossier = Path(config.FINALE_DEMOS_DIR)
+    compteur: dict[tuple[str, bool], int] = {}
+    if not dossier.is_dir():
+        return compteur
+    for p in sorted(dossier.iterdir()):
+        if not (p.is_file() and p.suffix.lower() == ".pgn"):
+            continue
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                game = chess.pgn.read_game(f)
+        except (OSError, UnicodeDecodeError, ValueError) as e:
+            logger.warning(f"PGN de démonstration illisible ({p}) : {e}")
+            continue
+        if game is None:
+            continue
+        try:
+            board_depart = game.board()
+        except ValueError as e:
+            logger.warning(f"PGN de démonstration : FEN de départ invalide ({p}) : {e}")
+            continue
+        moves, _ = _charger_ligne_demo_detaillee(p, board_depart)
+        if moves is None:
+            continue
+        cle = position_cle(board_depart)
+        compteur[cle] = compteur.get(cle, 0) + 1
+    return compteur
+
+
 def choisir_ligne_demo(lignes: list[dict], fichier_choisi: str | None) -> dict | None:
     """Sélectionne, parmi `lignes` (issue de lister_lignes_demo ci-dessus),
     l'entrée à jouer : `fichier_choisi` doit être le nom EXACT d'une ligne

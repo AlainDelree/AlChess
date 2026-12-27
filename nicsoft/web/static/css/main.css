@@ -1963,6 +1963,26 @@
 .finale-np-save-panel { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid #0f3460; }
 .finale-np-parties-liste .finale-np-partie-row.finale-np-partie-invalide { opacity: 0.6; cursor: default; }
 
+/* Panneau « Recettes » de l'écran de choix des finales (issue #526) — même
+   motif que .finale-np-parties-liste/.finale-np-import-panel ci-dessus
+   (card implicite, boutons compacts à largeur bornée, voir
+   docs/contexte/interface.md). .finale-recette-resultat : message FIXE de
+   résultat d'ajout (point B.8) — hauteur bornée, défile en interne pour
+   qu'une longue liste de refus ne pousse jamais le bouton "Ajouter"/le
+   reste du panneau hors de l'écran. */
+#finale-recettes-panel .finale-recette-row.finale-recette-invalide { opacity: 0.7; }
+.finale-recette-resultat {
+  max-height: 10rem;
+  overflow-y: auto;
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: #16213e;
+  border: 1px solid #0f3460;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  color: #e0e0e0;
+}
+
 /* « Tirer au hasard » (issue #508) : même panneau "card" que les autres
    réglages de cet écran, boutons compacts à largeur bornée (modèle
    .cfg-elo-btn — voir docs/contexte/interface.md) pour le matériel. */

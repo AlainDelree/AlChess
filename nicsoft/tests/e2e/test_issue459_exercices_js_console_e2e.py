@@ -1774,7 +1774,10 @@ def _open_finale_np_onglets(page):
     import PGN avec une partie illisible parmi les valides (point 4), une
     partie réduite à un en-tête FEN sans coup (point 5), navigation, puis
     lancement de la partie (point 10/11) et persistance en session
-    (point 12)."""
+    (point 12). Étend aussi, sur les entrées « Test e2e #505 » enregistrées
+    ici (issue #518 ✏️/🗑, puis issue #526 panneau « Recettes » 📖 : ajout
+    par texte collé avec un refus de doublon, suppression, badge/panneau
+    mis à jour sans rechargement, fermeture propre via « ← Retour »)."""
     # 1. Écran vide au premier passage de cette session de test.
     assert page.evaluate(
         "() => document.getElementById('finale-np-position-panel').style.display"
@@ -2043,9 +2046,12 @@ def _open_finale_np_onglets(page):
     # défaut — vérifié par le focus, jamais cliqué ici) ; un clic sur l'un
     # de ces deux boutons ne doit jamais lancer la finale (stopPropagation,
     # voir app_finales.js::_finaleEntryRow).
+    # Issue #526 : le bouton 📖 « Recettes » est désormais présent sur
+    # TOUTE entrée, y compris les FOURNIE (une seule, inconditionnelle,
+    # jamais ✏️/🗑 sur celles-ci).
     premiere_ligne = page.locator("#finales-liste-finales > div").first
-    assert premiere_ligne.locator("button").count() == 0, (
-        "une entrée FOURNIE ne doit jamais avoir de bouton ✏️/🗑"
+    assert premiere_ligne.locator("button").count() == 1, (
+        "une entrée FOURNIE ne doit avoir que le bouton 📖, jamais ✏️/🗑"
     )
     # Deux lignes voisines partagent le même préfixe ("Test e2e #505" est
     # un préfixe de "Test e2e #505 bis") : chacune est retrouvée par le
@@ -2057,10 +2063,11 @@ def _open_finale_np_onglets(page):
     ligne_supprimer = page.locator("#finales-liste-finales > div").filter(
         has=page.locator("span", has_text=re.compile(r"^Test e2e #505 bis$")),
     )
-    assert ligne_renommer.locator("button").count() == 2
-    assert ligne_supprimer.locator("button").count() == 2
+    # 3 boutons désormais : 📖 (index 0, issue #526), ✏️ (index 1), 🗑 (index 2).
+    assert ligne_renommer.locator("button").count() == 3
+    assert ligne_supprimer.locator("button").count() == 3
 
-    ligne_renommer.locator("button").first.click()
+    ligne_renommer.locator("button").nth(1).click()
     page.wait_for_selector("#finale-gestion-renommer-panel", state="visible", timeout=5000)
     # Le clic n'a jamais lancé la finale (resté sur l'écran de choix).
     assert page.locator("#screen-finales").is_visible()
@@ -2087,7 +2094,7 @@ def _open_finale_np_onglets(page):
     ligne_supprimer = page.locator("#finales-liste-finales > div").filter(
         has=page.locator("span", has_text=re.compile(r"^Test e2e #505 bis$")),
     )
-    ligne_supprimer.locator("button").nth(1).click()
+    ligne_supprimer.locator("button").nth(2).click()
     page.wait_for_selector("#modal-overlay.open", timeout=5000)
     # « Annuler » par défaut (point 6) : le focus doit être posé dessus,
     # jamais sur « Confirmer » — un simple Entrée ne doit donc jamais
@@ -2100,6 +2107,77 @@ def _open_finale_np_onglets(page):
                 .some(el => el.textContent === 'Test e2e #505 bis')""",
         timeout=5000,
     )
+
+    # Issue #526 : panneau « Recettes » sur l'entrée encore présente
+    # ("Test e2e #505 renommé" — "Test e2e #505 bis" vient d'être
+    # supprimée ci-dessus). Un texte collé avec une ligne valide et un
+    # doublon EXACT (mêmes coups) dans le même texte : un refus visible
+    # sans bloquer l'ajout de l'autre ; suppression de la recette ajoutée ;
+    # badge 📖 et panneau mis à jour sans recharger la page (point D.14) ;
+    # « ← Retour » referme et vide tout proprement pour la prochaine
+    # ouverture.
+    ligne_recettes = page.locator("#finales-liste-finales > div").filter(
+        has=page.locator("span", has_text=re.compile(r"^Test e2e #505 renommé$")),
+    )
+    btn_recettes = ligne_recettes.locator("button").first
+    assert btn_recettes.text_content().strip() == "📖 0"
+    btn_recettes.click()
+    # Le clic n'a jamais lancé la finale (resté sur l'écran de choix).
+    assert page.locator("#screen-finales").is_visible()
+    page.wait_for_selector("#finale-recettes-panel", state="visible", timeout=5000)
+    assert page.evaluate("() => document.getElementById('finales-listes').style.display") == "none"
+    page.wait_for_function(
+        "() => document.getElementById('finale-recettes-titre').textContent.includes('Test e2e #505 renommé')",
+        timeout=5000,
+    )
+    # Panneau vide au premier passage sur cette finale (aucune recette).
+    assert page.locator("#finale-recettes-liste p.finale-aide-desc").count() == 1
+
+    pgn_recette = (
+        '[Event "E2E Recette A"]\n\n1. e4 e5 2. Nf3 *\n\n'
+        '[Event "E2E Recette B"]\n\n1. e4 e5 2. Nf3 *\n\n'
+    )
+    page.fill("#finale-recettes-textarea", pgn_recette)
+    page.locator('button[onclick="finaleRecetteAjouter()"]').click()
+    page.wait_for_selector("#finale-recettes-resultat", state="visible", timeout=5000)
+    resultat_texte = page.locator("#finale-recettes-resultat").inner_text()
+    assert "E2E Recette B" in resultat_texte, (
+        "le doublon dans le même texte doit être signalé par son titre, nommément"
+    )
+    # Le texte collé est gardé puisqu'il y a eu au moins un refus (point B.8).
+    assert page.evaluate(
+        "() => document.getElementById('finale-recettes-textarea').value"
+    ) != ""
+    # Panneau resté ouvert après l'action (point D.14) — jamais de rechargement.
+    assert page.evaluate("() => document.getElementById('finale-recettes-panel').style.display") != "none"
+    page.wait_for_function(
+        "() => document.querySelectorAll('#finale-recettes-liste .finale-recette-row').length === 1",
+        timeout=5000,
+    )
+    # Badge 📖 mis à jour SANS recharger la page, bien que la liste des
+    # finales soit masquée derrière le panneau à cet instant.
+    assert btn_recettes.text_content().strip() == "📖 1"
+
+    # Suppression de la recette tout juste ajoutée — même fenêtre de
+    # confirmation que pour une position (#518), « Annuler » par défaut.
+    page.locator("#finale-recettes-liste .finale-recette-row button").first.click()
+    page.wait_for_selector("#modal-overlay.open", timeout=5000)
+    assert page.evaluate("() => document.activeElement && document.activeElement.id") == "modal-cancel"
+    page.locator("#modal-confirm").click()
+    page.wait_for_function(
+        "() => document.querySelectorAll('#finale-recettes-liste .finale-recette-row').length === 0",
+        timeout=5000,
+    )
+    assert btn_recettes.text_content().strip() == "📖 0"
+    assert page.evaluate("() => document.getElementById('finale-recettes-panel').style.display") != "none"
+
+    # « ← Retour » referme proprement : listes ré-affichées, rien ne reste
+    # (texte collé, message de résultat) pour la prochaine ouverture.
+    page.locator('button[onclick="finaleRecettesRetour()"]').click()
+    page.wait_for_selector("#finale-recettes-panel", state="hidden", timeout=5000)
+    assert page.evaluate("() => document.getElementById('finales-listes').style.display") != "none"
+    assert page.evaluate("() => document.getElementById('finale-recettes-textarea').value") == ""
+    assert page.evaluate("() => document.getElementById('finale-recettes-resultat').style.display") == "none"
 
     page.locator('[data-action="send_mode"][data-mode="finale_np"]').click()
     page.wait_for_selector("#screen-finale-np", state="visible", timeout=5000)
