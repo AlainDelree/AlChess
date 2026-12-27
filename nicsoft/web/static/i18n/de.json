@@ -1490,6 +1490,7 @@
   "finales.recettes.btn.ajouter": "➕ Hinzufügen",
   "finales.recettes.n_ajoutee": "{n} Rezept hinzugefügt.",
   "finales.recettes.n_ajoutees": "{n} Rezepte hinzugefügt.",
+  "finales.recettes.aucune_partie": "Keine Partie in diesem Text gefunden.",
   "finales.recettes.refus.ligne": "„{titre}“ — {raison}",
   "finales.recettes.refus.position_differente": "andere Ausgangsstellung",
   "finales.recettes.refus.coup_illegal": "ungültige Zeile",
@@ -1500,5 +1501,13 @@
   "finales.recettes.confirm_suppr_partagee": "Andere Endspiele nutzen dieselbe Stellung und verlieren dieses Rezept ebenfalls: {noms}.",
   "finales.recettes.erreur.ecran": "Diese Aktion ist nur von der Liste der Endspiele aus möglich.",
   "finales.recettes.erreur.finale_inconnue": "Unbekanntes Endspiel.",
-  "finales.recettes.erreur.supprimer": "Dieses Rezept konnte nicht gelöscht werden."
+  "finales.recettes.erreur.supprimer": "Dieses Rezept konnte nicht gelöscht werden.",
+  "finales.recettes.btn.jouer": "▶ Züge spielen",
+  "finales.recettes.jouer.reculer": "⬅ Zug zurücknehmen",
+  "finales.recettes.jouer.recommencer": "↺ Neu beginnen",
+  "finales.recettes.jouer.nom_label": "Name (optional)",
+  "finales.recettes.jouer.trait": "Am Zug: {camp}",
+  "finales.recettes.jouer.confirm_quitter": "Die hier gespielten Züge wurden nicht gespeichert — ein Verlassen verwirft sie. Fortfahren?",
+  "finales.recettes.jouer.erreur": "Diese Linie konnte nicht gespeichert werden: {raison}",
+  "finales.recettes.jouer.erreur_generique": "Diese Linie konnte nicht gespeichert werden."
 }

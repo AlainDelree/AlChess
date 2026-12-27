@@ -105,6 +105,38 @@ def test_ajout_roque():
     assert lignes[0]["valide"] is True
 
 
+# ═════════════════════════════════════════════════════════════════════════
+# ajouter_recettes — lecture unique des recettes existantes (issue #527,
+# défaut A.4 : avant ce correctif, nom_doublon() relisait tout le dossier
+# PAR PARTIE à ajouter, rendant l'ajout quadratique — mesuré ici en comptant
+# les appels à lister_lignes_demo plutôt qu'en chronométrant, pour rester
+# un test rapide et déterministe).
+# ═════════════════════════════════════════════════════════════════════════
+
+def test_ajouter_recettes_relit_les_lignes_existantes_une_seule_fois(monkeypatch):
+    board = chess.Board(FEN_MAT_SIMPLE)
+    appels = []
+    original = finale_demos.lister_lignes_demo
+
+    def _compte(board_depart):
+        appels.append(1)
+        return original(board_depart)
+
+    monkeypatch.setattr(fda.finale_demos, "lister_lignes_demo", _compte)
+
+    lignes_pgn = "\n".join(
+        f'[Event "Ligne {i}"]\n[SetUp "1"]\n[FEN "{FEN_MAT_SIMPLE}"]\n[Result "1-0"]\n\n1. Qb8# 1-0\n'
+        for i in range(1, 21)
+    )
+    # 20 parties IDENTIQUES : seule la première est acceptée, les 19
+    # autres sont refusées comme doublons du MÊME texte (ucis_du_lot) —
+    # peu importe ici, seul le nombre d'appels à lister_lignes_demo compte.
+    resultat = fda.ajouter_recettes("Mat simple", board, lignes_pgn)
+    assert len(resultat["ajoutees"]) == 1
+    assert len(resultat["refusees"]) == 19
+    assert len(appels) == 1
+
+
 def test_commentaires_relus_apres_ecriture():
     board = chess.Board(FEN_MAT_SIMPLE)
     texte = (
@@ -261,9 +293,30 @@ def test_lister_recettes_pour_gestion_apercu_et_cle_generique():
     entry = lignes[0]
     assert entry["valide"] is True
     assert entry["raison_invalide_key"] is None
-    assert entry["apercu"] == ["Qb8#"]
+    # Issue #527, défaut A.5 : aperçu numéroté façon PGN, jamais la SAN
+    # brute seule.
+    assert entry["apercu"] == ["1. Qb8#"]
     assert entry["apercu_tronque"] is False
+    assert entry["nb_coups"] == 1
     assert "raison_invalide" not in entry  # jamais le texte brut français
+
+
+def test_lister_recettes_pour_gestion_nb_coups_ligne_qui_commence_par_les_noirs():
+    # Issue #527, défaut A.5 : "1... d5 2. exd6 Kd7" (3 demi-coups, le
+    # trait est aux Noirs au départ, prise en passant sur le 2e coup) doit
+    # s'annoncer 2 coups complets, jamais 3 (le nombre brut de demi-coups).
+    fen = "4k3/3p4/8/4P3/8/8/8/4K3 b - - 0 1"
+    board = chess.Board(fen)
+    texte = (
+        '[Event "Ligne noire"]\n[SetUp "1"]\n' f'[FEN "{fen}"]\n[Result "*"]\n\n1...d5 2.exd6 Kd7 *\n'
+    )
+    resultat = fda.ajouter_recettes("Finale noire", board, texte)
+    assert resultat["refusees"] == []
+    lignes = fda.lister_recettes_pour_gestion(board)
+    assert len(lignes) == 1
+    entry = lignes[0]
+    assert entry["nb_coups"] == 2
+    assert entry["apercu"] == ["1... d5", "2. exd6 e.p.", "Kd7"]
 
 
 def test_lister_recettes_pour_gestion_ligne_invalide_cle_dediee():
@@ -314,6 +367,10 @@ def test_supprimer_recette_jamais_ecrase(tmp_path):
 @pytest.mark.parametrize("nom_hostile", [
     "../demos.pgn", "../../etc/passwd", "/etc/passwd", "autre_finale.pgn",
     "..\\..\\windows\\win.ini", "", "   ",
+    # Issue #527, défaut A.6 : un nom qui n'est pas un texte (JSON envoyé
+    # par un client hostile) devait lever un TypeError (set d'un type non
+    # hashable) au lieu d'être refusé comme les autres noms inconnus.
+    None, 123, ["x"], {"a": 1},
 ])
 def test_supprimer_recette_refuse_nom_hostile(nom_hostile):
     board = chess.Board(FEN_MAT_SIMPLE)
@@ -396,6 +453,12 @@ def test_ouvrir_liste_vide_par_defaut(backend):
     etat = _dernier(backend, "finale_recettes_etat")
     assert etat["recettes"] == []
     assert etat["nom"] == "Mat simple"
+    # Issue #527, partie B, point 7 : "fen"/"camp_alain" ajoutés au
+    # payload — l'écran de saisie "Jouer les coups" en a besoin pour
+    # afficher la position de départ et l'orienter du bon côté SANS aucun
+    # aller-retour serveur supplémentaire à l'ouverture.
+    assert etat["fen"] == FEN_MAT_SIMPLE
+    assert etat["camp_alain"] == "blancs"
 
 
 def test_ajouter_met_a_jour_panneau_et_badge(backend):
@@ -409,6 +472,7 @@ def test_ajouter_met_a_jour_panneau_et_badge(backend):
 
     panneau = _dernier(backend, "finale_recettes_etat")
     assert len(panneau["recettes"]) == 1
+    assert panneau["fen"] == FEN_MAT_SIMPLE  # issue #527, partie B
 
     # Point 14 : le nombre affiché à côté de 📖 (badge "recettes" de la
     # liste) suit sans recharger — via le même set_app_state("finales",

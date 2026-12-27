@@ -2585,15 +2585,49 @@
       </div>
       <div id="finale-recettes-liste"></div>
 
-      <div class="finale-np-import-panel" style="max-width:none;">
+      <div class="finale-np-import-panel" id="finale-recettes-import-panel" style="max-width:none;">
         <h3 data-i18n="finales.recettes.import.titre">Ajouter une recette</h3>
         <p class="finale-aide-desc" data-i18n="finales.np.import.limites">Texte ou fichier .pgn — 1 Mo et 200 parties au maximum.</p>
         <input type="file" id="finale-recettes-file" accept=".pgn,.txt" class="finale-np-import-file" onchange="finaleRecetteFileSelected(event)">
         <textarea id="finale-recettes-textarea" class="finale-np-import-textarea" data-i18n-placeholder="finales.recettes.import.placeholder" placeholder="Collez un PGN ici…"></textarea>
         <div class="finale-np-import-actions">
           <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="finaleRecetteAjouter()" data-i18n="finales.recettes.btn.ajouter">➕ Ajouter</button>
+          <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleRecetteJouerOuvrir()" data-i18n="finales.recettes.btn.jouer">▶ Jouer les coups</button>
         </div>
         <div id="finale-recettes-resultat" class="finale-recettes-resultat" style="display:none;"></div>
+      </div>
+
+      <!-- Issue #527, partie B : créer une recette en jouant les coups des
+           deux camps à l'écran — remplace #finale-recettes-liste ET
+           .finale-np-import-panel tant qu'ouvert (jamais les deux en même
+           temps), le reste du panneau « Recettes » (titre, ← Retour)
+           restant inchangé. Échiquier à taille FIXE (comme #pe-board) —
+           mini-carte dans un panneau de contrôle, pas un écran de jeu, voir
+           docs/contexte/interface.md. -->
+      <div id="finale-recette-jouer-panel" style="display:none;">
+        <p class="finale-aide-desc" id="finale-recette-jouer-trait" style="text-align:center;"></p>
+        <div class="finale-np-position-panel">
+          <div class="finale-recette-jouer-board-col">
+            <div class="pos-init-board-row">
+              <div id="finale-recette-board"></div>
+            </div>
+          </div>
+          <div class="finale-np-save-panel" style="margin-top:0; padding-top:0; border-top:none;">
+            <div class="pe-section-label" data-i18n="finales.h2.coups">Coups</div>
+            <div id="finale-recette-jouer-moves" class="finale-moves-list finale-np-moves-list"></div>
+            <div class="finale-np-actions">
+              <button class="btn" id="finale-recette-jouer-back" style="flex:0 0 auto; width:auto;" onclick="finaleRecetteJouerReculer()" data-i18n="finales.recettes.jouer.reculer" disabled>⬅ Reculer d'un coup</button>
+              <button class="btn" id="finale-recette-jouer-restart" style="flex:0 0 auto; width:auto;" onclick="finaleRecetteJouerRecommencer()" data-i18n="finales.recettes.jouer.recommencer" disabled>↺ Recommencer</button>
+            </div>
+            <div class="pe-section-label" data-i18n="finales.recettes.jouer.nom_label">Nom (facultatif)</div>
+            <input type="text" id="finale-recette-jouer-nom" class="cfg-input">
+            <div id="finale-recette-jouer-erreur" class="finale-recettes-resultat" style="display:none;"></div>
+            <div class="finale-np-actions">
+              <button class="btn btn-reprendre" id="finale-recette-jouer-save" style="flex:0 0 auto; width:auto;" onclick="finaleRecetteJouerEnregistrer()" data-i18n="finales.np.btn.enregistrer" disabled>💾 Enregistrer</button>
+              <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleRecetteJouerAnnuler()" data-i18n="common.annuler">✖ Annuler</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

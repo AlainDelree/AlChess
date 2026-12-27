@@ -30,7 +30,7 @@ import chess
 import chess.pgn
 
 from nicsoft import config
-from nicsoft.engine.board_utils import pgn_valeur_entete, san_ep, san_sans_ep
+from nicsoft.engine.board_utils import pgn_moves_played, pgn_valeur_entete, san_ep, san_sans_ep
 from nicsoft.modes.finales import finale_demos, finale_pgn_import
 
 logger = logging.getLogger("FinaleDemoAdd")
@@ -297,11 +297,28 @@ def ajouter_recettes(nom_finale: str, board_finale: chess.Board, texte: str) -> 
     clé i18n, sans bloquer les autres. Jamais de proposition de changer la
     position de la finale (hors périmètre de cette fonctionnalité). Un
     fichier n'est JAMAIS réécrit : chaque recette ajoutée est un nouveau
-    fichier (nommer_fichier_demo, numéro libre suivant)."""
+    fichier (nommer_fichier_demo, numéro libre suivant).
+
+    Issue #527, défaut A.4 : les recettes déjà présentes (répertoire ET
+    contenu de chaque fichier) sont lues UNE SEULE FOIS pour tout l'ajout,
+    quel que soit le nombre de parties du texte — avant ce correctif,
+    nom_doublon() relisait tout le dossier (lister_lignes_demo) PLUS chaque
+    fichier valide PAR PARTIE À AJOUTER (une ligne de démonstration de
+    nom_doublon), rendant l'ajout quadratique en nombre de parties (mesuré :
+    60 lignes ~13s, 200 lignes ~2min, voir rapport de clôture)."""
     parties, tronque = finale_pgn_import.lister_parties(texte)
     matching, wrong_position, invalides = filtrer_parties_pour_finale(parties, board_finale)
 
-    titres_existants = {l["titre"] for l in finale_demos.lister_lignes_demo(board_finale)}
+    lignes_existantes = finale_demos.lister_lignes_demo(board_finale)
+    titres_existants = {l["titre"] for l in lignes_existantes}
+    ucis_existants: list[list[str]] = []
+    for ligne in lignes_existantes:
+        if not ligne["valide"]:
+            continue
+        chemin = Path(config.FINALE_DEMOS_DIR) / ligne["fichier"]
+        moves = finale_demos.charger_ligne_demo(chemin, board_finale)
+        if moves is not None:
+            ucis_existants.append([m.uci() for m in moves])
     ucis_du_lot: list[list[str]] = []
 
     ajoutees: list[dict] = []
@@ -320,7 +337,7 @@ def ajouter_recettes(nom_finale: str, board_finale: chess.Board, texte: str) -> 
         if raison is not None or not sans:
             refusees.append({"titre": p.titre, "raison_key": "coup_illegal"})
             continue
-        if p.ucis in ucis_du_lot or nom_doublon(board_finale, p.ucis) is not None:
+        if p.ucis in ucis_du_lot or p.ucis in ucis_existants:
             refusees.append({"titre": p.titre, "raison_key": "doublon"})
             continue
 
@@ -337,6 +354,25 @@ def ajouter_recettes(nom_finale: str, board_finale: chess.Board, texte: str) -> 
     return {"ajoutees": ajoutees, "refusees": refusees, "tronque": tronque}
 
 
+def _apercu_numerote(commence_par_noir: bool, sans: list[str]) -> list[str]:
+    """Aperçu numéroté façon PGN (issue #527, défaut A.5) : "N. <coup>" pour
+    un coup des Blancs, "N... <coup>" seulement pour le TOUT PREMIER coup de
+    l'aperçu si la ligne commence par les Noirs (un coup noir suivant n'a
+    jamais besoin de son numéro, déjà donné par le coup blanc précédent).
+    `sans` est déjà en SAN (san_ep) depuis la position de départ réelle."""
+    tokens = []
+    for i, san in enumerate(sans):
+        demi_depuis_blancs = i + (1 if commence_par_noir else 0)
+        numero = demi_depuis_blancs // 2 + 1
+        if demi_depuis_blancs % 2 == 0:
+            tokens.append(f"{numero}. {san}")
+        elif i == 0:
+            tokens.append(f"{numero}... {san}")
+        else:
+            tokens.append(san)
+    return tokens
+
+
 def lister_recettes_pour_gestion(board_finale: chess.Board) -> list[dict]:
     """Recettes de CETTE finale pour le panneau « Recettes » de l'écran de
     choix (issue #526, point A.3) — réutilise finale_demos.lister_lignes_demo
@@ -344,26 +380,43 @@ def lister_recettes_pour_gestion(board_finale: chess.Board) -> list[dict]:
       - "raison_invalide_key" : clé i18n générique ("ligne invalide, non
         utilisée") si la ligne n'est pas valide, None sinon — JAMAIS la
         raison brute en français (`raison_invalide` d'origine, retirée).
-      - "apercu" : les APERCU_MAX_DEMI_COUPS premiers coups (SAN san_ep,
-        notation anglaise) d'une ligne VALIDE, pour la reconnaître — liste
-        vide pour une ligne invalide (jamais recalculé, la raison suffit).
+      - "nb_coups" : nombre de COUPS COMPLETS de la ligne entière (issue
+        #527, défaut A.5 — "nb_demi_coups" compte les demi-coups, affiché
+        tel quel à tort par l'écran avant cette issue : "1... d5 2. exd6
+        Kd7", 3 demi-coups, s'annonçait "3 coups" au lieu de 2) — même règle
+        que le reste d'AlChess (board_utils.pgn_moves_played), avec un
+        demi-coup virtuel ajouté si la ligne commence par les Noirs (une
+        ligne qui commence par "1... d5" compte comme 1 coup complet dès ce
+        seul demi-coup, le numéro "1" n'attendant alors aucune réponse des
+        Blancs). None pour une ligne invalide (jamais calculé, la raison
+        suffit, comme pour "apercu" ci-dessous).
+      - "apercu" : les APERCU_MAX_DEMI_COUPS premiers coups d'une ligne
+        VALIDE, déjà NUMÉROTÉS façon PGN (_apercu_numerote ci-dessus, ex.
+        "1... d5", "2. exd6") — liste vide pour une ligne invalide (jamais
+        recalculé, la raison suffit).
       - "apercu_tronque" : True si la ligne continue au-delà de l'aperçu."""
     resultat = []
+    commence_par_noir = board_finale.turn == chess.BLACK
     for ligne in finale_demos.lister_lignes_demo(board_finale):
         entry = dict(ligne)
         entry.pop("raison_invalide", None)
         entry["raison_invalide_key"] = None if ligne["valide"] else "finales.recettes.ligne_invalide"
         apercu: list[str] = []
         apercu_tronque = False
+        nb_coups = None
         if ligne["valide"]:
             chemin = Path(config.FINALE_DEMOS_DIR) / ligne["fichier"]
             moves = finale_demos.charger_ligne_demo(chemin, board_finale)
             if moves:
+                nb_coups = pgn_moves_played(len(moves) + (1 if commence_par_noir else 0))
                 board = board_finale.copy()
+                sans: list[str] = []
                 for move in moves[:APERCU_MAX_DEMI_COUPS]:
-                    apercu.append(san_ep(board, move))
+                    sans.append(san_ep(board, move))
                     board.push(move)
+                apercu = _apercu_numerote(commence_par_noir, sans)
                 apercu_tronque = len(moves) > APERCU_MAX_DEMI_COUPS
+        entry["nb_coups"] = nb_coups
         entry["apercu"] = apercu
         entry["apercu_tronque"] = apercu_tronque
         resultat.append(entry)
@@ -384,7 +437,16 @@ def supprimer_recette(board_finale: chess.Board, fichier: str) -> bool:
     recettes de CETTE finale (valide ou non — revérifié via
     finale_demos.lister_lignes_demo, jamais une confiance dans ce que le
     client a pu envoyer) : retourne False sans rien déplacer sinon — jamais
-    un chemin, jamais le fichier d'une autre finale (point 12)."""
+    un chemin, jamais le fichier d'une autre finale (point 12).
+
+    Issue #527, défaut A.6 : un `fichier` qui n'est pas un texte (liste,
+    dict... un client hostile peut envoyer n'importe quelle valeur JSON)
+    faisait lever un TypeError ("unhashable type") sur le test d'
+    appartenance à l'ensemble `noms_valides` ci-dessous, au lieu d'être
+    refusé comme tout autre nom inconnu — revérifié explicitement en tout
+    premier, avant ce test."""
+    if not isinstance(fichier, str):
+        return False
     noms_valides = {l["fichier"] for l in finale_demos.lister_lignes_demo(board_finale)}
     if fichier not in noms_valides:
         return False

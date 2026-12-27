@@ -1966,12 +1966,16 @@
 /* Panneau « Recettes » de l'écran de choix des finales (issue #526) — même
    motif que .finale-np-parties-liste/.finale-np-import-panel ci-dessus
    (card implicite, boutons compacts à largeur bornée, voir
-   docs/contexte/interface.md). .finale-recette-resultat : message FIXE de
+   docs/contexte/interface.md). .finale-recettes-resultat : message FIXE de
    résultat d'ajout (point B.8) — hauteur bornée, défile en interne pour
    qu'une longue liste de refus ne pousse jamais le bouton "Ajouter"/le
-   reste du panneau hors de l'écran. */
+   reste du panneau hors de l'écran. Issue #527, défaut A.1 : cette classe
+   s'appelait ".finale-recette-resultat" (singulier) ici alors que
+   index.html/app_finales.js utilisent tous deux ".finale-recettes-resultat"
+   (pluriel) — jamais appliquée, d'où le défilement absent constaté avec 60
+   refus (>1300px de haut, poussait toute la page). */
 #finale-recettes-panel .finale-recette-row.finale-recette-invalide { opacity: 0.7; }
-.finale-recette-resultat {
+.finale-recettes-resultat {
   max-height: 10rem;
   overflow-y: auto;
   margin-top: 0.75rem;
@@ -1982,6 +1986,26 @@
   font-size: 0.82rem;
   color: #e0e0e0;
 }
+
+/* « Jouer les coups » (issue #527, partie B) : créer une recette en
+   jouant soi-même les coups des deux camps, à l'intérieur du panneau
+   « Recettes » ci-dessus. #finale-recette-board a une taille FIXE (même
+   motif que #pe-board, éditeur de position) — mini-carte dans un panneau
+   de contrôle, PAS un écran de jeu : volontairement hors du groupe "taille
+   identique" (--bd-size), voir docs/contexte/interface.md. */
+.finale-recette-jouer-board-col { flex: 0 0 auto; }
+#finale-recette-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  width: 20rem;
+  height: 20rem;
+  border: 2px solid #0f3460;
+  border-radius: 0.25rem;
+  overflow: hidden;
+}
+#finale-recette-board .square { cursor: pointer; }
+#finale-recette-jouer-moves { height: 8rem; }
+#finale-recette-jouer-moves span { display: inline-block; margin-right: 0.6rem; }
 
 /* « Tirer au hasard » (issue #508) : même panneau "card" que les autres
    réglages de cet écran, boutons compacts à largeur bornée (modèle

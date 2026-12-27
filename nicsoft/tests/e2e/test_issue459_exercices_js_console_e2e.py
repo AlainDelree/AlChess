@@ -2171,17 +2171,351 @@ def _open_finale_np_onglets(page):
     assert btn_recettes.text_content().strip() == "📖 0"
     assert page.evaluate("() => document.getElementById('finale-recettes-panel').style.display") != "none"
 
-    # « ← Retour » referme proprement : listes ré-affichées, rien ne reste
-    # (texte collé, message de résultat) pour la prochaine ouverture.
+    # Issue #527, partie A — défaut A.3 : texte qui n'est pas du PGN, message
+    # dédié ("aucune partie trouvée"), jamais confondu avec "0 recette
+    # ajoutée", texte collé GARDÉ (aucun refus, mais aucun ajout non plus).
+    # Le panneau est déjà ouvert (suppression ci-dessus, jamais refermée).
+    page.fill("#finale-recettes-textarea", "ceci n'est pas du PGN du tout")
+    page.locator('button[onclick="finaleRecetteAjouter()"]').click()
+    page.wait_for_selector("#finale-recettes-resultat", state="visible", timeout=5000)
+    assert "aucune partie" in page.locator("#finale-recettes-resultat").inner_text().lower() or \
+        "no game" in page.locator("#finale-recettes-resultat").inner_text().lower()
+    assert page.evaluate("() => document.getElementById('finale-recettes-textarea').value") != ""
+    # Défaut A.2 : ce refus (0 ajoutée) n'est jamais suivi d'un "app_state"
+    # côté serveur — une arrivée FRAÎCHE sur l'écran doit malgré tout
+    # montrer les listes, pas ce panneau périmé (vérifié en quittant vers
+    # le menu puis en revenant, plus bas après la mesure A.1 ci-dessous).
+
+    # Défaut A.1 : zone de résultat avec 60 refus — mesure RÉELLE de sa
+    # hauteur (le défaut d'origine la laissait dépasser 1300px et pousser
+    # toute la page, la classe CSS ne correspondant jamais à celle posée
+    # par app_finales.js/index.html). 61 lignes identiques : la première
+    # acceptée, les 60 autres refusées comme doublons du MÊME texte.
+    ligne_e2e_60 = '[Event "E2E Soixante"]\n\n1. d4 d5 *\n\n'
+    pgn_60 = ligne_e2e_60 * 61
+    page.fill("#finale-recettes-textarea", pgn_60)
+    page.locator('button[onclick="finaleRecetteAjouter()"]').click()
+    page.wait_for_function(
+        "() => (document.getElementById('finale-recettes-resultat').textContent.match(/déjà présente|already present|bereits vorhanden/gi) || []).length >= 60",
+        timeout=10000,
+    )
+    hauteur = page.evaluate(
+        "() => document.getElementById('finale-recettes-resultat').getBoundingClientRect().height"
+    )
+    scroll_h = page.evaluate("() => document.getElementById('finale-recettes-resultat').scrollHeight")
+    overflow_y = page.evaluate(
+        "() => getComputedStyle(document.getElementById('finale-recettes-resultat')).overflowY"
+    )
+    assert overflow_y == "auto", overflow_y
+    assert scroll_h > hauteur, (hauteur, scroll_h)  # le contenu dépasse bien la zone — défilement interne réel
+    assert hauteur < 300, f"zone de résultat trop haute ({hauteur}px) — défaut A.1 non corrigé"
+    print(f"DEBUG issue527 A.1 — hauteur réelle de .finale-recettes-resultat avec 60 refus : {hauteur:.1f}px "
+          f"(scrollHeight={scroll_h:.1f}px)")
+
+    # Nettoyage : la recette "E2E Soixante" ajoutée pour la mesure A.1
+    # ci-dessus n'a plus d'utilité — supprimée pour repartir d'un panneau
+    # vide avant les étapes suivantes.
+    page.wait_for_function(
+        "() => document.querySelectorAll('#finale-recettes-liste .finale-recette-row').length === 1",
+        timeout=5000,
+    )
+    page.locator("#finale-recettes-liste .finale-recette-row button").first.click()
+    page.wait_for_selector("#modal-overlay.open", timeout=5000)
+    page.locator("#modal-confirm").click()
+    page.wait_for_function(
+        "() => document.querySelectorAll('#finale-recettes-liste .finale-recette-row').length === 0",
+        timeout=5000,
+    )
+
+    # Point D.14/A.2 : « ← Retour » referme proprement : listes ré-affichées,
+    # rien ne reste (texte collé, message de résultat) pour la prochaine
+    # ouverture.
     page.locator('button[onclick="finaleRecettesRetour()"]').click()
     page.wait_for_selector("#finale-recettes-panel", state="hidden", timeout=5000)
     assert page.evaluate("() => document.getElementById('finales-listes').style.display") != "none"
     assert page.evaluate("() => document.getElementById('finale-recettes-textarea').value") == ""
     assert page.evaluate("() => document.getElementById('finale-recettes-resultat').style.display") == "none"
 
+    # Défaut A.2, suite : retour au menu puis retour aux Finales — l'ancien
+    # panneau périmé (ci-dessus, resté "ouvert" tant que _finaleRecettesKeepOpenNext
+    # n'était jamais remis à zéro après un refus) ne doit JAMAIS réapparaître ;
+    # seules les deux listes.
+    _open_finales(page)
+    assert page.evaluate("() => document.getElementById('finale-recettes-panel').style.display") == "none"
+    assert page.evaluate("() => document.getElementById('finales-listes').style.display") != "none"
+
+    # ═════════════════════════════════════════════════════════════════════
+    # Issue #527, partie B : créer une recette en jouant les coups des deux
+    # camps à l'écran (panneau « Recettes » → « Jouer les coups »).
+    # ═════════════════════════════════════════════════════════════════════
+    ligne_recettes = page.locator("#finales-liste-finales > div").filter(
+        has=page.locator("span", has_text=re.compile(r"^Test e2e #505 renommé$")),
+    )
+    ligne_recettes.locator("button").first.click()
+    page.wait_for_selector("#finale-recettes-panel", state="visible", timeout=5000)
+
+    page.locator('button[onclick="finaleRecetteJouerOuvrir()"]').click()
+    page.wait_for_selector("#finale-recette-jouer-panel", state="visible", timeout=5000)
+    assert page.evaluate("() => document.getElementById('finale-recettes-liste').style.display") == "none"
+    assert page.evaluate("() => document.getElementById('finale-recettes-import-panel').style.display") == "none"
+    assert page.evaluate("() => document.getElementById('finale-recette-board').children.length") == 64
+    # Boutons grisés tant qu'aucun coup n'est joué (point 9).
+    for btn_id in ("finale-recette-jouer-back", "finale-recette-jouer-restart", "finale-recette-jouer-save"):
+        assert page.evaluate(f"() => document.getElementById('{btn_id}').disabled") is True
+    # Trait indiqué (point 8) — position de départ standard, Blancs au trait.
+    assert "Blancs" in page.evaluate(
+        "() => document.getElementById('finale-recette-jouer-trait').textContent"
+    ) or "White" in page.evaluate("() => document.getElementById('finale-recette-jouer-trait').textContent")
+
+    def _clic_case(file_rank):
+        page.locator(f"#finale-recette-sq-{file_rank}").click()
+    # Chaque coup est un <span> séparé (marge CSS, jamais d'espace textuel
+    # entre eux) — les vérifications ci-dessous les rejoignent elles-mêmes
+    # par un espace pour comparer.
+
+    # 1. e4 — clic réel sur les deux cases (comme n'importe quel autre
+    #    échiquier virtuel, _virtMakeSquareClickHandler).
+    _clic_case("4-1")  # e2
+    _clic_case("4-3")  # e4
+    page.wait_for_function(
+        "() => document.getElementById('finale-recette-jouer-moves').textContent.includes('e4')", timeout=5000,
+    )
+    assert page.evaluate("() => document.getElementById('finale-recette-jouer-back').disabled") is False
+
+    # 1... e5
+    _clic_case("4-6")  # e7
+    _clic_case("4-4")  # e5
+    page.wait_for_function(
+        "() => Array.from(document.getElementById('finale-recette-jouer-moves').children).map(s => s.textContent).join(' ') === '1. e4 e5'", timeout=5000,
+    )
+
+    # « Reculer d'un coup » puis un AUTRE coup (point testé explicitement
+    # par l'issue) : 1... d5 à la place de 1... e5.
+    page.locator("#finale-recette-jouer-back").click()
+    page.wait_for_function(
+        "() => Array.from(document.getElementById('finale-recette-jouer-moves').children).map(s => s.textContent).join(' ') === '1. e4'", timeout=5000,
+    )
+    _clic_case("3-6")  # d7
+    _clic_case("3-4")  # d5
+    page.wait_for_function(
+        "() => Array.from(document.getElementById('finale-recette-jouer-moves').children).map(s => s.textContent).join(' ') === '1. e4 d5'", timeout=5000,
+    )
+    # Dernier coup marqué (point 8).
+    assert page.evaluate(
+        "() => document.getElementById('finale-recette-sq-3-4').classList.contains('finale-dernier-coup')"
+    ) is True
+
+    # « Enregistrer », avec un nom — succès : retour au panneau normal,
+    # liste à jour, message de résultat (point 10).
+    page.fill("#finale-recette-jouer-nom", "E2E Jouer Ligne")
+    page.locator("#finale-recette-jouer-save").click()
+    page.wait_for_selector("#finale-recette-jouer-panel", state="hidden", timeout=5000)
+    page.wait_for_function(
+        "() => document.getElementById('finale-recettes-resultat').textContent.includes('1')", timeout=5000,
+    )
+    page.wait_for_function(
+        "() => document.querySelectorAll('#finale-recettes-liste .finale-recette-row').length === 1", timeout=5000,
+    )
+    # Même titre que celui donné, même règle qu'un texte collé (point 10),
+    # nombre de COUPS COMPLETS affiché (1, pas 2 demi-coups — défaut A.5).
+    ligne_texte = page.locator("#finale-recettes-liste .finale-recette-row").first.inner_text()
+    assert "E2E Jouer Ligne" in ligne_texte
+    assert "1. e4 d5" in ligne_texte, f"aperçu numéroté attendu dans {ligne_texte!r}"
+
+    # Rejouer la MÊME ligne — refus pour doublon, message FIXE dans l'écran
+    # de saisie lui-même, coups ET nom restent en place (point 10).
+    page.locator('button[onclick="finaleRecetteJouerOuvrir()"]').click()
+    page.wait_for_selector("#finale-recette-jouer-panel", state="visible", timeout=5000)
+    _clic_case("4-1"); _clic_case("4-3")   # e4
+    _clic_case("3-6"); _clic_case("3-4")   # d5
+    page.wait_for_function(
+        "() => Array.from(document.getElementById('finale-recette-jouer-moves').children).map(s => s.textContent).join(' ') === '1. e4 d5'", timeout=5000,
+    )
+    page.fill("#finale-recette-jouer-nom", "E2E Doublon")
+    page.locator("#finale-recette-jouer-save").click()
+    page.wait_for_selector("#finale-recette-jouer-erreur", state="visible", timeout=5000)
+    assert page.evaluate("() => document.getElementById('finale-recette-jouer-panel').style.display") != "none", (
+        "un refus doit laisser l'écran de saisie ouvert, coups et nom en place"
+    )
+    assert page.evaluate(
+        "() => Array.from(document.getElementById('finale-recette-jouer-moves').children).map(s => s.textContent).join(' ')"
+    ) == "1. e4 d5"
+    assert page.evaluate("() => document.getElementById('finale-recette-jouer-nom').value") == "E2E Doublon"
+
+    # « Annuler » avec un coup joué : confirmation demandée — rejetée
+    # d'abord (l'écran reste ouvert), puis acceptée (ferme sans enregistrer).
+    dialogues = []
+
+    def _rejeter_puis_accepter(dialog):
+        dialogues.append(dialog.message)
+        if len(dialogues) == 1:
+            dialog.dismiss()
+        else:
+            dialog.accept()
+    page.on("dialog", _rejeter_puis_accepter)
+    try:
+        page.locator('button[onclick="finaleRecetteJouerAnnuler()"]').click()
+        page.wait_for_timeout(200)
+        assert page.evaluate("() => document.getElementById('finale-recette-jouer-panel').style.display") != "none", (
+            "dialogue rejeté : la saisie ne doit pas se fermer"
+        )
+        page.locator('button[onclick="finaleRecetteJouerAnnuler()"]').click()
+        page.wait_for_selector("#finale-recette-jouer-panel", state="hidden", timeout=5000)
+    finally:
+        page.remove_listener("dialog", _rejeter_puis_accepter)
+    assert len(dialogues) == 2
+    # Toujours une seule recette enregistrée (le doublon ET l'abandon n'ont
+    # rien ajouté).
+    assert page.evaluate(
+        "() => document.querySelectorAll('#finale-recettes-liste .finale-recette-row').length"
+    ) == 1
+
+    # Sans aucun coup joué : pas de question (point 12).
+    page.locator('button[onclick="finaleRecetteJouerOuvrir()"]').click()
+    page.wait_for_selector("#finale-recette-jouer-panel", state="visible", timeout=5000)
+    page.locator('button[onclick="finaleRecetteJouerAnnuler()"]').click()
+    page.wait_for_selector("#finale-recette-jouer-panel", state="hidden", timeout=5000)
+
+    # Point 12/14 : une saisie ABANDONNÉE (coup joué, jamais enregistré) ne
+    # doit laisser AUCUNE trace dans _chessInstance — lancer une finale
+    # juste après doit démarrer sur la VRAIE position de cette finale,
+    # jamais celle de la saisie abandonnée. Retour aux listes puis entrée
+    # dans la saisie, un coup joué, "Annuler" accepté.
+    page.locator('button[onclick="finaleRecettesRetour()"]').click()
+    page.wait_for_selector("#finale-recettes-panel", state="hidden", timeout=5000)
+
+    def _accepter(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter)
+    try:
+        ligne_recettes = page.locator("#finales-liste-finales > div").filter(
+            has=page.locator("span", has_text=re.compile(r"^Test e2e #505 renommé$")),
+        )
+        ligne_recettes.locator("button").first.click()
+        page.wait_for_selector("#finale-recettes-panel", state="visible", timeout=5000)
+        page.locator('button[onclick="finaleRecetteJouerOuvrir()"]').click()
+        page.wait_for_selector("#finale-recette-jouer-panel", state="visible", timeout=5000)
+        _clic_case("4-1"); _clic_case("4-3")   # e4 — position "abandonnée"
+        page.wait_for_function(
+            "() => Array.from(document.getElementById('finale-recette-jouer-moves').children).map(s => s.textContent).join(' ') === '1. e4'", timeout=5000,
+        )
+        page.locator('button[onclick="finaleRecetteJouerAnnuler()"]').click()
+        page.wait_for_selector("#finale-recette-jouer-panel", state="hidden", timeout=5000)
+        page.locator('button[onclick="finaleRecettesRetour()"]').click()
+        page.wait_for_selector("#finale-recettes-panel", state="hidden", timeout=5000)
+    finally:
+        page.remove_listener("dialog", _accepter)
+
+    page.locator("#finales-liste-finales > div").first.click()
+    page.wait_for_selector("#screen-finale-playing", state="visible", timeout=10000)
+    page.wait_for_function(
+        "() => document.getElementById('finale-board').children.length > 0", timeout=10000,
+    )
+    # La position réelle de la partie ne porte AUCUN coup hérité de la
+    # saisie abandonnée (coup "e4" joué plus haut, jamais dans l'historique
+    # réel reçu du serveur).
+    assert "e4" not in (page.evaluate("() => (_finaleLastEtat && _finaleLastEtat.coups) || []")), (
+        "résidu de la saisie 'Jouer les coups' détecté dans la partie réelle (point 14)"
+    )
+    page.locator('#screen-finale-playing button[onclick="finaleChoisirAutre()"]').click()
+    page.wait_for_selector("#screen-finales", state="visible", timeout=5000)
+
     page.locator('[data-action="send_mode"][data-mode="finale_np"]').click()
     page.wait_for_selector("#screen-finale-np", state="visible", timeout=5000)
     assert page.evaluate("() => _npData && _npData.source") == "importee"
+
+    # Issue #527, partie B, suite : une finale où les NOIRS ont le trait
+    # dès le départ ET où Alain joue les Noirs, enregistrée via l'import
+    # PGN (en-tête FEN seul, même mécanisme que « Position seule » plus
+    # haut) pour servir de base à une ligne « Jouer les coups » avec prise
+    # en passant, promotion en cavalier ET petit roque dans le même coup à
+    # coup — relue ensuite sans erreur via le panneau « Recettes ».
+    page.locator('[data-action="finale_np_ouvrir_import"]').click()
+    page.wait_for_selector("#finale-np-import-panel", state="visible", timeout=5000)
+    fen_527 = "4k3/1P2p3/8/3P4/8/8/8/4K2R b K - 0 1"
+    page.fill(
+        "#finale-np-import-textarea",
+        f'[Event "E2E EP Promo Roque"]\n[SetUp "1"]\n[FEN "{fen_527}"]\n\n*\n\n',
+    )
+    page.locator('[data-action="finale_np_analyser_texte"]').click()
+    page.wait_for_function("() => (_npData.parties || []).length === 1", timeout=5000)
+    assert page.evaluate("() => _npData.parties[0].valide") is True
+    page.locator("#finale-np-parties-liste .finale-np-partie-row").nth(0).click()
+    page.wait_for_function("() => _npData && _npData.source === 'importee'", timeout=5000)
+    # Alain joue les Noirs sur cette finale (en plus des Noirs au trait
+    # dès la position de départ — les deux cas demandés par l'issue tenus
+    # en une seule entrée).
+    page.locator('[data-action="finale_np_camp"][data-camp="noirs"]').click()
+    page.wait_for_function("() => _npData && _npData.camp_alain === 'noirs'", timeout=5000)
+
+    page.locator('[data-action="finale_np_ouvrir_enregistrer"]').click()
+    page.wait_for_selector("#finale-np-save-panel", state="visible", timeout=5000)
+    page.fill("#finale-np-save-nom", "Test e2e #527 EP Promo Roque")
+    page.locator('[data-action="finale_np_save_confirmer"]').click()
+    page.wait_for_function(
+        "() => document.getElementById('toast').classList.contains('show') "
+        "&& document.getElementById('toast').textContent.includes('Test e2e #527 EP Promo Roque')",
+        timeout=5000,
+    )
+
+    _open_finales(page)
+    ligne_527 = page.locator("#finales-liste-finales > div").filter(
+        has=page.locator("span", has_text=re.compile(r"^Test e2e #527 EP Promo Roque$")),
+    )
+    ligne_527.locator("button").first.click()
+    page.wait_for_selector("#finale-recettes-panel", state="visible", timeout=5000)
+    page.locator('button[onclick="finaleRecetteJouerOuvrir()"]').click()
+    page.wait_for_selector("#finale-recette-jouer-panel", state="visible", timeout=5000)
+    # Trait indiqué dès l'ouverture : Noirs (position de départ à "b").
+    assert "Noirs" in page.evaluate(
+        "() => document.getElementById('finale-recette-jouer-trait').textContent"
+    ) or "Black" in page.evaluate("() => document.getElementById('finale-recette-jouer-trait').textContent")
+
+    # 1... e5 (pousse de deux cases, juxtapose le pion blanc d5).
+    _clic_case("4-6"); _clic_case("4-4")   # e7-e5
+    page.wait_for_function(
+        "() => Array.from(document.getElementById('finale-recette-jouer-moves').children).map(s => s.textContent).join(' ') === '1... e5'", timeout=5000,
+    )
+    # 2. dxe6 — prise en passant.
+    _clic_case("3-4"); _clic_case("4-5")   # d5xe6 e.p.
+    page.wait_for_function(
+        "() => document.getElementById('finale-recette-jouer-moves').textContent.includes('dxe6')", timeout=5000,
+    )
+    # 2... Kd8
+    _clic_case("4-7"); _clic_case("3-7")   # Ke8-d8
+    # 3. b8=N — promotion en cavalier, choix explicite dans le dialogue
+    #    (overlay générique _virtAskPromotion, un bouton par pièce,
+    #    texte localisé — jamais de data-action ici).
+    _clic_case("1-6"); _clic_case("1-7")   # b7-b8
+    page.wait_for_selector("#virt-promo-overlay", state="visible", timeout=5000)
+    cavalier = page.evaluate("() => t('pieces.cavalier')")
+    page.locator("#virt-promo-overlay button", has_text=cavalier).click()
+    page.wait_for_function(
+        "() => document.getElementById('finale-recette-jouer-moves').textContent.includes('=N')", timeout=5000,
+    )
+    # 3... Kc8
+    _clic_case("3-7"); _clic_case("2-7")   # Kd8-c8
+    # 4. O-O — petit roque, droits intacts (roi/tour jamais déplacés avant).
+    _clic_case("4-0"); _clic_case("6-0")   # Ke1-g1 (roque)
+    page.wait_for_function(
+        "() => document.getElementById('finale-recette-jouer-moves').textContent.includes('O-O')", timeout=5000,
+    )
+
+    page.fill("#finale-recette-jouer-nom", "E2E EP Promo Roque")
+    page.locator("#finale-recette-jouer-save").click()
+    page.wait_for_selector("#finale-recette-jouer-panel", state="hidden", timeout=5000)
+    page.wait_for_function(
+        "() => document.querySelectorAll('#finale-recettes-liste .finale-recette-row').length === 1", timeout=5000,
+    )
+    # Relue ensuite SANS ERREUR : le fichier PGN écrit (san_ep pour la
+    # prise en passant, jamais "e.p." dans le fichier lui-même, voir
+    # ecrire_pgn_demo_recette) est repris tel quel par le panneau, aperçu
+    # numéroté affiché sans exception JS ni refus.
+    apercu_527 = page.locator("#finale-recettes-liste .finale-recette-row").first.inner_text()
+    assert "E2E EP Promo Roque" in apercu_527
+    assert "1... e5" in apercu_527
+    page.locator('button[onclick="finaleRecettesRetour()"]').click()
+    page.wait_for_selector("#finale-recettes-panel", state="hidden", timeout=5000)
 
     # 8. Position illégale (point 9), en dernier : envoyée directement au
     #    serveur (celui-ci revérifie tout ce qui vient du navigateur,

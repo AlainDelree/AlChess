@@ -165,7 +165,7 @@ function finaleToggleCoupDu(checked) {
   socket.emit("config_save", { finales_coup_du: _finaleCoupDu });
   if (_finaleLastEtat) {
     finaleMarkCoupDu(_finaleCoupDu ? _finaleLastEtat.dernier_coup_du : null);
-    finaleRenderMoves(_finaleLastEtat.coups || [], _finaleLastEtat.camp_depart, _finaleLastEtat.fullmove_depart, _finaleLastEtat.coup_du || []);
+    finaleRenderMoves("finale-moves-list", _finaleLastEtat.coups || [], _finaleLastEtat.camp_depart, _finaleLastEtat.fullmove_depart, _finaleLastEtat.coup_du || []);
   }
 }
 
@@ -485,6 +485,16 @@ function finaleRecettesOuvrir(id) {
 }
 
 function finaleRecettesRetour() {
+  // Issue #527, point 12 : quitter l'écran de saisie "Jouer les coups"
+  // avec au moins un coup non enregistré demande confirmation — jamais
+  // quand finaleRecettesRetour() est appelée en INTERNE par
+  // finaleRenderListes (toujours APRÈS que _finaleRecetteJouerFermerEcran
+  // a déjà remis ce drapeau à faux, voir finaleRecetteJouerEnregistrer/
+  // socket.on("finale_recette_resultat") ci-dessous).
+  if (_finaleRecetteJouerActive) {
+    if (_finaleRecetteJouerHasMoves() && !confirm(t("finales.recettes.jouer.confirm_quitter"))) return;
+    _finaleRecetteJouerFermerEcran();
+  }
   _finaleRecettesId = null;
   _finaleRecettesPendingSuppr = null;
   const panel = document.getElementById("finale-recettes-panel");
@@ -515,7 +525,12 @@ function _finaleRecettesLigneRow(ligne) {
   row.appendChild(titre);
 
   if (ligne.valide) {
-    const n = ligne.nb_demi_coups || 0;
+    // Issue #527, défaut A.5 : "nb_coups" (coups COMPLETS, déjà corrigé
+    // côté serveur pour une ligne qui commence par les Noirs), jamais
+    // "nb_demi_coups" affiché tel quel comme s'il s'agissait de coups
+    // complets. "apercu" arrive déjà numéroté façon PGN ("1... d5",
+    // "2. exd6") — simple jointure, jamais de numérotation ici.
+    const n = ligne.nb_coups || 0;
     const infos = document.createElement("span");
     infos.style.cssText = "color:#8aa0b0; font-size:0.8rem;";
     infos.textContent = n === 1 ? t("common.n_coup", { n }) : t("common.n_coups", { n });
@@ -570,6 +585,7 @@ function _finaleRecettesRenderListe(data) {
 socket.on("finale_recettes_etat", (data) => {
   if (!data) return;
   _finaleRecettesId = data.id;
+  _finaleRecettesLastData = data;  // issue #527, point 7 : fen/camp_alain pour "Jouer les coups"
   _finaleRecettesAutresFinales = data.autres_finales || [];
   const panel = document.getElementById("finale-recettes-panel");
   const listes = document.getElementById("finales-listes");
@@ -579,7 +595,15 @@ socket.on("finale_recettes_etat", (data) => {
   _finaleRecettesRenderListe(data);
 });
 
+// Issue #527, défaut A.2 : une erreur d'ajout/suppression (ou un ajout qui
+// n'accepte aucune partie, voir finale_recette_resultat ci-dessous) n'est
+// JAMAIS suivie d'un évènement "app_state" côté serveur — sans ce reset
+// explicite, _finaleRecettesKeepOpenNext restait bloqué à true jusqu'au
+// prochain succès, et la PROCHAINE arrivée sur l'écran (retour au menu puis
+// retour aux Finales) retrouvait alors à tort l'ancien panneau au lieu des
+// listes (finaleRenderListes avale ce flag sans jamais rouvrir le panneau).
 socket.on("finale_recette_erreur", (data) => {
+  _finaleRecettesKeepOpenNext = false;
   afficherToast(t((data && data.message_key) || "toast.erreur_inattendue"), "warning");
 });
 
@@ -612,17 +636,55 @@ function finaleRecetteAjouter() {
 // Résultat affiché dans un message FIXE du panneau (point B.8, jamais un
 // toast) : nombre de recettes ajoutées, puis chaque partie refusée avec son
 // titre et sa raison traduite — défile en interne sans pousser le reste
-// hors de l'écran (.finale-recette-resultat, main.css). Le texte collé est
-// vidé si tout a été ajouté, gardé s'il y a eu au moins un refus (point 8).
+// hors de l'écran (.finale-recettes-resultat, main.css, défaut A.1). Le
+// texte collé n'est vidé QUE si au moins une recette a été ajoutée ET
+// qu'aucune partie n'a été refusée (défaut A.3) — gardé dans tous les
+// autres cas, y compris quand rien n'a été trouvé du tout dans le texte.
 socket.on("finale_recette_resultat", (data) => {
   if (!data) return;
+  const n = (data.ajoutees || []).length;
+  const refusees = data.refusees || [];
+
+  // Issue #527, point B.10 : "Enregistrer" de l'écran de saisie passe par
+  // CE MÊME évènement (voir finaleRecetteJouerEnregistrer) — succès :
+  // retour au panneau normal (la liste à jour + CE message, ci-dessous,
+  // via le code partagé qui suit) ; refus : message FIXE dédié dans
+  // l'écran de saisie lui-même, coups ET nom gardés en place (jamais
+  // touchés ici).
+  if (_finaleRecetteJouerActive) {
+    if (n > 0) {
+      _finaleRecetteJouerFermerEcran();
+    } else {
+      const zoneJouer = document.getElementById("finale-recette-jouer-erreur");
+      if (zoneJouer) {
+        const raisonKey = refusees.length ? refusees[0].raison_key : null;
+        zoneJouer.textContent = raisonKey
+          ? t("finales.recettes.jouer.erreur", { raison: t("finales.recettes.refus." + raisonKey) })
+          : t("finales.recettes.jouer.erreur_generique");
+        zoneJouer.style.display = "block";
+      }
+      return;
+    }
+  }
+
+  // Défaut A.2 : le serveur n'envoie "app_state" qu'après un AJOUT réussi
+  // (data.ajoutees non vide) — sinon ce flag resterait bloqué à true et
+  // ferait réapparaître à tort ce panneau périmé à la prochaine arrivée
+  // fraîche sur l'écran.
+  if (n === 0) _finaleRecettesKeepOpenNext = false;
+
   const zone = document.getElementById("finale-recettes-resultat");
   if (!zone) return;
-  const n = (data.ajoutees || []).length;
   const lignes = [];
-  lignes.push(esc(n === 1 ? t("finales.recettes.n_ajoutee", { n }) : t("finales.recettes.n_ajoutees", { n })));
+  if (n === 0 && refusees.length === 0) {
+    // Défaut A.3 : texte qui n'est pas du PGN (ou ne contenant aucune
+    // partie) — message dédié, jamais confondu avec "0 recette ajoutée".
+    lignes.push(esc(t("finales.recettes.aucune_partie")));
+  } else {
+    lignes.push(esc(n === 1 ? t("finales.recettes.n_ajoutee", { n }) : t("finales.recettes.n_ajoutees", { n })));
+  }
   if (data.tronque) lignes.push(esc(t("finales.np.erreur.pgn_tronque")));
-  (data.refusees || []).forEach(r => {
+  refusees.forEach(r => {
     lignes.push(
       esc(t("finales.recettes.refus.ligne", {
         titre: r.titre || "", raison: t("finales.recettes.refus." + r.raison_key),
@@ -634,7 +696,7 @@ socket.on("finale_recette_resultat", (data) => {
 
   const textarea = document.getElementById("finale-recettes-textarea");
   const fichier = document.getElementById("finale-recettes-file");
-  if (textarea && (data.refusees || []).length === 0) {
+  if (textarea && n > 0 && refusees.length === 0) {
     textarea.value = "";
     if (fichier) fichier.value = "";
   }
@@ -677,6 +739,219 @@ function finaleRecetteConfirmerSuppression(fichier, titre) {
   document.getElementById("modal-overlay").classList.add("open");
   const cancel = document.getElementById("modal-cancel");
   if (cancel) cancel.focus();
+}
+
+// Dernier payload "finale_recettes_etat" reçu — alimente l'ouverture de
+// l'écran de saisie ci-dessous (fen/camp_alain de la finale affichée),
+// sans aucun aller-retour serveur supplémentaire (issue #527, point 7).
+let _finaleRecettesLastData = null;
+
+// ── Panneau « Recettes » : créer une recette en jouant les coups (issue
+// #527, partie B) ───────────────────────────────────────────────────────────
+// Remplace #finale-recettes-liste ET .finale-np-import-panel tant qu'ouvert
+// (jamais les deux en même temps) — le reste du panneau « Recettes »
+// (titre, ← Retour) ne change pas. Réutilise l'échiquier virtuel partagé
+// (_VIRT_BOARDS.recette, app.js) SANS recopier sa logique de clic (point
+// 14) : le coup choisi revient ici via finaleRecetteJouerHandleMove plutôt
+// que d'être envoyé au serveur. _chessInstance (position partagée de tous
+// les échiquiers virtuels) est repris TEL QUEL pendant cette saisie — sans
+// risque de résidu d'une finale/partie/exercice à l'autre : chaque retour
+// sur un échiquier "normal" le resynchronise de toute façon depuis le FEN
+// du serveur (_virtSyncChess, app.js), jamais depuis cet état local.
+
+let _finaleRecetteJouerActive    = false;  // écran de saisie affiché ?
+let _finaleRecetteJouerFlipped   = false;  // orientation (camp d'Alain en bas)
+let _finaleRecetteJouerCampAlain = "blancs";
+let _finaleRecetteJouerCampDepart     = "blancs"; // camp au trait sur la position de départ
+let _finaleRecetteJouerFullmoveDepart = 1;
+
+function _finaleRecetteJouerHasMoves() {
+  return !!(_chessInstance && _chessInstance.history().length > 0);
+}
+
+// Point 12 : confirmation seulement s'il y a au moins un coup non
+// enregistré — exécute `onConfirme` immédiatement sinon.
+function _finaleRecetteJouerGuardQuitter(onConfirme) {
+  if (_finaleRecetteJouerHasMoves() && !confirm(t("finales.recettes.jouer.confirm_quitter"))) return;
+  onConfirme();
+}
+
+function finaleRecetteJouerOuvrir() {
+  const data = _finaleRecettesLastData;
+  if (!data || !data.fen) return;
+  _finaleRecetteJouerActive        = true;
+  _finaleRecetteJouerCampAlain     = data.camp_alain === "noirs" ? "noirs" : "blancs";
+  _finaleRecetteJouerFlipped       = orientationIsFlipped(_finaleRecetteJouerCampAlain === "noirs" ? "black" : "white");
+  const champsFen = data.fen.split(" ");
+  _finaleRecetteJouerCampDepart     = champsFen[1] === "b" ? "noirs" : "blancs";
+  _finaleRecetteJouerFullmoveDepart = parseInt(champsFen[5], 10) || 1;
+
+  _chessInstance = new Chess();
+  _chessInstance.load(data.fen);
+
+  document.getElementById("finale-recettes-liste").style.display      = "none";
+  document.getElementById("finale-recettes-import-panel").style.display = "none";
+  const panel = document.getElementById("finale-recette-jouer-panel");
+  if (panel) panel.style.display = "block";
+  const nomInput = document.getElementById("finale-recette-jouer-nom");
+  if (nomInput) nomInput.value = "";
+  const erreur = document.getElementById("finale-recette-jouer-erreur");
+  if (erreur) { erreur.style.display = "none"; erreur.textContent = ""; }
+
+  _finaleRecetteJouerBoardBuilt = null;
+  _finaleRecetteJouerBuildBoard();
+  _finaleRecetteJouerRender();
+  _virtActivateVirtBoard("recette");
+}
+
+// Referme l'écran de saisie SANS passer par le serveur, en remontrant la
+// liste/le panneau d'ajout — utilisé par "Annuler" (après confirmation
+// éventuelle) et par le retour automatique après un enregistrement réussi
+// (voir socket.on("finale_recette_resultat") plus bas).
+function _finaleRecetteJouerFermerEcran() {
+  _finaleRecetteJouerActive = false;
+  const cfg = _VIRT_BOARDS.recette;
+  const board = document.getElementById(cfg.containerId);
+  if (board) board.removeEventListener("click", cfg.handler);
+  _virtClearBoardHighlights(cfg.containerId);
+  _virtSelected   = null;
+  _virtLegalDests = [];
+  const panel = document.getElementById("finale-recette-jouer-panel");
+  if (panel) panel.style.display = "none";
+  document.getElementById("finale-recettes-liste").style.display      = "block";
+  document.getElementById("finale-recettes-import-panel").style.display = "";
+}
+
+function finaleRecetteJouerAnnuler() {
+  _finaleRecetteJouerGuardQuitter(_finaleRecetteJouerFermerEcran);
+}
+
+let _finaleRecetteJouerBoardBuilt = null;
+
+function _finaleRecetteJouerBuildBoard() {
+  const board = document.getElementById("finale-recette-board");
+  if (!board) return;
+  if (board.children.length && _finaleRecetteJouerBoardBuilt === _finaleRecetteJouerFlipped) return;
+  _finaleRecetteJouerBoardBuilt = _finaleRecetteJouerFlipped;
+  board.innerHTML = "";
+  const rankOrder = _finaleRecetteJouerFlipped ? [0,1,2,3,4,5,6,7] : [7,6,5,4,3,2,1,0];
+  const fileOrder = _finaleRecetteJouerFlipped ? [7,6,5,4,3,2,1,0] : [0,1,2,3,4,5,6,7];
+  for (const rank of rankOrder) {
+    for (const file of fileOrder) {
+      const sq = document.createElement("div");
+      sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
+      sq.id = `finale-recette-sq-${file}-${rank}`;
+      board.appendChild(sq);
+    }
+  }
+}
+
+function _finaleRecetteJouerRenderBoard() {
+  _finaleRecetteJouerBuildBoard();
+  const grid = fenToBoard(_chessInstance.fen());
+  for (let rank = 7; rank >= 0; rank--) {
+    for (let file = 0; file < 8; file++) {
+      const id = `${file}-${rank}`;
+      const sq = document.getElementById(`finale-recette-sq-${id}`);
+      if (!sq) continue;
+      const piece = grid[id];
+      sq.innerHTML = piece ? (PIECES[piece] || esc(piece)) : "";
+      sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
+    }
+  }
+}
+
+function _finaleRecetteJouerMarkDernierCoup() {
+  document.querySelectorAll("#finale-recette-board .finale-dernier-coup").forEach(
+    sq => sq.classList.remove("finale-dernier-coup"),
+  );
+  const hist = _chessInstance.history({ verbose: true });
+  if (!hist.length) return;
+  const dernier = hist[hist.length - 1];
+  [dernier.from, dernier.to].forEach(alg => {
+    const sq = document.getElementById(`finale-recette-sq-${_algToCoord(alg)}`);
+    if (sq) sq.classList.add("finale-dernier-coup");
+  });
+}
+
+// Point 8 : le trait est indiqué — point 11 : aucun verdict, jamais de
+// mention de mat/pat ici (une absence de coup jouable suffit à elle seule).
+function _finaleRecetteJouerUpdateTrait() {
+  const el = document.getElementById("finale-recette-jouer-trait");
+  if (!el) return;
+  const camp = _chessInstance.turn() === "w" ? t("config.color.blancs") : t("config.color.noirs");
+  el.textContent = t("finales.recettes.jouer.trait", { camp });
+}
+
+function _finaleRecetteJouerUpdateButtons() {
+  const actif = _finaleRecetteJouerHasMoves();
+  ["finale-recette-jouer-back", "finale-recette-jouer-restart", "finale-recette-jouer-save"].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) btn.disabled = !actif;
+  });
+}
+
+function _finaleRecetteJouerRender() {
+  _finaleRecetteJouerRenderBoard();
+  _finaleRecetteJouerMarkDernierCoup();
+  _finaleRecetteJouerUpdateTrait();
+  _finaleRecetteJouerUpdateButtons();
+  finaleRenderMoves(
+    "finale-recette-jouer-moves", _chessInstance.history(), _finaleRecetteJouerCampDepart,
+    _finaleRecetteJouerFullmoveDepart, [],
+  );
+}
+
+// Appelée par _VIRT_BOARDS.recette.onMove (app.js) — un coup cliqué comme
+// sur les autres échiquiers (cases possibles, promotion, prise en passant,
+// roque gérés en amont par la fabrique commune), jamais envoyé au serveur.
+function finaleRecetteJouerHandleMove(uci) {
+  if (!_chessInstance) return;
+  const from = uci.slice(0, 2);
+  const to   = uci.slice(2, 4);
+  const promotion = uci.length > 4 ? uci.slice(4) : undefined;
+  const resultat = _chessInstance.move({ from, to, promotion });
+  if (!resultat) return;
+  const erreur = document.getElementById("finale-recette-jouer-erreur");
+  if (erreur) { erreur.style.display = "none"; erreur.textContent = ""; }
+  _finaleRecetteJouerRender();
+}
+
+function finaleRecetteJouerReculer() {
+  if (!_finaleRecetteJouerHasMoves()) return;
+  _chessInstance.undo();
+  const erreur = document.getElementById("finale-recette-jouer-erreur");
+  if (erreur) { erreur.style.display = "none"; erreur.textContent = ""; }
+  _finaleRecetteJouerRender();
+}
+
+// Point 12 : "Recommencer" n'est PAS une sortie de l'écran de saisie
+// (contrairement à "Annuler"/"Retour"/"Nouvelle position"/"Retour au
+// menu") — jamais de confirmation ici, même avec des coups déjà joués.
+function finaleRecetteJouerRecommencer() {
+  if (!_finaleRecetteJouerHasMoves()) return;
+  _chessInstance = new Chess();
+  _chessInstance.load(_finaleRecettesLastData.fen);
+  const erreur = document.getElementById("finale-recette-jouer-erreur");
+  if (erreur) { erreur.style.display = "none"; erreur.textContent = ""; }
+  _finaleRecetteJouerRender();
+}
+
+// « Enregistrer » (point 10) : MÊME chemin que le texte collé — construit
+// un PGN d'une seule partie (chess.js) et envoie la MÊME action
+// "finale_recette_ajouter" que finaleRecetteAjouter ci-dessus (même
+// contrôle serveur, même règle de doublon, mêmes titres). _finaleRecettesKeepOpenNext
+// = true comme pour le texte collé, pour que le panneau reste ouvert sur
+// la liste à jour en cas de succès (voir socket.on("finale_recette_resultat")).
+function finaleRecetteJouerEnregistrer() {
+  if (!_finaleRecettesId || !_finaleRecetteJouerHasMoves()) return;
+  const nomInput = document.getElementById("finale-recette-jouer-nom");
+  const nom = (nomInput && nomInput.value.trim()) || "";
+  _chessInstance.header("Result", "*");
+  if (nom) _chessInstance.header("Event", nom);
+  const texte = _chessInstance.pgn();
+  _finaleRecettesKeepOpenNext = true;
+  sendAction({ type: "finale_recette_ajouter", id: _finaleRecettesId, texte: texte });
 }
 
 // ── Échiquier ────────────────────────────────────────────────────────────────
@@ -1607,8 +1882,12 @@ function _finaleRaisonCoupDuKey(raison) {
   return "feedback." + raison;
 }
 
-function finaleRenderMoves(coups, campDepart, fullmoveDepart, coupDu) {
-  const list = document.getElementById("finale-moves-list");
+// Issue #527 : `containerId` ajouté en premier paramètre (était toujours
+// "finale-moves-list" en dur) pour que l'écran de saisie "Jouer les coups"
+// (finaleRecetteJouerRenderMoves ci-dessous) réutilise la même numérotation
+// (même règle qu'une ligne qui commence par les Noirs) sans la recopier.
+function finaleRenderMoves(containerId, coups, campDepart, fullmoveDepart, coupDu) {
+  const list = document.getElementById(containerId);
   if (!list) return;
   list.innerHTML = "";
   const depart      = fullmoveDepart || 1;
@@ -1822,7 +2101,7 @@ socket.on("finale_etat", (data) => {
   // il vaut encore null juste après le coup d'Alain (jugement pas encore
   // calculé, voir core/game_manager_modes/finales.py::_run_finale).
   finaleMarkCoupDu(data.dernier_coup_du);
-  finaleRenderMoves(data.coups || [], data.camp_depart, data.fullmove_depart, data.coup_du || []);
+  finaleRenderMoves("finale-moves-list", data.coups || [], data.camp_depart, data.fullmove_depart, data.coup_du || []);
   // Bouton « Copier » (issue #516, partie A) : disponible dans toutes les
   // étapes (démonstration/répétition/partie libre/position au hasard),
   // pendant et après la partie, dès qu'au moins un coup est joué — jamais

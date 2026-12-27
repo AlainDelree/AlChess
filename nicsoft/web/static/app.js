@@ -103,6 +103,19 @@ document.addEventListener("click", (e) => {
   if (e.target.closest(".menu-card-chk-label")) return;
   const el = e.target.closest("[data-action]");
   if (!el) return;
+  // Issue #527, point 12 : quitter l'écran de saisie "Jouer les coups" du
+  // panneau « Recettes » (Finales) avec au moins un coup non enregistré
+  // demande confirmation — "Annuler"/"← Retour" de ce panneau sont déjà
+  // gardés individuellement (app_finales.js), mais "➕ Nouvelle position"/
+  // "← Retour au menu" de l'écran de choix restent, eux, des data-action
+  // génériques (send_mode/back_menu, utilisés par de nombreux autres
+  // écrans) — interceptés ici UNIQUEMENT quand _finaleRecetteJouerActive
+  // est vrai, ce qui n'arrive jamais ailleurs que sur ce sous-écran précis.
+  if (typeof _finaleRecetteJouerActive !== "undefined" && _finaleRecetteJouerActive
+      && (el.dataset.action === "back_menu" || el.dataset.action === "send_mode")) {
+    if (_finaleRecetteJouerHasMoves() && !confirm(t("finales.recettes.jouer.confirm_quitter"))) return;
+    _finaleRecetteJouerFermerEcran();
+  }
   switch (el.dataset.action) {
     case "reconnect_board":
       sendAction({ type: "reconnect_board" });
@@ -3926,12 +3939,19 @@ function _virtMakeSquareClickHandler(cfg) {
         _virtSelected   = null;
         _virtLegalDests = [];
 
+        // Issue #527, point 14 : "cfg.onMove" (si présent) remet le coup à
+        // l'appelant (ex. l'écran de saisie "Jouer les coups" des Finales)
+        // au lieu de l'envoyer au serveur — SEUL cet échiquier-là (voir
+        // _VIRT_BOARDS.recette) ; tous les autres restent inchangés
+        // (onMove absent => comportement d'origine, socket.emit).
         if (_virtIsPromotion(fromAlg, toAlg)) {
           _virtAskPromotion(promo => {
-            socket.emit("virtual_move", { uci: uci + promo });
+            if (cfg.onMove) cfg.onMove(uci + promo);
+            else socket.emit("virtual_move", { uci: uci + promo });
           });
         } else {
-          socket.emit("virtual_move", { uci: uci });
+          if (cfg.onMove) cfg.onMove(uci);
+          else socket.emit("virtual_move", { uci: uci });
         }
 
       } else {
@@ -3984,6 +4004,19 @@ const _VIRT_BOARDS = {
     containerId:     "finale-board",
     idPrefix:        "finale-sq-",
     firstClickColor: () => _finaleCampAlain,
+  },
+  // Issue #527, partie B : écran de saisie "Jouer les coups" du panneau
+  // « Recettes » — Alain joue les DEUX camps (jamais l'ordinateur), donc
+  // la couleur autorisée au premier clic est celle qui a le trait, comme
+  // "party"/"labo" — "onMove" (jamais présent ailleurs, voir
+  // _virtMakeSquareClickHandler ci-dessus) remet le coup à l'écran de
+  // saisie au lieu de l'envoyer au serveur : aucune partie/aucun autre
+  // mode ne voit jamais un coup joué ici (point 13).
+  recette: {
+    containerId:     "finale-recette-board",
+    idPrefix:        "finale-recette-sq-",
+    firstClickColor: () => _chessInstance.turn(),
+    onMove:          (uci) => finaleRecetteJouerHandleMove(uci),
   },
 };
 Object.values(_VIRT_BOARDS).forEach(cfg => { cfg.handler = _virtMakeSquareClickHandler(cfg); });

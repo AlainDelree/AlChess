@@ -277,6 +277,22 @@ def _autres_finales_meme_position(finale_id: str, board: chess.Board) -> list[st
     return noms
 
 
+def _recettes_etat_payload(finale_id: str, entree: dict, board: chess.Board) -> dict:
+    """Charge commune des 3 points d'émission de "finale_recettes_etat"
+    (ouvrir/ajouter/supprimer) — "fen"/"camp_alain" ajoutés par l'issue
+    #527 (partie B) : l'écran de saisie "Jouer les coups" (point 7) en a
+    besoin pour afficher la position de départ ET l'orienter du bon côté,
+    sans aucun aller-retour serveur supplémentaire à l'ouverture."""
+    return {
+        "id": finale_id,
+        "nom": entree.get("nom", finale_id),
+        "fen": entree["fen"],
+        "camp_alain": entree.get("camp_alain", "blancs"),
+        "recettes": finale_demo_add.lister_recettes_pour_gestion(board),
+        "autres_finales": _autres_finales_meme_position(finale_id, board),
+    }
+
+
 def finale_recettes_ouvrir(action: dict) -> None:
     """Ouvre le panneau « Recettes » d'une finale (issue #526, point A.2/
     A.3) — jamais mémorisé côté serveur (set_app_state), un rechargement de
@@ -291,12 +307,7 @@ def finale_recettes_ouvrir(action: dict) -> None:
         send_event("finale_recette_erreur", {"message_key": "finales.recettes.erreur.finale_inconnue"})
         return
     board = chess.Board(entree["fen"])
-    send_event("finale_recettes_etat", {
-        "id": finale_id,
-        "nom": entree.get("nom", finale_id),
-        "recettes": finale_demo_add.lister_recettes_pour_gestion(board),
-        "autres_finales": _autres_finales_meme_position(finale_id, board),
-    })
+    send_event("finale_recettes_etat", _recettes_etat_payload(finale_id, entree, board))
 
 
 def finale_recette_ajouter(action: dict) -> None:
@@ -322,12 +333,7 @@ def finale_recette_ajouter(action: dict) -> None:
     board = chess.Board(entree["fen"])
     resultat = finale_demo_add.ajouter_recettes(entree.get("nom", finale_id), board, texte)
     send_event("finale_recette_resultat", resultat)
-    send_event("finale_recettes_etat", {
-        "id": finale_id,
-        "nom": entree.get("nom", finale_id),
-        "recettes": finale_demo_add.lister_recettes_pour_gestion(board),
-        "autres_finales": _autres_finales_meme_position(finale_id, board),
-    })
+    send_event("finale_recettes_etat", _recettes_etat_payload(finale_id, entree, board))
     if resultat["ajoutees"]:
         logger.info(
             "[FINALES] %d recette(s) ajoutée(s) à %r.", len(resultat["ajoutees"]), finale_id,
@@ -355,12 +361,7 @@ def finale_recette_supprimer(action: dict) -> None:
         send_event("finale_recette_erreur", {"message_key": "finales.recettes.erreur.supprimer"})
         return
     logger.info("[FINALES] Recette %r supprimée (%r).", fichier, finale_id)
-    send_event("finale_recettes_etat", {
-        "id": finale_id,
-        "nom": entree.get("nom", finale_id),
-        "recettes": finale_demo_add.lister_recettes_pour_gestion(board),
-        "autres_finales": _autres_finales_meme_position(finale_id, board),
-    })
+    send_event("finale_recettes_etat", _recettes_etat_payload(finale_id, entree, board))
     set_app_state("finales", _finales_screen_payload())
 
 

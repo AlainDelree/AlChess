@@ -1490,6 +1490,7 @@
   "finales.recettes.btn.ajouter": "➕ Add",
   "finales.recettes.n_ajoutee": "{n} recipe added.",
   "finales.recettes.n_ajoutees": "{n} recipes added.",
+  "finales.recettes.aucune_partie": "No game found in this text.",
   "finales.recettes.refus.ligne": "“{titre}” — {raison}",
   "finales.recettes.refus.position_differente": "different starting position",
   "finales.recettes.refus.coup_illegal": "illegal line",
@@ -1500,5 +1501,13 @@
   "finales.recettes.confirm_suppr_partagee": "Other endgames use the same position and will also lose this recipe: {noms}.",
   "finales.recettes.erreur.ecran": "This action is only possible from the endgame list.",
   "finales.recettes.erreur.finale_inconnue": "Unknown endgame.",
-  "finales.recettes.erreur.supprimer": "Could not delete this recipe."
+  "finales.recettes.erreur.supprimer": "Could not delete this recipe.",
+  "finales.recettes.btn.jouer": "▶ Play the moves",
+  "finales.recettes.jouer.reculer": "⬅ Take back a move",
+  "finales.recettes.jouer.recommencer": "↺ Restart",
+  "finales.recettes.jouer.nom_label": "Name (optional)",
+  "finales.recettes.jouer.trait": "To move: {camp}",
+  "finales.recettes.jouer.confirm_quitter": "The moves played here have not been saved — leaving discards them. Continue?",
+  "finales.recettes.jouer.erreur": "Could not save this line: {raison}",
+  "finales.recettes.jouer.erreur_generique": "Could not save this line."
 }

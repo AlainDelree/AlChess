@@ -1490,6 +1490,7 @@
   "finales.recettes.btn.ajouter": "➕ Ajouter",
   "finales.recettes.n_ajoutee": "{n} recette ajoutée.",
   "finales.recettes.n_ajoutees": "{n} recettes ajoutées.",
+  "finales.recettes.aucune_partie": "Aucune partie trouvée dans ce texte.",
   "finales.recettes.refus.ligne": "« {titre} » — {raison}",
   "finales.recettes.refus.position_differente": "position de départ différente",
   "finales.recettes.refus.coup_illegal": "ligne illégale",
@@ -1500,5 +1501,13 @@
   "finales.recettes.confirm_suppr_partagee": "D'autres finales utilisent la même position et perdront aussi cette recette : {noms}.",
   "finales.recettes.erreur.ecran": "Cette action n'est possible que depuis la liste des finales.",
   "finales.recettes.erreur.finale_inconnue": "Finale inconnue.",
-  "finales.recettes.erreur.supprimer": "Impossible de supprimer cette recette."
+  "finales.recettes.erreur.supprimer": "Impossible de supprimer cette recette.",
+  "finales.recettes.btn.jouer": "▶ Jouer les coups",
+  "finales.recettes.jouer.reculer": "⬅ Reculer d'un coup",
+  "finales.recettes.jouer.recommencer": "↺ Recommencer",
+  "finales.recettes.jouer.nom_label": "Nom (facultatif)",
+  "finales.recettes.jouer.trait": "Trait : {camp}",
+  "finales.recettes.jouer.confirm_quitter": "Les coups joués ici n'ont pas été enregistrés — quitter les abandonne. Continuer ?",
+  "finales.recettes.jouer.erreur": "Impossible d'enregistrer cette ligne : {raison}",
+  "finales.recettes.jouer.erreur_generique": "Impossible d'enregistrer cette ligne."
 }
