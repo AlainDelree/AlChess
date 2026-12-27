@@ -209,3 +209,21 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes statisti
   doublon compte comme vu séparément. `ExerciceStats.record_line` reste
   appelé pour CHAQUE clé correspondante (inchangé) : les statistiques
   persistées par ligne ne sont pas affectées par ce correctif.
+- **1er tour du Drill : toutes les lignes avant d'en répéter** (toujours
+  actif, pas de case ni réglage, issue #529) : `DrillSession
+  ._drill_round_remaining` (indices de `_lignes_for_stats` pas encore vus
+  UNE fois dans CE Drill) restreint le pool de `_pick_drill_line` tant qu'il
+  n'est pas vide — même formule de poids (`_line_weight`), donc les 2 cases
+  de priorité gardent leur effet sur L'ORDRE de ce 1er tour ; une fois vide,
+  jamais réinitialisé (pas de 2e tour), le tirage redevient pour toujours
+  celui d'avant cette issue. `_on_real_line_end(played_ucis)` (hook no-op
+  sur `ExerciceSession`, appelé par `_finalize_line_stats` au même point que
+  `_on_line_completed` mais SANS filtrer sur une clé "source" ni sur un
+  match de contenu) retire du tour la ligne réellement tirée par IDENTITÉ
+  (`_current_line_index`, posé par `_pick_drill_line`/`prime_first_line` —
+  couvre une ligne sans "source" ou dont la fin n'est reconnue par aucune
+  entrée de `_lignes_for_stats`) ET toute ligne au contenu identique
+  (doublons "vus ensemble", même matching que la boucle `completed_keys`).
+  Jamais sur abandon ni passage « non compté » (même garde que
+  `_on_line_completed`, dans le même bloc `if not uncounted:`). Le compteur
+  « Lignes vues » ci-dessus n'est pas concerné.

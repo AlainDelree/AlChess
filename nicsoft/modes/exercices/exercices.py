@@ -735,6 +735,13 @@ class ExerciceSession:
         DrillSession._drill_progress."""
         return None
 
+    def _on_real_line_end(self, played_ucis: list[str]) -> None:
+        """Hook appelé par _finalize_line_stats ci-dessous à CHAQUE vraie fin
+        de ligne COMPTÉE (jamais sur abandon ni passage "non compté", même
+        filtre que _on_line_completed), avec les coups réellement joués :
+        no-op hors Drill (issue #529). Voir DrillSession._on_real_line_end
+        pour le 1er tour qui joue toutes les lignes avant d'en répéter."""
+
     def _record_stats_wrong(self, move: chess.Move) -> None:
         """Un coup hors théorie complet (jamais un simple survol/repose de
         pièce) — mémorisé pour le passage en cours sur cette position."""
@@ -872,6 +879,11 @@ class ExerciceSession:
             # jamais deux fois pour la même ligne.
             if completed_keys:
                 self._on_line_completed(completed_keys)
+            # Issue #529 : hook du 1er tour du Drill — appelé inconditionnellement
+            # (contrairement à _on_line_completed ci-dessus), y compris pour une
+            # ligne sans "source" ou dont les coups ne correspondent à aucune
+            # entrée de _lignes_for_stats (voir DrillSession._on_real_line_end).
+            self._on_real_line_end(played_ucis)
         bilan = {
             "flawless":     flawless,
             "errors":       [b for b in self._this_line_bilan if b["attempts"] > 1],
@@ -1819,6 +1831,22 @@ class DrillSession(ExerciceSession):
         self._drill_lines_played = 0
         self._drill_lines_seen: set[str] = set()
         self._drill_total_lines = len(lignes)
+        # Issue #529 : indices de `_lignes_for_stats` pas encore vus UNE
+        # SEULE fois dans CE Drill — restreint le tirage de
+        # _pick_drill_line ci-dessous tant que non vide (1er tour, ordre
+        # toujours random, les 2 cases de priorité gardant leur effet dans
+        # ce sous-ensemble). Jamais réinitialisé ensuite : une fois vidé,
+        # le tirage redevient pour toujours celui d'avant cette issue (poids
+        # égaux par défaut, parmi TOUTES les lignes). Comportement toujours
+        # actif, aucune case ni réglage dédié (demande explicite de l'issue).
+        self._drill_round_remaining: set[int] = set(range(len(lignes)))
+        # Index dans `_lignes_for_stats` de la ligne tirée pour CE passage
+        # (posé par _pick_drill_line) — par IDENTITÉ, jamais par contenu :
+        # sert à retirer du 1er tour une ligne sans "source" ou dont la fin
+        # n'est reconnue par aucune entrée de _lignes_for_stats (point 5 de
+        # l'issue), que _on_real_line_end ci-dessous ne pourrait pas
+        # retrouver autrement.
+        self._current_line_index: int | None = None
 
     def _apply_current_camp(self) -> None:
         """Pose self.human_color d'après `_current_line_ligne` (issue #499)
@@ -1873,24 +1901,39 @@ class DrillSession(ExerciceSession):
         chance de base, quelle que soit la forme de son arbre de coups —
         issue #456) ou pondérée vers les lignes récemment ratées et/ou
         jamais jouées si l'une des cases correspondantes est cochée (issues
-        #443 et #449, voir _line_weight)."""
+        #443 et #449, voir _line_weight).
+
+        Issue #529 : tant que `_drill_round_remaining` n'est pas vide (1er
+        tour du Drill), le tirage se restreint aux lignes qu'il contient —
+        même logique de poids ci-dessus, appliquée à ce seul sous-ensemble,
+        pour que les 2 cases de priorité gardent leur effet SUR L'ORDRE à
+        l'intérieur du 1er tour. Dès que vide (toutes vues une fois, ou
+        jamais — hors Drill ce champ n'existe pas), `pool` redevient
+        `lignes` en entier : tirage inchangé par rapport à avant l'issue."""
         import random
         lignes = self._lignes_for_stats
         if not lignes:
             return None
+        remaining = self._drill_round_remaining
+        pool = sorted(remaining) if remaining else list(range(len(lignes)))
+        candidates = [lignes[i] for i in pool]
         if not self._prioritize_missed and not self._prioritize_new:
             # Tirage de la ligne à jouer, jamais un secret
-            return random.choice(lignes)  # noqa: S311  # nosec B311
-        weights = [self._line_weight(l) for l in lignes]
+            ligne = random.choice(candidates)  # noqa: S311  # nosec B311
+            self._current_line_index = pool[candidates.index(ligne)]
+            return ligne
+        weights = [self._line_weight(l) for l in candidates]
         total = sum(weights)
         # Tirage de la ligne à jouer, jamais un secret
         r = random.uniform(0.0, total)  # noqa: S311  # nosec B311
         cumul = 0.0
-        for ligne, weight in zip(lignes, weights):
+        for idx, ligne, weight in zip(pool, candidates, weights):
             cumul += weight
             if r < cumul:
+                self._current_line_index = idx
                 return ligne
-        return lignes[-1]
+        self._current_line_index = pool[-1]
+        return candidates[-1]
 
     def _line_weight(self, ligne: dict) -> float:
         """Poids d'une ligne entière selon les cases cochées : 1.0 (poids
@@ -1997,6 +2040,25 @@ class DrillSession(ExerciceSession):
         "non compté" (filtré par _finalize_line_stats avant son appel)."""
         self._drill_lines_played += 1
         self._drill_lines_seen.update(keys)
+
+    def _on_real_line_end(self, played_ucis: list[str]) -> None:
+        """1er tour du Drill (issue #529) — retire de `_drill_round_remaining`
+        la ligne réellement tirée pour ce passage (`_current_line_index`, par
+        IDENTITÉ : sort du tour même sans "source" ou si sa fin n'est
+        reconnue par aucune entrée de `_lignes_for_stats`, point 5 de
+        l'issue) ET toute autre ligne au contenu identique (même matching
+        que la boucle `completed_keys` de `_finalize_line_stats`, mais sans
+        filtrer sur une clé "source" présente — "doublons vus ensemble",
+        point 4). No-op dès que le tour est déjà terminé — ne revient
+        jamais en arrière (pas de second tour)."""
+        remaining = self._drill_round_remaining
+        if not remaining:
+            return
+        remaining.discard(self._current_line_index)
+        for i, l in enumerate(self._lignes_for_stats):
+            full = l.get("line", l.get("init", []))
+            if full == played_ucis:
+                remaining.discard(i)
 
     def _drill_progress(self) -> dict:
         """Snapshot des compteurs du Drill en cours, envoyé au client dès le
