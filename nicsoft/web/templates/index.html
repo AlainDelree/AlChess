@@ -2552,6 +2552,23 @@
   </div>
 
   <div style="width:100%; max-width:50rem;">
+    <!-- Issue #528, partie B, point 6 : case « Enregistrer mes parties »
+         + champ « Dossier » — écran de choix UNIQUEMENT (jamais pendant
+         une partie en cours, la case vivant ici et relue au lancement de
+         chaque partie, voir _nouvel_enregistrement_si_actif côté serveur).
+         Masqué quand le panneau « Recettes » est ouvert (point 6). -->
+    <div id="finale-enregistrer-panel" style="margin-bottom:0.75rem;">
+      <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer;">
+        <input type="checkbox" id="finale-enregistrer-case" onchange="finaleEnregistrerToggle()">
+        <span data-i18n="finales.enregistrer.case">Enregistrer mes parties</span>
+      </label>
+      <div id="finale-enregistrer-dossier-bloc" style="display:none; margin-top:0.4rem; max-width:22rem;">
+        <label class="cfg-label" data-i18n="finales.enregistrer.dossier_label">Dossier</label>
+        <input type="text" id="finale-enregistrer-dossier" class="cfg-input" style="margin-bottom:0.25rem;" onchange="finaleEnregistrerDossierChange()">
+        <div id="finale-enregistrer-erreur" class="finale-recettes-resultat" style="display:none;"></div>
+      </div>
+    </div>
+
     <div id="finales-listes">
       <h3 style="color:#e94560; font-size:0.9rem; margin:0.5rem 0;" data-i18n="finales.h2.finales">— Finales —</h3>
       <div id="finales-liste-finales"></div>
@@ -2605,12 +2622,14 @@
            mini-carte dans un panneau de contrôle, pas un écran de jeu, voir
            docs/contexte/interface.md. -->
       <div id="finale-recette-jouer-panel" style="display:none;">
-        <p class="finale-aide-desc" id="finale-recette-jouer-trait" style="text-align:center;"></p>
+        <p class="finale-aide-desc" id="finale-recette-jouer-trait" style="text-align:center; margin-bottom:0.5rem;"></p>
         <div class="finale-np-position-panel">
-          <div class="finale-recette-jouer-board-col">
+          <div class="finale-recette-jouer-board-col pos-init-board-col">
             <div class="pos-init-board-row">
+              <div class="coord-rank" id="finale-recette-coord-rank"></div>
               <div id="finale-recette-board"></div>
             </div>
+            <div class="coord-file" id="finale-recette-coord-file"></div>
           </div>
           <div class="finale-np-save-panel" style="margin-top:0; padding-top:0; border-top:none;">
             <div class="pe-section-label" data-i18n="finales.h2.coups">Coups</div>

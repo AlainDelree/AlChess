@@ -2006,6 +2006,27 @@
 #finale-recette-board .square { cursor: pointer; }
 #finale-recette-jouer-moves { height: 8rem; }
 #finale-recette-jouer-moves span { display: inline-block; margin-right: 0.6rem; }
+/* Défaut #528 A.3 : le panneau de droite (Coups/boutons/nom/erreur) n'avait
+   aucune largeur propre — simple div, enfant direct de
+   .finale-np-position-panel (display:flex; justify-content:center), donc sa
+   largeur suivait le CONTENU (ligne de coups longue, message de refus) et
+   faisait varier la largeur totale du groupe centré, déplaçant l'échiquier à
+   gauche sous la souris. Largeur fixe comme .pos-init-panel (même colonne
+   dans l'écran "Nouvelle position", jamais touchée par ce contenu) — le
+   contenu déborde désormais en hauteur (défilement interne déjà en place),
+   jamais en largeur. */
+#finale-recette-jouer-panel .finale-np-save-panel { width: 18.75rem; flex-shrink: 0; }
+/* Défaut #528 A.4 : lettres a-h/chiffres 1-8 absents de cette mini-carte
+   (seul board de ce panneau, --bd-size n'y vaut rien, le board étant à
+   taille FIXE 20rem comme #pe-board) — .coord-rank/.coord-file partagées
+   dimensionnent normalement selon --bd-size (hauteur/largeur de
+   l'échiquier PRINCIPAL d'un autre écran), overridden ici sur la taille
+   réelle de ce mini-board. .pos-init-board-col (ajoutée en plus de
+   .finale-recette-jouer-board-col) aligne .coord-file sous l'échiquier
+   seul (align-self:flex-end, voir docs/contexte/interface.md), jamais sous
+   coord-rank+échiquier. */
+#finale-recette-jouer-panel .coord-rank { height: 20rem; }
+#finale-recette-jouer-panel .coord-file { width: 20rem; }
 
 /* « Tirer au hasard » (issue #508) : même panneau "card" que les autres
    réglages de cet écran, boutons compacts à largeur bornée (modèle

@@ -53,9 +53,9 @@ from nicsoft.core.ihm_port import (
 from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_nl_inst_ref
 from nicsoft.engine.board_utils import san_ep
 from nicsoft.modes.finales import (
-    finale_coup_du, finale_demo_add, finale_demo_session, finale_demos, finale_hasard, finale_indice,
-    finale_pgn_import, finale_repetition, finale_signaler_erreurs, finale_stockfish_hasard, finale_tablebase,
-    finale_verdict_estime, syzygy_tables,
+    finale_coup_du, finale_demo_add, finale_demo_session, finale_demos, finale_enregistrement, finale_hasard,
+    finale_indice, finale_pgn_import, finale_repetition, finale_signaler_erreurs, finale_stockfish_hasard,
+    finale_tablebase, finale_verdict_estime, syzygy_tables,
 )
 from nicsoft.modes.finales.finale_adversaire_varie import choisir_coup_adversaire_varie
 from nicsoft.modes.finales.finales import (
@@ -182,13 +182,106 @@ def _finales_screen_payload() -> dict:
     « Hachures »/« Camps inversés » ont déménagé dans l'écran de la partie,
     voir docs/contexte/finales.md). Issue #526, point A.4 : le dossier des
     recettes n'est parcouru qu'UNE SEULE FOIS pour toute la liste
-    (compter_recettes_valides_par_position), pas une fois par entrée."""
+    (compter_recettes_valides_par_position), pas une fois par entrée.
+    Issue #528, partie B : case/champ « Enregistrer mes parties » — valeurs
+    courantes de config.json (jamais localStorage) + indicateur d'un échec
+    d'écriture survenu PENDANT une partie (persistant au niveau du
+    PROCESS, voir _enregistrement_dernier_echec, jusqu'à la prochaine
+    revalidation explicite du dossier, point 15)."""
     fusionner_mats_fournis()
     compteur = finale_demos.compter_recettes_valides_par_position()
     return {
         "finales": _avec_fournie_et_recettes(get_finales("finale"), compteur),
         "mats": _avec_fournie_et_recettes(get_finales("mat"), compteur),
+        **_enregistrement_etat_event(),
+        "enregistrer_echec_ecriture": _enregistrement_dernier_echec,
     }
+
+
+# Issue #528, partie B — état transverse au PROCESS (jamais localStorage,
+# jamais par session de partie) : un échec d'écriture survenu PENDANT une
+# partie doit rester visible au RETOUR sur l'écran de choix (point 15),
+# remis à zéro seulement par une action explicite d'Alain sur la case/le
+# champ (voir finale_enregistrer_toggle/finale_enregistrer_dossier).
+_enregistrement_dernier_echec = False
+
+
+def _enregistrement_etat_event() -> dict:
+    """Valeurs courantes de config.json pour la case/le champ — relues
+    FRAIS à chaque appel, jamais mémorisées ailleurs (point 7)."""
+    from nicsoft.core.config_manager import load_config
+    cfg = load_config()
+    return {
+        "enregistrer_parties": bool(cfg.get("finales_enregistrer_parties", False)),
+        "enregistrer_dossier": cfg.get("finales_enregistrer_dossier", "") or "",
+    }
+
+
+def finale_enregistrer_toggle(action: dict) -> None:
+    """Case « Enregistrer mes parties » (issue #528, point 8) — cocher
+    revalide IMMÉDIATEMENT le dossier déjà enregistré (il peut être devenu
+    invalide depuis la dernière fois, ex. supprimé) : refusé -> la case
+    reste décochée, code d'erreur renvoyé (traduit côté écran, jamais de
+    texte français brut). Décocher est toujours accepté (rien à valider).
+    Écran de choix SEULEMENT (get_app_state() == "finales") — la case n'a
+    de sens nulle part ailleurs."""
+    global _enregistrement_dernier_echec
+    if get_app_state() != "finales":
+        return
+    from nicsoft.core.config_manager import load_config, save_config
+    _enregistrement_dernier_echec = False
+    value = bool(action.get("value"))
+    code = None
+    if value:
+        cfg = load_config()
+        try:
+            finale_enregistrement.valider_dossier(cfg.get("finales_enregistrer_dossier", ""))
+        except finale_enregistrement.DossierRefuse as exc:
+            code, value = exc.code, False
+    save_config({"finales_enregistrer_parties": value})
+    send_event("finale_enregistrer_etat", {**_enregistrement_etat_event(), "erreur_code": code})
+
+
+def _nouvel_enregistrement_si_actif():
+    """Issue #528, point 14 : lu UNE SEULE FOIS au lancement d'une session
+    (`_run_finale`) — None si la case est décochée, sinon un
+    EnregistrementPartie tout neuf sur le dossier déjà validé en
+    config.json (jamais revalidé ici : la case vit sur l'écran de choix,
+    où toute valeur acceptée a déjà été validée à l'écriture, voir
+    finale_enregistrer_toggle/finale_enregistrer_dossier). Un dossier
+    devenu invalide depuis (supprimé pendant que la case était cochée) ne
+    plante jamais ici — la première écriture échouera proprement, gérée
+    comme tout autre échec d'écriture (voir _maj_enregistrement)."""
+    from nicsoft.core.config_manager import load_config
+    cfg = load_config()
+    if not bool(cfg.get("finales_enregistrer_parties", False)):
+        return None
+    try:
+        dossier = finale_enregistrement.valider_dossier(cfg.get("finales_enregistrer_dossier", ""))
+    except finale_enregistrement.DossierRefuse:
+        dossier = finale_enregistrement.dossier_par_defaut()
+    return finale_enregistrement.EnregistrementPartie(dossier)
+
+
+def finale_enregistrer_dossier(action: dict) -> None:
+    """Champ « Dossier » (issue #528, point 8) — valide/crée immédiatement
+    le chemin reçu ("~" accepté, vide -> dossier par défaut) ; refusé ->
+    ancien réglage gardé tel quel (rien n'est écrit dans config.json), code
+    d'erreur renvoyé. Écran de choix SEULEMENT."""
+    global _enregistrement_dernier_echec
+    if get_app_state() != "finales":
+        return
+    from nicsoft.core.config_manager import save_config
+    _enregistrement_dernier_echec = False
+    brut = (action.get("value") or "").strip()
+    code = None
+    try:
+        finale_enregistrement.valider_dossier(brut)
+    except finale_enregistrement.DossierRefuse as exc:
+        code = exc.code
+    else:
+        save_config({"finales_enregistrer_dossier": brut})
+    send_event("finale_enregistrer_etat", {**_enregistrement_etat_event(), "erreur_code": code})
 
 
 def finale_renommer(action: dict) -> None:
@@ -514,9 +607,15 @@ def _demarrer_session_finale(entree: dict, camps_inverses: bool, nom_key: str | 
     démarre le fil de jeu. `nom_key` : clé i18n du nom affiché à la place
     de `entree["nom"]` — vide pour une position posée/importée, qui n'est
     jamais dans la bibliothèque (voir core/game_manager_modes/
-    finale_np.py)."""
+    finale_np.py). Issue #528, point 13 : `nom_key` est aussi posé sur
+    `entree` lui-même (jamais transmis à _run_finale autrement) — seul
+    moyen pour _titre_enregistrement() de distinguer une position placée
+    d'une position importée, qu'elle ne voit sinon jamais différemment
+    (entree["source"] n'existe que côté finale_np.py, jamais recopié ici)."""
     global _finale_thread
     from nicsoft.core.config_manager import load_config
+
+    entree["nom_key"] = nom_key
 
     while True:
         try:
@@ -1573,6 +1672,30 @@ _RAISONS_FIN_REELLES = frozenset({
 })
 
 
+def _titre_enregistrement(session: dict) -> str:
+    """Event de l'enregistrement automatique des parties (issue #528,
+    point 13) — EN FRANÇAIS, construit par le serveur SEUL, jamais attendu
+    du navigateur (contrairement à `titre` de _construire_pgn_copie, texte
+    déjà traduit côté écran pour "Copier") : le nom de la finale pour une
+    entrée de BIBLIOTHÈQUE ("id" in entree) — suivi de "(position au
+    hasard)" si l'étape active est ETAPE_POSITION_HASARD ; sinon "Position
+    tirée au hasard" (entree["origine"] == "tirage"), "Position importée"
+    (entree["nom_key"] == "finales.np.nom_importee", posé par
+    _demarrer_session_finale) ou "Position placée" (tout le reste —
+    position posée à la main, choix par défaut en cas de doute)."""
+    entree = session.get("entree") or {}
+    if "id" in entree:
+        nom = entree.get("nom") or "Finale"
+        if session.get("etape") == ETAPE_POSITION_HASARD:
+            return f"{nom} (position au hasard)"
+        return nom
+    if entree.get("origine") == "tirage":
+        return "Position tirée au hasard"
+    if entree.get("nom_key") == "finales.np.nom_importee":
+        return "Position importée"
+    return "Position placée"
+
+
 def _pgn_resultat(fin: dict | None) -> str:
     """Étiquette PGN "Result" — "*" si la partie n'est pas finie OU si
     `fin` ne vient que d'une fin de LIGNE (voir _RAISONS_FIN_REELLES
@@ -1613,7 +1736,7 @@ def _pgn_source_active(session: dict):
     return None
 
 
-def _construire_pgn_copie(session: dict, titre: str) -> str | None:
+def _construire_pgn_copie(session: dict, titre: str, date_str: str | None = None) -> str | None:
     """PGN complet de la partie EN COURS (issue #516, partie A) —
     construit avec python-chess SEUL (`nicsoft.engine.pgn_manager`, même
     fonctions que Labo/retranscription, jamais le texte affiché à l'écran,
@@ -1634,7 +1757,10 @@ def _construire_pgn_copie(session: dict, titre: str) -> str | None:
     connaître la langue active (choix CCL, voir rapport de clôture).
     None si aucune des trois sessions n'est active (défensif — ne devrait
     pas arriver, le bouton est grisé côté écran tant qu'aucun coup n'a été
-    joué)."""
+    joué). `date_str` (issue #528, partie B, point 13) : étiquette "Date"
+    ("AAAA.MM.JJ"), utilisée par l'enregistrement automatique des parties
+    SEULEMENT — None (défaut) laisse la valeur "????.??.??" posée par
+    python-chess, comportement du bouton "Copier" strictement inchangé."""
     source = _pgn_source_active(session)
     if source is None:
         return None
@@ -1663,10 +1789,71 @@ def _construire_pgn_copie(session: dict, titre: str) -> str | None:
         "Black": noirs,
         "Result": _pgn_resultat(fin),
     }
+    if date_str:
+        headers["Date"] = date_str
 
     from nicsoft.engine.pgn_manager import build_game_from_moves, game_to_pgn_string
     game = build_game_from_moves(headers=headers, moves=moves, comments=comments, start_fen=fen_depart)
     return game_to_pgn_string(game)
+
+
+def _maj_enregistrement(session: dict, generation: int, fin_de_partie: bool = False) -> None:
+    """Issue #528, partie B — écrit/retire `partie_N.pgn` pour la partie EN
+    COURS, si l'enregistrement est actif pour cette SESSION
+    (`session["enregistrement"]`, objet EnregistrementPartie posé une fois
+    au lancement, None si la case était décochée) ET que l'étape active
+    est bien une partie libre/« Position au hasard » (point 9 — jamais une
+    démonstration/répétition, même la continuation libre d'une répétition
+    sans filet APRÈS un écart, qui reste "repetition_sans_filet" dans
+    session["etape"], voir _etat_unifie — jamais ETAPES_PARTIE_PURE).
+
+    Point 10 : rien avant le PREMIER coup d'Alain (`move_stack` vide).
+    Point 11 : nouvelle partie (objet PartieFinale différent du précédent,
+    `EnregistrementPartie.partie_a_changee`) -> nouveau numéro de fichier.
+    Appeler SOUS `partie_lock` déjà tenu par l'appelant (même convention
+    que les `send_event("finale_etat", ...)` voisins) : le PGN est
+    construit ICI, synchrone (python-chess pur, rapide) — seule l'écriture
+    disque proprement dite part en arrière-plan (point 16, voir
+    EnregistrementPartie.ecrire_en_arriere_plan), jamais de blocage de
+    l'échiquier ni de retard de l'affichage d'un coup."""
+    enr = session.get("enregistrement")
+    if enr is None or session.get("etape") not in ETAPES_PARTIE_PURE:
+        return
+    partie = session.get("partie")
+    if partie is None or not partie.board.move_stack:
+        return
+    if enr.partie_a_changee(partie):
+        enr.nouvelle_partie(partie)
+    titre = _titre_enregistrement(session)
+    from datetime import date
+    pgn = _construire_pgn_copie(session, titre, date_str=date.today().strftime("%Y.%m.%d"))
+    if pgn is None:
+        return
+
+    def _on_echec():
+        global _enregistrement_dernier_echec
+        _enregistrement_dernier_echec = True
+        if generation == _current_finale_generation():
+            send_event("finale_enregistrement_echec", {})
+
+    def _on_succes(nom_fichier):
+        if generation == _current_finale_generation():
+            send_event("finale_enregistrement_ok", {"fichier": nom_fichier})
+
+    enr.ecrire_en_arriere_plan(pgn, fin_de_partie=fin_de_partie, on_succes=_on_succes, on_echec=_on_echec)
+
+
+def _retirer_enregistrement_si_vide(session: dict) -> None:
+    """Issue #528, point 11, suite : « Reprendre mon coup » ne laisse plus
+    AUCUN coup d'Alain — le fichier de cette partie est retiré (jamais
+    réécrit avec une liste de coups vide). Appeler SOUS `partie_lock`,
+    juste après un `reprendre_mon_coup()` réussi."""
+    enr = session.get("enregistrement")
+    partie = session.get("partie")
+    if enr is None or partie is None:
+        return
+    if partie.coups_alain_joues == 0:
+        enr.retirer()
 
 
 def _handle_finale_action(
@@ -1710,6 +1897,13 @@ def _handle_finale_action(
     ligne_pref    = ctx["ligne_pref"]
     verdict_coord = ctx["verdict_coord"]
     erreur_coord  = ctx["erreur_coord"]
+    # Issue #528, partie B : clé ABSENTE de tous les `ctx` construits à la
+    # main par les tests de câblage existants (test_issue500_finale_
+    # repetition_wiring.py et consorts) — jamais une KeyError ici, un
+    # défaut qui correspond toujours à la génération courante (donc aucun
+    # écrit jamais ignoré comme périmé par _maj_enregistrement) préserve
+    # leur comportement inchangé.
+    generation    = ctx.get("generation", _current_finale_generation())
 
     atype = action.get("type", "")
     if atype == "back_menu":
@@ -1749,6 +1943,14 @@ def _handle_finale_action(
                     # pour le coup annulé, invalidé ici.
                     session["erreur_signalee"] = None
                     erreur_coord.invalider()
+                    # Issue #528, partie B, point 11 : plus aucun coup
+                    # d'Alain -> le fichier de cette partie est retiré ;
+                    # sinon réécrit avec la liste de coups raccourcie
+                    # (jamais de retard ni de blocage, voir leurs
+                    # docstrings).
+                    if session.get("partie") is not None:
+                        _retirer_enregistrement_si_vide(session)
+                        _maj_enregistrement(session, generation)
                 etat = _etat_unifie(session, lignes_demo, ligne_pref) if repris else None
             if repris:
                 send_event("finale_etat", {**etat, "reflexion": False})
@@ -1796,6 +1998,12 @@ def _handle_finale_action(
                 if accepte:
                     partie.fin = {"gagnant": None, "raison": RAISON_NULLE_CINQUANTE_ACCEPTEE}
                 etat = _etat_unifie(session, lignes_demo, ligne_pref) if accepte else None
+                if accepte:
+                    # Issue #528, partie B, point 10 : la nulle acceptée
+                    # ici fixe directement partie.fin sans repasser par la
+                    # boucle principale -> le fichier doit être réécrit ici
+                    # même chose.
+                    _maj_enregistrement(session, generation, fin_de_partie=True)
             if accepte:
                 send_event("finale_etat", {**etat, "reflexion": False})
                 indice.notifier(session["partie"], partie_lock)
@@ -2177,6 +2385,13 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         "tirage_jeton": 0, "tirage_en_cours": False, "tirage_erreur": None,
         # Issue #518, partie A, point 2 : voir _augmenter/_ErreurCoordinator.
         "erreur_signalee": None,
+        # Issue #528, partie B, point 14 : « Enregistrer mes parties » est lu
+        # UNE SEULE FOIS ici, au lancement de CETTE session (jamais pendant,
+        # la case ne vivant que sur l'écran de choix) — None si décochée,
+        # sinon un EnregistrementPartie neuf (un seul par session, réutilisé
+        # pour toutes les parties enregistrables qui s'y succèdent, voir
+        # _maj_enregistrement/EnregistrementPartie.nouvelle_partie).
+        "enregistrement": _nouvel_enregistrement_si_actif(),
     }
     if any(l["valide"] for l in lignes_demo):
         session["demo"] = finale_demo_session.demarrer_demo(
@@ -2292,6 +2507,11 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         # l'appliquer.
         "engine": engine, "back_requested": back_requested,
         "tirage_reglages_requested": tirage_reglages_requested,
+        # Issue #528, partie B : jeton de session, pour que les callbacks
+        # d'écriture de _maj_enregistrement (voir finale_reprendre_coup/
+        # finale_accepter_nulle ci-dessous) n'envoient jamais rien pour une
+        # session déjà abandonnée (même garde que partout ailleurs).
+        "generation": generation,
     }
 
     def _actions_watcher():
@@ -2380,6 +2600,12 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
             session["erreur_signalee"] = None
             etat_alain = partie.jouer_coup_alain_seul(move)
             etat_alain_complet = _etat_unifie(session, lignes_demo, ligne_pref) if "erreur" not in etat_alain else None
+            if "erreur" not in etat_alain:
+                # Issue #528, partie B, point 10 : fichier créé/réécrit dès
+                # le premier coup d'Alain, puis après chacun des siens —
+                # jamais un retard perceptible, l'écriture disque elle-même
+                # étant toujours en arrière-plan (voir _maj_enregistrement).
+                _maj_enregistrement(session, generation)
         if "erreur" in etat_alain:
             # Défensif seulement : le coup vient d'être vérifié légal
             # ci-dessus ; ne peut arriver qu'à la suite d'un "Reprendre mon
@@ -2426,6 +2652,11 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
                 # attend que ce bloc se termine, donc n'envoie SON propre
                 # état qu'après — jamais l'inverse.
                 jugement = partie.juger_dernier_coup_alain()
+                # Issue #528, partie B, point 10 : la partie se termine
+                # directement sur le coup d'Alain -> fichier réécrit avec le
+                # résultat final et le commentaire "Il fallait…" éventuel,
+                # TOUJOURS (pas seulement si jugement n'est pas None).
+                _maj_enregistrement(session, generation, fin_de_partie=True)
                 if jugement is not None:
                     send_event(
                         "finale_etat",
@@ -2446,6 +2677,10 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
             partie.juger_dernier_coup_alain()
             partie.jouer_coup_adversaire()
             etat_final_complet = _etat_unifie(session, lignes_demo, ligne_pref)
+            # Issue #528, partie B, point 10 : réécrit après la réponse de
+            # l'ordinateur — fin_de_partie si son coup termine la partie
+            # (mat/pat/nulle donnés par l'ordinateur).
+            _maj_enregistrement(session, generation, fin_de_partie=(partie.fin is not None))
         en_reflexion.clear()
         # Tout coup arrivé pendant la réflexion (ex. second clic) est
         # ignoré en silence ici — jamais relu plus tard contre une position

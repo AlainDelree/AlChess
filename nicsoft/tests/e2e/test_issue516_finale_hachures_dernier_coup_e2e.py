@@ -57,13 +57,32 @@ def test_hachure_survit_sous_le_dernier_coup(at_menu, tmp_path):
     # noir h8, Tour noire a4 (tient toute la 4e rangée : le Roi blanc y est
     # donc déjà en échec, forcé de bouger). e5 : hors d'atteinte de la Tour
     # (ni rangée 4 ni colonne a) et du Roi noir (bien trop loin) — coup légal.
+    # Issue #528, défaut A.5 : "Je joue" (camp_alain) est un état de PROCESS
+    # volontairement conservé d'une visite à l'autre de l'écran "Nouvelle
+    # position" (finale_np.py::launch_finale_np, jamais réinitialisé à
+    # l'arrivée) — un scénario précédent de la suite complète peut l'avoir
+    # laissé aux Noirs. Puisque `finale_np_poser_fen` force le trait à
+    # suivre CE réglage (voir finale_np.py, point 6 de #512), le "w" de ce
+    # FEN pourrait être silencieusement remplacé par "b" avant même le clic
+    # explicite ci-dessous — la position attendue n'arrive alors jamais,
+    # échec reproduit à volonté. On n'attend donc d'abord que le PLACEMENT
+    # des pièces (jamais le trait, potentiellement encore faux à ce stade),
+    # le test choisissant lui-même son camp ENSUITE, sans dépendre d'aucun
+    # réglage laissé par un test précédent.
     fen = "7k/8/8/8/r3K3/8/8/8 w - - 0 1"
+    placement_attendu = fen.split(" ")[0]
     page.evaluate(
         "(fen) => sendAction({type: 'finale_np_poser_fen', fen: fen})", fen,
     )
-    page.wait_for_function("(fen) => _npData && _npData.fen === fen", arg=fen, timeout=5000)
+    page.wait_for_function(
+        "(p) => _npData && _npData.fen && _npData.fen.split(' ')[0] === p",
+        arg=placement_attendu, timeout=5000,
+    )
     page.locator('[data-action="finale_np_camp"][data-camp="blancs"]').click()
-    page.wait_for_function("() => _npData && _npData.camp_alain === 'blancs'", timeout=5000)
+    page.wait_for_function(
+        "(fen) => _npData && _npData.camp_alain === 'blancs' && _npData.fen === fen",
+        arg=fen, timeout=5000,
+    )
     assert not page.locator("#finale-np-jouer-btn").is_disabled()
 
     # Camp perdant (Alain seul avec son Roi) : le verdict informatif

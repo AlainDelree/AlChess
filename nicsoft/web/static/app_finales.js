@@ -360,6 +360,10 @@ function _finaleRenderOneListe(containerId, entries) {
 function finaleRenderListes(data) {
   _finaleRenderOneListe("finales-liste-finales", data.finales);
   _finaleRenderOneListe("finales-liste-mats", data.mats);
+  // Issue #528, partie B, point 6/8 : case/champ « Enregistrer mes
+  // parties » — état relu depuis config.json par le serveur à chaque
+  // arrivée sur l'écran (_finales_screen_payload), jamais localStorage.
+  _finaleEnregistrerRender(data);
   // La liste vient d'être redessinée (nouvel ajout/retrait/renommage, ou
   // simple arrivée sur l'écran) : tout formulaire de renommage resté
   // ouvert de la fois précédente n'a plus de sens, voir
@@ -379,6 +383,71 @@ function finaleRenderListes(data) {
     finaleRecettesRetour();
   }
 }
+
+// ── « Enregistrer mes parties » (issue #528, partie B) ──────────────────────
+// Case + champ « Dossier » de l'écran de choix. Réglages lus/écrits
+// UNIQUEMENT dans config.json côté serveur (jamais localStorage) — l'écran
+// ne fait qu'afficher ce que le serveur renvoie, jamais d'état optimiste
+// qui pourrait diverger (voir socket.on("finale_enregistrer_etat")).
+
+function _finaleEnregistrerRender(data) {
+  const caseEl = document.getElementById("finale-enregistrer-case");
+  const bloc = document.getElementById("finale-enregistrer-dossier-bloc");
+  const champ = document.getElementById("finale-enregistrer-dossier");
+  const erreurEl = document.getElementById("finale-enregistrer-erreur");
+  if (!caseEl || !bloc || !champ || !erreurEl) return;
+  caseEl.checked = !!data.enregistrer_parties;
+  bloc.style.display = caseEl.checked ? "block" : "none";
+  // Ne jamais écraser ce qu'Alain est en train de taper si le champ a le
+  // focus (évite de lui reprendre la main pendant la frappe).
+  if (document.activeElement !== champ) champ.value = data.enregistrer_dossier || "";
+  // Issue #528, partie B, points 8 et 15 : deux messages distincts
+  // peuvent apparaître au même endroit (à côté du champ « Dossier ») —
+  // "erreur_code" (dossier refusé, réponse immédiate à finale_enregistrer_
+  // toggle/dossier) a priorité sur "enregistrer_echec_ecriture" (message
+  // fixe, persistant au niveau du PROCESSUS, qui ne survit lui qu'à un
+  // retour sur l'écran de choix, voir _enregistrement_dernier_echec).
+  if (data.erreur_code) {
+    erreurEl.textContent = t("finales.enregistrer.erreur." + data.erreur_code);
+    erreurEl.style.display = "block";
+  } else if (data.enregistrer_echec_ecriture) {
+    erreurEl.textContent = t("finales.enregistrer.echec_ecriture");
+    erreurEl.style.display = "block";
+  } else {
+    erreurEl.style.display = "none";
+    erreurEl.textContent = "";
+  }
+}
+
+function finaleEnregistrerToggle() {
+  const caseEl = document.getElementById("finale-enregistrer-case");
+  if (!caseEl) return;
+  sendAction({ type: "finale_enregistrer_toggle", value: caseEl.checked });
+}
+
+function finaleEnregistrerDossierChange() {
+  const champ = document.getElementById("finale-enregistrer-dossier");
+  if (!champ) return;
+  sendAction({ type: "finale_enregistrer_dossier", value: champ.value });
+}
+
+socket.on("finale_enregistrer_etat", (data) => {
+  if (!data) return;
+  _finaleEnregistrerRender(data);
+});
+
+// Issue #528, partie B, point 15 : message bref une fois par partie en
+// cas de succès ; avertissement UNE FOIS par session en cas d'échec
+// d'écriture (le message fixe à côté du champ « Dossier », lui, reste
+// affiché via finale_enregistrer_etat/erreur_code tant qu'Alain n'a pas
+// revalidé le dossier).
+socket.on("finale_enregistrement_ok", (data) => {
+  afficherToast(t("finales.enregistrer.toast_ok", { fichier: (data && data.fichier) || "" }), "success");
+});
+
+socket.on("finale_enregistrement_echec", () => {
+  afficherToast(t("finales.enregistrer.toast_echec"), "warning");
+});
 
 // ── Renommer/supprimer une position d'Alain (issue #518, partie B) ──────────
 
@@ -501,6 +570,11 @@ function finaleRecettesRetour() {
   const listes = document.getElementById("finales-listes");
   if (panel) panel.style.display = "none";
   if (listes) listes.style.display = "block";
+  // Issue #528, partie B, point 6 : case/champ « Enregistrer mes parties »
+  // réapparaissent avec les deux listes (jamais pendant le panneau
+  // « Recettes », voir socket.on("finale_recettes_etat") ci-dessous).
+  const enrPanel = document.getElementById("finale-enregistrer-panel");
+  if (enrPanel) enrPanel.style.display = "block";
   // Rien ne doit rester affiché d'une finale à l'autre (texte collé,
   // fichier choisi, message de résultat) — remis à zéro à chaque
   // fermeture, pas seulement à l'ouverture suivante.
@@ -591,6 +665,10 @@ socket.on("finale_recettes_etat", (data) => {
   const listes = document.getElementById("finales-listes");
   if (panel) panel.style.display = "block";
   if (listes) listes.style.display = "none";
+  // Issue #528, partie B, point 6 : masqué tant que le panneau
+  // « Recettes » est ouvert.
+  const enrPanel = document.getElementById("finale-enregistrer-panel");
+  if (enrPanel) enrPanel.style.display = "none";
   finaleGestionRenommerAnnuler();
   _finaleRecettesRenderListe(data);
 });
@@ -655,6 +733,13 @@ socket.on("finale_recette_resultat", (data) => {
     if (n > 0) {
       _finaleRecetteJouerFermerEcran();
     } else {
+      // Défaut #528 A.1 : un refus (ex. doublon) depuis "Jouer les coups"
+      // n'est JAMAIS suivi de finaleRenderListes (l'écran de saisie reste
+      // affiché, aucun ajout réel) — sans ce reset, _finaleRecettesKeepOpenNext
+      // restait à true, et la PROCHAINE arrivée fraîche sur l'écran des
+      // Finales (après "Annuler" ici, "Retour au menu", "Finales") retrouvait
+      // à tort le panneau "Recettes" au lieu des deux listes.
+      _finaleRecettesKeepOpenNext = false;
       const zoneJouer = document.getElementById("finale-recette-jouer-erreur");
       if (zoneJouer) {
         const raisonKey = refusees.length ? refusees[0].raison_key : null;
@@ -844,6 +929,13 @@ function _finaleRecetteJouerBuildBoard() {
       board.appendChild(sq);
     }
   }
+  // Défaut #528 A.4 : lettres a-h/chiffres 1-8, orientées comme le reste de
+  // l'échiquier (_setCoordLabels partagée, app.js).
+  _setCoordLabels(
+    document.getElementById("finale-recette-coord-rank"),
+    document.getElementById("finale-recette-coord-file"),
+    _finaleRecetteJouerFlipped,
+  );
 }
 
 function _finaleRecetteJouerRenderBoard() {
@@ -948,7 +1040,11 @@ function finaleRecetteJouerEnregistrer() {
   const nomInput = document.getElementById("finale-recette-jouer-nom");
   const nom = (nomInput && nomInput.value.trim()) || "";
   _chessInstance.header("Result", "*");
-  if (nom) _chessInstance.header("Event", nom);
+  // Défaut #528 A.2 : TOUJOURS fixer l'en-tête Event, même vide — un refus
+  // précédent (nom non vidé par chess.js lui-même, _chessInstance conservé
+  // d'un essai à l'autre) laissait sinon l'ANCIEN nom en place une fois le
+  // champ vidé, au lieu de laisser le serveur choisir « Ligne N ».
+  _chessInstance.header("Event", nom);
   const texte = _chessInstance.pgn();
   _finaleRecettesKeepOpenNext = true;
   sendAction({ type: "finale_recette_ajouter", id: _finaleRecettesId, texte: texte });

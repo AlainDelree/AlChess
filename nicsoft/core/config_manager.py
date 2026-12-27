@@ -56,6 +56,8 @@ DEFAULT_CONFIG = {
     "finales_adversaire_varie": True,  # case « Défenses variées de l'adversaire », écran de la partie Finales (issue #487) — cochée par défaut, relue à chaque coup de l'ordinateur (voir core/game_manager_modes/finales.py).
     "finales_montrer_resultat": True,  # case « Montrer le résultat », écran de la partie Finales — positions placées/importées/tirées seulement (issue #518) — cochée par défaut, purement côté écran (jamais relue côté serveur).
     "finales_signaler_erreurs": False,  # case « Signaler mes erreurs », écran de la partie Finales — positions placées/importées/tirées, partie libre seulement (issue #518) — décochée par défaut, relue à chaque coup d'Alain (jamais localStorage, voir core/game_manager_modes/finales.py).
+    "finales_enregistrer_parties": False,  # case « Enregistrer mes parties », écran de choix des Finales (issue #528) — décochée par défaut, lue au lancement de chaque partie (jamais pendant une partie en cours, la case vivant sur l'écran de choix).
+    "finales_enregistrer_dossier": "",  # dossier choisi par Alain pour l'enregistrement ci-dessus (issue #528) — "" = dossier par défaut (GAMES_DIR/Finales, voir finale_enregistrement.dossier_par_defaut), jamais localStorage.
 }
 
 

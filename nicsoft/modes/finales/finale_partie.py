@@ -361,6 +361,16 @@ class PartieFinale:
         depuis l'extérieur."""
         return self._coups_herites
 
+    @property
+    def coups_alain_joues(self) -> int:
+        """Nombre de coups RÉELLEMENT joués par Alain (jamais les coups
+        hérités ni l'ouverture automatique de l'adversaire) — accesseur
+        public de `_coups_alain_joues`, jamais modifié depuis l'extérieur.
+        Issue #528, partie B, point 11 : « Reprendre mon coup » qui ramène
+        cette valeur à 0 retire le fichier `partie_N.pgn` de cette partie
+        (voir core/game_manager_modes/finales.py)."""
+        return self._coups_alain_joues
+
     def changer_camps_inverses(self, valeur: bool) -> bool:
         """« Camps inversés » (issue #484) : refusé (False, aucun effet) dès
         qu'Alain a joué au moins un coup — un coup d'ouverture de
