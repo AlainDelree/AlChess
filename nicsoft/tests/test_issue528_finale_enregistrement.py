@@ -10,6 +10,7 @@ dossier de démonstrations (voir dossier_demos ci-dessous, qui monkeypatch
 `config.FINALE_DEMOS_DIR`/`config.GAMES_DIR`).
 """
 
+import gc
 import os
 import stat
 import threading
@@ -62,6 +63,21 @@ def test_tilde_est_developpe(dossiers, monkeypatch):
     chemin = fe.valider_dossier("~/mes_parties")
     assert chemin == (faux_home / "mes_parties").resolve()
     assert chemin.is_dir()
+
+
+def test_chemin_relatif_refuse(dossiers):
+    # Issue #530, point 5 : "Parties" serait créé dans le dossier d'où
+    # AlChess a été lancé — seuls un chemin complet ou un chemin "~" sont
+    # acceptés.
+    with pytest.raises(fe.DossierRefuse) as exc:
+        fe.valider_dossier("Parties")
+    assert exc.value.code == "chemin_relatif"
+
+
+def test_chemin_relatif_avec_sous_dossier_refuse(dossiers):
+    with pytest.raises(fe.DossierRefuse) as exc:
+        fe.valider_dossier("mes/parties")
+    assert exc.value.code == "chemin_relatif"
 
 
 def test_dossier_demos_exact_refuse(dossiers):
@@ -312,6 +328,110 @@ def test_ecritures_hors_ordre_jamais_ecrasees_par_une_plus_ancienne(tmp_path):
         assert (tmp_path / "partie_1.pgn").read_text() == "Récente"
     finally:
         fe._ecrire_atomique = original_ecrire
+
+
+# ── Issue #530, point 1 : identité d'OBJET, jamais id() seul ──────────────
+# `id()` est l'adresse mémoire de l'objet — une fois la partie précédente
+# libérée (plus aucune référence, ex. passage par une démonstration),
+# Python peut réattribuer le MÊME id() à la partie SUIVANTE, qui serait
+# alors prise à tort pour la même partie et verrait son fichier écrasé.
+# Reproduit par l'issue : 30 parties jouées l'une après l'autre, chacune
+# après avoir libéré la précédente, ne laissaient que 6 fichiers.
+
+def test_trente_parties_de_suite_avec_liberation_de_la_precedente(tmp_path):
+    enr = fe.EnregistrementPartie(tmp_path)
+    for i in range(30):
+        partie = _PartieFictive()
+        if enr.partie_a_changee(partie):
+            enr.nouvelle_partie(partie)
+        enr.ecrire_en_arriere_plan(f"Partie {i}")
+        _attendre(lambda i=i: enr.dernier_nom is not None and (tmp_path / enr.dernier_nom).exists()
+                  and (tmp_path / enr.dernier_nom).read_text() == f"Partie {i}")
+        del partie  # libération explicite, comme session["partie"] = None côté serveur
+        gc.collect()  # favorise la réattribution du même id() par CPython
+    assert len(list(tmp_path.glob("partie_*.pgn"))) == 30
+
+
+# ── Issue #530, point 3 : écritures en vol autour d'un changement de partie
+#
+# Contrôle l'ORDRE réel des écritures (jamais une attente fixe, qui ne
+# garantirait rien de l'ordonnancement des fils) : `EnregistrementPartie._ecrire`
+# est remplacée pour TOUTE la classe par une version qui bloque sur une
+# `threading.Event()` DÉDIÉE dès son entrée — AVANT même de toucher au
+# verrou/au chemin — seulement pour l'appel dont le PGN correspond ; l'appel
+# bloqué ne peut donc jamais avoir choisi de chemin ni touché le disque au
+# moment où le test déclenche l'action concurrente, qui est ainsi GARANTIE
+# antérieure, jamais une coïncidence de minutage.
+
+def _bloquer_ecriture_pour(pgn_a_bloquer):
+    """Remplace `EnregistrementPartie._ecrire` (classe entière, jamais une
+    seule instance) par une version qui bloque, à l'entrée, le fil dont le
+    PGN vaut `pgn_a_bloquer` — tout autre appel passe sans attendre.
+    Retourne (restaurer, demarre, debloquer)."""
+    original = fe.EnregistrementPartie._ecrire
+    demarre = threading.Event()
+    debloquer = threading.Event()
+
+    def _ecrire_controlee(self, *args, **kwargs):
+        pgn = next((a for a in args if isinstance(a, str)), None)
+        if pgn == pgn_a_bloquer:
+            demarre.set()
+            debloquer.wait(timeout=2.0)
+        return original(self, *args, **kwargs)
+
+    fe.EnregistrementPartie._ecrire = _ecrire_controlee
+
+    def restaurer():
+        fe.EnregistrementPartie._ecrire = original
+
+    return restaurer, demarre, debloquer
+
+
+def test_ecriture_en_vol_ne_recree_pas_le_fichier_apres_son_retrait(tmp_path):
+    restaurer, demarre, debloquer = _bloquer_ecriture_pour("Coup avant reprise")
+    try:
+        enr = fe.EnregistrementPartie(tmp_path)
+        enr.nouvelle_partie(_PartieFictive())
+        enr.ecrire_en_arriere_plan("Coup avant reprise")
+        assert demarre.wait(timeout=2.0)  # le fil est entré dans _ecrire, bloqué AVANT le verrou/le chemin
+        enr.retirer()  # « Reprendre mon coup » : plus aucun coup d'Alain — garanti AVANT l'écriture
+        debloquer.set()  # l'écriture, toujours périmée, peut maintenant s'exécuter
+        _attendre_stable(lambda: list(tmp_path.glob("partie_*.pgn")), 0.3)
+        assert list(tmp_path.glob("partie_*.pgn")) == []
+    finally:
+        restaurer()
+
+
+def test_nouvelle_partie_aussitot_chaque_partie_dans_son_propre_fichier(tmp_path):
+    # Simule la fin d'une partie (écriture finale encore en vol, garantie
+    # bloquée AVANT tout accès disque) suivie IMMÉDIATEMENT d'une nouvelle
+    # partie qui écrit elle aussi, AVANT que l'écriture finale de l'ancienne
+    # n'ait pu choisir de chemin ou toucher le disque — aucune des deux ne
+    # doit être abandonnée, ni perdre son propre contenu au profit de
+    # l'autre : chacune doit finir dans un fichier qui lui est propre.
+    restaurer, demarre, debloquer = _bloquer_ecriture_pour("Fin de la partie A")
+    try:
+        enr = fe.EnregistrementPartie(tmp_path)
+        enr.nouvelle_partie(_PartieFictive())
+        enr.ecrire_en_arriere_plan("Fin de la partie A", fin_de_partie=True)
+        assert demarre.wait(timeout=2.0)  # écriture de A bloquée avant tout accès disque
+        enr.nouvelle_partie(_PartieFictive())  # partie B démarre tout de suite
+        enr.ecrire_en_arriere_plan("Premier coup de la partie B")
+        _attendre(lambda: any(p.read_text() == "Premier coup de la partie B" for p in tmp_path.glob("partie_*.pgn")))
+        debloquer.set()  # l'écriture de A, encore en vol, peut maintenant s'exécuter
+        _attendre_stable(lambda: list(tmp_path.glob("partie_*.pgn")), 0.3)
+        contenus = {p.read_text() for p in tmp_path.glob("partie_*.pgn")}
+        assert contenus == {"Fin de la partie A", "Premier coup de la partie B"}
+    finally:
+        restaurer()
+
+
+def _attendre_stable(valeurs, duree=0.3):
+    """Laisse `duree` secondes s'écouler pour qu'un fil encore en vol ait
+    le temps de (mal) agir — jamais utilisé pour ATTENDRE un résultat
+    attendu (voir `_attendre`), seulement pour laisser sa chance à un bug
+    de concurrence de se manifester avant l'assertion finale."""
+    time.sleep(duree)
 
 
 def _attendre(condition, timeout=2.0):

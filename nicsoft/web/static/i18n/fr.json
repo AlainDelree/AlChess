@@ -1292,6 +1292,7 @@
   "finales.enregistrer.erreur.creation_impossible": "Impossible de créer ce dossier.",
   "finales.enregistrer.erreur.non_accessible_ecriture": "Ce dossier n'est pas accessible en écriture.",
   "finales.enregistrer.erreur.dossier_demos": "Ce dossier est réservé aux démonstrations — choisissez-en un autre.",
+  "finales.enregistrer.erreur.chemin_relatif": "Indiquez un chemin complet (ou commençant par « ~ »).",
   "finales.enregistrer.echec_ecriture": "L'enregistrement de vos parties a échoué — vérifiez ce dossier.",
   "finales.enregistrer.toast_ok": "Partie enregistrée : {fichier}",
   "finales.enregistrer.toast_echec": "Impossible d'enregistrer cette partie — vérifiez le dossier choisi.",

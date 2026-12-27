@@ -1292,6 +1292,7 @@
   "finales.enregistrer.erreur.creation_impossible": "Could not create this folder.",
   "finales.enregistrer.erreur.non_accessible_ecriture": "This folder is not writable.",
   "finales.enregistrer.erreur.dossier_demos": "This folder is reserved for demonstrations — choose another one.",
+  "finales.enregistrer.erreur.chemin_relatif": "Enter a full path (or one starting with \"~\").",
   "finales.enregistrer.echec_ecriture": "Saving your games failed — check this folder.",
   "finales.enregistrer.toast_ok": "Game recorded: {fichier}",
   "finales.enregistrer.toast_echec": "Could not save this game — check the chosen folder.",

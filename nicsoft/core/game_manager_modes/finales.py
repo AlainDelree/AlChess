@@ -208,12 +208,18 @@ _enregistrement_dernier_echec = False
 
 def _enregistrement_etat_event() -> dict:
     """Valeurs courantes de config.json pour la case/le champ — relues
-    FRAIS à chaque appel, jamais mémorisées ailleurs (point 7)."""
+    FRAIS à chaque appel, jamais mémorisées ailleurs (point 7). Issue #530,
+    point 6 : un champ vide en config.json veut dire "dossier par défaut"
+    mais ne doit jamais être affiché vide à Alain, qui ne saurait alors pas
+    où sont enregistrées ses parties — le chemin complet RÉELLEMENT utilisé
+    (`dossier_par_defaut()`) est affiché à sa place ; vider le champ
+    revient donc à cet affichage (voir finale_enregistrer_dossier)."""
     from nicsoft.core.config_manager import load_config
     cfg = load_config()
+    brut = cfg.get("finales_enregistrer_dossier", "") or ""
     return {
         "enregistrer_parties": bool(cfg.get("finales_enregistrer_parties", False)),
-        "enregistrer_dossier": cfg.get("finales_enregistrer_dossier", "") or "",
+        "enregistrer_dossier": brut or str(finale_enregistrement.dossier_par_defaut()),
     }
 
 
@@ -248,10 +254,14 @@ def _nouvel_enregistrement_si_actif():
     EnregistrementPartie tout neuf sur le dossier déjà validé en
     config.json (jamais revalidé ici : la case vit sur l'écran de choix,
     où toute valeur acceptée a déjà été validée à l'écriture, voir
-    finale_enregistrer_toggle/finale_enregistrer_dossier). Un dossier
-    devenu invalide depuis (supprimé pendant que la case était cochée) ne
-    plante jamais ici — la première écriture échouera proprement, gérée
-    comme tout autre échec d'écriture (voir _maj_enregistrement)."""
+    finale_enregistrer_toggle/finale_enregistrer_dossier). Issue #530,
+    point 4 : un dossier devenu invalide depuis (ex. supprimé/démonté
+    pendant que la case était cochée) ne fait JAMAIS basculer silencieusement
+    sur le dossier par défaut — rien n'est enregistré nulle part pour cette
+    session (`None`, comme la case décochée), Alain est prévenu une fois
+    (`_enregistrement_dernier_echec`, même mécanisme qu'un échec d'écriture
+    en cours de partie) et le message fixe réapparaît à côté du champ
+    « Dossier » au retour sur l'écran de choix."""
     from nicsoft.core.config_manager import load_config
     cfg = load_config()
     if not bool(cfg.get("finales_enregistrer_parties", False)):
@@ -259,7 +269,9 @@ def _nouvel_enregistrement_si_actif():
     try:
         dossier = finale_enregistrement.valider_dossier(cfg.get("finales_enregistrer_dossier", ""))
     except finale_enregistrement.DossierRefuse:
-        dossier = finale_enregistrement.dossier_par_defaut()
+        global _enregistrement_dernier_echec
+        _enregistrement_dernier_echec = True
+        return None
     return finale_enregistrement.EnregistrementPartie(dossier)
 
 
@@ -1820,7 +1832,15 @@ def _maj_enregistrement(session: dict, generation: int, fin_de_partie: bool = Fa
     if enr is None or session.get("etape") not in ETAPES_PARTIE_PURE:
         return
     partie = session.get("partie")
-    if partie is None or not partie.board.move_stack:
+    # Issue #530, point 2 : `partie.board.move_stack` compte aussi bien
+    # l'ouverture automatique de l'adversaire (ex. « Roi et pion contre
+    # roi », les Noirs jouent d'abord) que les coups hérités d'une
+    # démonstration (« Jouer à partir d'ici ») — ni l'un ni l'autre n'est
+    # un coup d'Alain. `coups_alain_joues` (déjà utilisé par
+    # `_retirer_enregistrement_si_vide` ci-dessous) ne compte jamais ces
+    # deux cas : sans coup RÉEL d'Alain, rien n'est écrit — un coup aussitôt
+    # repris ne laisse alors plus aucun fichier à retirer.
+    if partie is None or partie.coups_alain_joues == 0:
         return
     if enr.partie_a_changee(partie):
         enr.nouvelle_partie(partie)

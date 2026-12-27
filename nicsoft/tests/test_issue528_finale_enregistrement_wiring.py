@@ -26,6 +26,7 @@ GAMES_DIR est déjà isolé par nicsoft/tests/conftest.py::_isolate_games_dir
 import queue as _queue
 import threading
 import time
+from pathlib import Path
 
 import chess
 import pytest
@@ -149,6 +150,75 @@ def test_fin_de_partie_true_transmis_tel_quel():
     partie.fin = {"gagnant": "blancs", "raison": finale_partie.RAISON_ECHEC_ET_MAT}
     finales_launcher._maj_enregistrement(session, 1, fin_de_partie=True)
     assert enr.ecritures[-1][1] is True
+
+
+# ── Issue #530, point 2 : rien n'est écrit tant qu'Alain n'a RÉELLEMENT ────
+# joué aucun coup lui-même — ni l'ouverture automatique de l'adversaire
+# (« Roi et pion contre roi », les Noirs jouent d'abord), ni un coup hérité
+# d'une démonstration (« Jouer à partir d'ici ») ne doivent déclencher une
+# écriture. `_maj_enregistrement` regardait jusqu'ici `partie.board.
+# move_stack` (n'importe quel coup) au lieu de `partie.coups_alain_joues`
+# (coup RÉEL d'Alain seulement) — échouait avant ce correctif.
+
+def test_rien_ecrit_quand_seul_l_adversaire_a_joue_son_ouverture():
+    enr = _EnrFactice()
+    # Noirs (l'adversaire) au trait dans la FEN de départ -> ouverture
+    # automatique jouée DANS le constructeur de PartieFinale, avant
+    # qu'Alain n'ait rien joué.
+    partie = finale_partie.PartieFinale(
+        "4k3/8/8/8/4P3/8/8/4K3 b - - 0 1", "blancs", False,
+        lambda b: list(b.legal_moves)[0],
+    )
+    assert len(partie.board.move_stack) == 1  # l'ouverture de l'adversaire, rien d'autre
+    assert partie.coups_alain_joues == 0
+    session = {
+        "etape": finales_launcher.ETAPE_PARTIE_LIBRE,
+        "partie": partie, "demo": None, "repetition": None,
+        "entree": {"fen": "4k3/8/8/8/4P3/8/8/4K3 b - - 0 1", "camp_alain": "blancs"},
+        "enregistrement": enr,
+    }
+    finales_launcher._maj_enregistrement(session, 1)
+    assert enr.ecritures == []  # aucune écriture avant un coup RÉEL d'Alain
+
+    # Alain joue enfin son premier coup -> écriture attendue cette fois.
+    partie.jouer_coup_alain_seul(chess.Move.from_uci("e1d1"))
+    assert partie.coups_alain_joues == 1
+    finales_launcher._maj_enregistrement(session, 1)
+    assert len(enr.ecritures) == 1
+
+    # Il le reprend aussitôt -> plus aucun coup d'Alain, le fichier doit
+    # être retiré, et une écriture derrière ne doit PAS le recréer.
+    assert partie.reprendre_mon_coup()
+    assert partie.coups_alain_joues == 0
+    finales_launcher._retirer_enregistrement_si_vide(session)
+    assert enr.ecritures[-1] == ("RETIRER", None)
+    finales_launcher._maj_enregistrement(session, 1)
+    assert enr.ecritures[-1] == ("RETIRER", None)  # aucune écriture de plus
+
+
+def test_rien_ecrit_pour_les_coups_herites_d_une_demonstration():
+    enr = _EnrFactice()
+    fen_depart = "4k3/8/8/8/4P3/8/8/4K3 w - - 0 1"  # Alain (Blancs) au trait au départ
+    board_herite = chess.Board(fen_depart)
+    coup_herite = list(board_herite.legal_moves)[0]  # coup de la DÉMONSTRATION, jamais joué par Alain
+    board_herite.push(coup_herite)
+    partie = finale_partie.PartieFinale.depuis_demo(
+        fen_depart, "blancs", "finale", board_herite, [coup_herite.uci()],
+        lambda b: list(b.legal_moves)[0],
+    )
+    # Le trait revient à l'adversaire juste après le coup hérité -> son
+    # ouverture est elle aussi jouée automatiquement, comme en partie libre.
+    assert partie.coups_herites == 1
+    assert len(partie.board.move_stack) == 2
+    assert partie.coups_alain_joues == 0
+    session = {
+        "etape": finales_launcher.ETAPE_PARTIE_LIBRE,
+        "partie": partie, "demo": None, "repetition": None,
+        "entree": {"fen": fen_depart, "camp_alain": "blancs"},
+        "enregistrement": enr,
+    }
+    finales_launcher._maj_enregistrement(session, 1)
+    assert enr.ecritures == []  # les coups hérités ne sont jamais ceux d'Alain
 
 
 # ── Câblage réel : session complète, même harnais que test_issue507 ────────
@@ -460,3 +530,64 @@ def test_dossier_supprime_en_pleine_partie_signale_un_echec_et_reste_affiche(_fi
     payload = finales_launcher._finales_screen_payload()
     assert payload["enregistrer_echec_ecriture"] is True
     _arreter_finale()
+
+
+# ── Issue #530, point 4 : dossier refusé AU LANCEMENT — jamais de repli ────
+# silencieux sur le dossier par défaut. `_nouvel_enregistrement_si_actif()`
+# retombait jusqu'ici sur `dossier_par_defaut()` sans qu'Alain le sache dès
+# qu'un dossier devenu invalide (ex. celui des démonstrations) était encore
+# enregistré en config.json — corrigé : rien n'est enregistré nulle part
+# pour cette session, Alain est prévenu (même mécanisme qu'un échec
+# d'écriture en cours de partie).
+
+def test_dossier_refuse_au_lancement_ne_bascule_jamais_sur_le_defaut(_finales_state_isolee, monkeypatch):
+    backend = _finales_state_isolee
+    monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn(_premier_coup_legal))
+    set_virtual_mode(True)
+    # Le dossier PAR DÉFAUT existe déjà (ex. Alain l'a déjà utilisé une
+    # fois) — sans ce correctif, l'ancien code y écrivait alors en SILENCE,
+    # sans jamais prévenir Alain (la seule façon de rendre le défaut visible
+    # ici, un dossier par défaut absent faisant simplement échouer
+    # l'écriture — pas le défaut précis visé par ce correctif).
+    finales_launcher.finale_enregistrement.dossier_par_defaut().mkdir(parents=True, exist_ok=True)
+    # Dossier refusé (celui des démonstrations, voir finale_enregistrement.
+    # valider_dossier) encore enregistré en config.json — simule un dossier
+    # valide au moment où Alain a coché la case, devenu invalide depuis.
+    save_config({
+        "finales_enregistrer_parties": True,
+        "finales_enregistrer_dossier": str(config.FINALE_DEMOS_DIR),
+    })
+
+    finales_launcher.launch_finale_posee(FEN_FINALE, "blancs", "finales.np.nom_posee")
+    assert _attendre(lambda: backend.virtual_boards)
+    vb = backend.virtual_boards[-1]
+    vb.post_move(chess.Move.from_uci("a1a8").uci())
+    assert _attendre(lambda: _dernier_etat(backend) is not None and _dernier_etat(backend).get("fin") is not None)
+    time.sleep(0.3)
+
+    # Rien n'est écrit NULLE PART — ni dans le dossier par défaut (qui
+    # existe pourtant déjà), ni (bien sûr) dans celui des démonstrations.
+    assert list(_dossier_parties().glob("partie_*.pgn")) == []
+    demos_pgn = list(Path(config.FINALE_DEMOS_DIR).glob("partie_*.pgn")) if Path(config.FINALE_DEMOS_DIR).exists() else []
+    assert demos_pgn == []
+    assert finales_launcher._enregistrement_dernier_echec is True
+    payload = finales_launcher._finales_screen_payload()
+    assert payload["enregistrer_echec_ecriture"] is True
+    _arreter_finale()
+
+
+# ── Issue #530, point 6 : dossier par défaut toujours AFFICHÉ ──────────────
+# (jamais un champ vide) — un champ vide en config.json veut dire "dossier
+# par défaut" mais doit afficher le chemin RÉELLEMENT utilisé.
+
+def test_champ_dossier_vide_affiche_le_dossier_par_defaut():
+    save_config({"finales_enregistrer_dossier": ""})
+    etat = finales_launcher._enregistrement_etat_event()
+    assert etat["enregistrer_dossier"] == str(finales_launcher.finale_enregistrement.dossier_par_defaut())
+
+
+def test_champ_dossier_rempli_est_affiche_tel_quel(tmp_path):
+    chemin = str(tmp_path / "MesParties")
+    save_config({"finales_enregistrer_dossier": chemin})
+    etat = finales_launcher._enregistrement_etat_event()
+    assert etat["enregistrer_dossier"] == chemin

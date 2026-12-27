@@ -1292,6 +1292,7 @@
   "finales.enregistrer.erreur.creation_impossible": "Dieser Ordner konnte nicht erstellt werden.",
   "finales.enregistrer.erreur.non_accessible_ecriture": "Dieser Ordner ist nicht beschreibbar.",
   "finales.enregistrer.erreur.dossier_demos": "Dieser Ordner ist für Demonstrationen reserviert — wählen Sie einen anderen.",
+  "finales.enregistrer.erreur.chemin_relatif": "Geben Sie einen vollständigen Pfad an (oder einen, der mit „~“ beginnt).",
   "finales.enregistrer.echec_ecriture": "Das Speichern Ihrer Partien ist fehlgeschlagen — prüfen Sie diesen Ordner.",
   "finales.enregistrer.toast_ok": "Partie gespeichert: {fichier}",
   "finales.enregistrer.toast_echec": "Diese Partie konnte nicht gespeichert werden — prüfen Sie den gewählten Ordner.",
