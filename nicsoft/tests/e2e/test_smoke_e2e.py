@@ -127,16 +127,15 @@ def test_retour_depuis_analyse(at_menu):
 # ── Navigation Exercices ───────────────────────────────────────────────────────
 
 def go_exercices(page):
-    """Menu → Ouvertures → carte Exercices (chemin en 2 étapes depuis issue #141).
+    """Menu → carte « Ouvertures » (chemin direct depuis issue #531 — plus
+    d'écran intermédiaire, voir issue #141 pour l'historique).
 
     Sélecteurs indépendants de la locale (issue #212, même approche que #208) :
-    #wrap-ouvertures button est un id unique, et l'attribut data-mode="exercices"
-    ne dépend pas du texte affiché à l'écran (issue #221 : bascule de l'ancien
-    onclick*="'exercices'" vers le mécanisme data-action).
+    l'attribut data-mode="exercices" ne dépend pas du texte affiché à l'écran
+    (issue #221 : bascule de l'ancien onclick*="'exercices'" vers le mécanisme
+    data-action).
     """
-    page.locator("#wrap-ouvertures button").click()
-    page.wait_for_selector("#screen-ouvertures", state="visible", timeout=5000)
-    page.locator(".outil-card-clickable[data-mode=\"exercices\"]").click()
+    page.locator('#wrap-ouvertures .menu-card-head[data-mode="exercices"]').click()
     page.wait_for_selector("#screen-exercices", state="visible", timeout=5000)
 
 

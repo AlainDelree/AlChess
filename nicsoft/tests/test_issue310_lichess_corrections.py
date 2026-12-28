@@ -289,8 +289,8 @@ def test_partie_lichess_complete_n_ecrit_jamais_dans_le_vrai_dossier_de_parties(
 I18N_NAMESPACES = {
     "aide", "analyse", "analyse_llm", "banner", "common", "config", "confirm",
     "connecting", "elo", "engine", "error", "exercices", "feedback", "game",
-    "labo", "lichess", "menu", "modal", "opening_explorer", "outils",
-    "ouvertures", "parametres", "pgn", "pgn_lib", "piece", "pieces",
+    "labo", "lichess", "menu", "modal", "outils",
+    "parametres", "pgn", "pgn_lib", "piece", "pieces",
     "pos_init", "retrans", "rodent", "save", "server", "startup", "status", "toast",
 }
 

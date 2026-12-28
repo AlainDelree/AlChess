@@ -136,15 +136,6 @@ def _montrer_retranscription(page, flip=False):
         page.evaluate("() => retransFlip()")
 
 
-def _montrer_ouvertures(page, flip=False):
-    _declencher_evenement_socket_client(page, "app_state", {"state": "opening_explorer"})
-    _declencher_evenement_socket_client(page, "explorer_state", {
-        "fen": _FEN_INIT, "opening_name": "Test", "move_index": 0,
-        "at_start": True, "end_of_line": False, "camp": "black" if flip else "white",
-    })
-    page.wait_for_selector("#screen-opening-explorer-play", state="visible", timeout=5000)
-
-
 _ECRANS = [
     ("jeu", _montrer_jeu, "#board", "#coord-file"),
     ("mise_en_place_puzzle", _montrer_position_initiale_puzzle, "#board-pos-init", "#pi-coord-file"),
@@ -154,7 +145,6 @@ _ECRANS = [
     ("finale_nouvelle_position", _montrer_finale_np_position, "#finale-np-board", "#finale-np-coord-file"),
     ("finale_jeu", _montrer_finale_playing, "#finale-board", "#finale-coord-file"),
     ("retranscription", _montrer_retranscription, "#retrans-board", "#retrans-coord-file"),
-    ("explorateur_ouvertures", _montrer_ouvertures, "#expl-board", "#expl-coord-file"),
 ]
 
 # Écrans où l'échiquier retourné est mesuré en plus (issue #523, Partie B,

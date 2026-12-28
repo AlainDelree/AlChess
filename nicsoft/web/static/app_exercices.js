@@ -11,7 +11,7 @@
 let _exColor       = "white";
 let _exVariete     = 3;
 let _exOuvertureId = "";
-let _exTab         = "white";   // onglet actif : white / black / mes-lignes
+let _exTab         = "mes-lignes";   // onglet actif : mes-lignes / white / black — "mes-lignes" par défaut à la 1re visite (issue #531), conservé ensuite
 let _exMesLignes   = [];        // cache mes lignes perso
 let _exOuvertures  = [];        // cache pour re-render au changement d'onglet
 

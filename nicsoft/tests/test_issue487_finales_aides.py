@@ -43,7 +43,7 @@ def _bloc_finale_playing() -> str:
     from pathlib import Path
     html = Path("nicsoft/web/templates/index.html").read_text(encoding="utf-8")
     debut = html.index('id="screen-finale-playing"')
-    fin = html.index('id="screen-opening-explorer-select"')
+    fin = html.index('id="screen-connecting"')
     assert fin > debut
     return html[debut:fin]
 

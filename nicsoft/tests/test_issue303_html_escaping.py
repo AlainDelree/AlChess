@@ -7,15 +7,19 @@ textContent avant d'atterrir dans le DOM. Garde-fou SANS NAVIGATEUR (analyse
 statique du source, sur le modèle de test_css_extraction_hidden_elements.py
 et test_retrans_resume_banner_display.py) — aucune dépendance à Node.
 
-Ce fichier verrouille trois choses :
+Ce fichier verrouille deux choses :
   (a) toute interpolation ${...} dans un template litéral contenant du HTML
       (un `<`) utilisé pour .innerHTML/.innerHTML+=/insertAdjacentHTML doit
       être soit un appel esc(...), soit un appel t("clé") sans second
       argument, soit une entrée documentée de la liste blanche ci-dessous
       (nombre, couleur/flag interne, identifiant interne reconnu sûr) ;
-  (b) markdownToHtml() appelle esc( avant son premier .replace( ;
-  (c) esc() échappe bien les cinq caractères & < > " ' et traite
+  (b) esc() échappe bien les cinq caractères & < > " ' et traite
       null/undefined comme une chaîne vide.
+
+(La garde markdownToHtml() a été retirée avec l'écran Explorateur
+d'ouvertures — issue #531 : cette fonction n'existe plus, l'assistant IA de
+l'écran Analyse utilise stripMarkdownForChat(), auto-contenu dans
+app_review.js, qui n'a jamais dépendu de markdownToHtml.)
 
 Toute NOUVELLE interpolation ajoutée dans un template HTML qui ne correspond
 à aucune de ces règles fera échouer le test : c'est volontaire, elle doit
@@ -539,25 +543,7 @@ def test_toute_interpolation_html_est_echappee_ou_whitelistee():
     )
 
 
-# ── (b) markdownToHtml : esc( avant le premier .replace( ──────────────────
-
-def test_markdown_to_html_echappe_avant_la_mise_en_forme():
-    source = app_scripts_text()
-    m = re.search(r"function markdownToHtml\([^)]*\)\s*\{(.*?)\n\}", source, re.S)
-    assert m, "app.js : fonction markdownToHtml introuvable"
-    body = m.group(1)
-    esc_pos = body.find("esc(")
-    first_replace_pos = body.find(".replace(")
-    assert esc_pos != -1, "markdownToHtml n'appelle pas esc("
-    assert first_replace_pos != -1, "markdownToHtml ne fait plus de mise en forme (.replace)"
-    assert esc_pos < first_replace_pos, (
-        "markdownToHtml doit appeler esc( AVANT son premier .replace( "
-        "(échapper le texte brut avant d'appliquer les remplacements de "
-        "mise en forme markdown)"
-    )
-
-
-# ── (c) esc() échappe les cinq caractères et traite null/undefined ────────
+# ── (b) esc() échappe les cinq caractères et traite null/undefined ────────
 
 def test_esc_echappe_les_cinq_caracteres_et_gere_null_undefined():
     source = app_scripts_text()

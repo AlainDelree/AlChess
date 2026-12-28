@@ -20,8 +20,6 @@ import stat
 import sys
 import threading
 from nicsoft.config import APP_DIR, DATA_DIR, ENGINES_DIR, GAMES_DIR, LOGS_DIR
-from nicsoft.modes.opening_explorer.tts_engine import stop_speaking
-from nicsoft.modes.opening_explorer import tts_engine
 from flask import Flask, render_template, send_file, abort, request
 from flask_socketio import SocketIO, emit
 
@@ -464,7 +462,6 @@ def index():
         app_exercices_js_version=_static_file_version("app_exercices.js"),
         app_retranscription_js_version=_static_file_version("app_retranscription.js"),
         app_outils_js_version=_static_file_version("app_outils.js"),
-        app_opening_explorer_js_version=_static_file_version("app_opening_explorer.js"),
         app_position_editor_js_version=_static_file_version("app_position_editor.js"),
         app_parametres_js_version=_static_file_version("app_parametres.js"),
         app_labo_js_version=_static_file_version("app_labo.js"),
@@ -816,9 +813,6 @@ def on_action(data):
     if atype == "back_menu":
         prev_state = _app_state  # sauvegarder AVANT de changer
         set_app_state("menu")
-        if prev_state == "opening_explorer":
-            from nicsoft.core.game_manager import explorer_cleanup
-            explorer_cleanup()
         # Mettre dans action_queue seulement si un thread actif écoute
         if prev_state in _ACTIVE_GAME_STATES:
             action_queue.put(data)
@@ -1678,15 +1672,6 @@ def on_lichess_test_game(_data):
     threading.Thread(target=run, daemon=True).start()
 
 
-# ── Opening Explorer ──────────────────────────────────────────────────────────
-
-@socketio.on("explorer_get_list")
-def on_explorer_get_list(_data):
-    """Retourne catalogue Polyglot + mes_lignes groupées pour le sélecteur."""
-    from nicsoft.core.game_manager import explorer_get_list
-    emit("explorer_list", explorer_get_list())
-
-
 @socketio.on("exercice_sousgroupe_set")
 def on_exercice_sousgroupe_set(data):
     """Ranger (ou retirer du sous-groupe) des lignes personnelles de « Mes
@@ -1782,169 +1767,12 @@ def on_exercice_stats_reset(data):
         set_app_state("exercices", _exercices_menu_payload())
 
 
-def _emit_explorer_explanation(sid, state, language, my_gen=0):
-    """Génère l'explication LLM du coup en arrière-plan et l'émet au client concerné.
-
-    my_gen : génération TTS (tts_engine._tts_generation) capturée juste après le
-    stop_speaking() qui a lancé ce thread. Si elle a changé entre-temps (navigation
-    plus récente → clics rapides Suivant/Précédent), on abandonne silencieusement,
-    y compris avant l'appel LLM pour ne pas gaspiller un appel devenu obsolète.
-    """
-    from nicsoft.modes.opening_explorer.llm_explainer import get_explanation
-    from nicsoft.core.config_manager import load_config
-    from nicsoft.modes.opening_explorer.tts_engine import speak
-
-    if not state or state.get("error") or not state.get("move_san"):
-        return
-    if tts_engine._tts_generation != my_gen:
-        return  # navigation plus récente, on abandonne avant l'appel LLM
-    cfg = load_config()
-    expl, arrows = get_explanation(
-        line_id=state.get("line_id", ""),
-        move_index=state.get("move_index", 0),
-        fen=state.get("fen", ""),
-        move_san=state.get("move_san", ""),
-        opening_name=state.get("opening_name", ""),
-        camp=state.get("camp", "white"),
-        alternatives=state.get("alternatives", []),
-        language=language,
-        config=cfg,
-    )
-    if expl:
-        if tts_engine._tts_generation != my_gen:
-            return  # navigation plus récente, on abandonne
-        socketio.emit("explorer_explanation", {"text": expl, "arrows": [list(a) for a in arrows]}, to=sid)
-        if cfg.get("tts_enabled", False):
-            if tts_engine._tts_generation != my_gen:
-                return
-            socketio.emit("explorer_tts_start", {}, to=sid)
-            def on_playing():
-                socketio.emit("explorer_tts_playing", {}, to=sid)
-            tts_ok = speak(expl, rate=cfg.get("tts_rate", 150), enabled=True, language=language, volume=cfg.get("tts_volume", 80), on_playback_start=on_playing)
-            socketio.emit("explorer_tts_end", {}, to=sid)
-            if not tts_ok:
-                socketio.emit("explorer_tts_fallback", {"text": expl}, to=sid)
-
-
-def _emit_explorer_chat_response(sid, question, state, language):
-    """Génère la réponse du LLM à une question libre en arrière-plan et l'émet au client."""
-    from nicsoft.modes.opening_explorer.llm_explainer import get_chat_response
-    from nicsoft.core.config_manager import load_config
-    from nicsoft.modes.opening_explorer.tts_engine import speak
-
-    cfg = load_config()
-    response, arrows = get_chat_response(question, state, language, cfg)
-    if response:
-        socketio.emit("explorer_chat_response", {"text": response, "arrows": [list(a) for a in arrows]}, to=sid)
-        if cfg.get("tts_enabled", False):
-            socketio.emit("explorer_tts_start", {}, to=sid)
-            def on_playing():
-                socketio.emit("explorer_tts_playing", {}, to=sid)
-            tts_ok = speak(response, rate=cfg.get("tts_rate", 150), enabled=True, language=language, volume=cfg.get("tts_volume", 80), on_playback_start=on_playing)
-            socketio.emit("explorer_tts_end", {}, to=sid)
-            if not tts_ok:
-                socketio.emit("explorer_tts_fallback", {"text": response}, to=sid)
-
-
-@socketio.on("explorer_load")
-def on_explorer_load(data):
-    """Charge une ouverture (catalogue ou ligne perso) — connexion échiquier en arrière-plan."""
-    stop_speaking()  # invalide (tts_engine._tts_generation) toute explication LLM encore en vol
-    source_type   = data.get("source_type", "polyglot")
-    opening_id    = data.get("opening_id", "")
-    variant_index = data.get("variant_index")
-
-    def run():
-        from nicsoft.core.game_manager import explorer_load
-        state = explorer_load(source_type, opening_id, variant_index)
-        socketio.emit("explorer_state", state)
-        socketio.emit("explorer_explanation", {"text": "", "arrows": []})
-
-    threading.Thread(target=run, daemon=True).start()
-
-
-@socketio.on("explorer_next")
-def on_explorer_next(data):
-    stop_speaking()
-    my_gen = tts_engine._tts_generation
-    from nicsoft.core.game_manager import explorer_next
-    state = explorer_next()
-    emit("explorer_state", state)
-    language = (data or {}).get("language", "fr")
-    sid = request.sid
-    threading.Thread(target=_emit_explorer_explanation, args=(sid, state, language, my_gen), daemon=True).start()
-
-
-@socketio.on("explorer_prev")
-def on_explorer_prev(data):
-    stop_speaking()
-    my_gen = tts_engine._tts_generation
-    from nicsoft.core.game_manager import explorer_prev
-    state = explorer_prev()
-    emit("explorer_state", state)
-    language = (data or {}).get("language", "fr")
-    sid = request.sid
-    threading.Thread(target=_emit_explorer_explanation, args=(sid, state, language, my_gen), daemon=True).start()
-
-
-@socketio.on("explorer_choose_move")
-def on_explorer_choose_move(data):
-    stop_speaking()
-    my_gen = tts_engine._tts_generation
-    uci = (data or {}).get("uci", "")
-    if not uci:
-        return
-    from nicsoft.core.game_manager import explorer_choose_move
-    state = explorer_choose_move(uci)
-    emit("explorer_state", state)
-    language = (data or {}).get("language", "fr")
-    sid = request.sid
-    threading.Thread(
-        target=_emit_explorer_explanation,
-        args=(sid, state, language, my_gen),
-        daemon=True
-    ).start()
-
-
-@socketio.on("explorer_chat")
-def on_explorer_chat(data):
-    """Question libre de l'utilisateur sur la position courante — réponse LLM en arrière-plan."""
-    question = (data or {}).get("question", "").strip()
-    language = (data or {}).get("language", "fr")
-    sid = request.sid
-    if not question:
-        return
-    from nicsoft.core.game_manager import explorer_get_state
-    state = explorer_get_state()
-    if not state:
-        emit("explorer_chat_response", {"text": "", "arrows": []})
-        return
-    threading.Thread(
-        target=_emit_explorer_chat_response,
-        args=(sid, question, state, language),
-        daemon=True
-    ).start()
-
-
-@socketio.on("explorer_back")
-def on_explorer_back(_data):
-    """Referme la connexion échiquier de l'Opening Explorer (retour sélecteur ou menu)."""
-    from nicsoft.core.game_manager import explorer_cleanup
-    explorer_cleanup()
-
-
-@socketio.on("explorer_tts_stop")
-def on_explorer_tts_stop(_data):
-    """Arrête immédiatement la lecture TTS en cours (toggle 🔇 pendant lecture)."""
-    stop_speaking()
-
-
 # ── Analyse de partie — panneau IA (drawer, conversation multi-tours, issue #196) ─
 
 # Compteur de génération — incrémenté à chaque nouveau message envoyé depuis le
 # drawer. Un thread en vol dont le compteur capturé ne correspond plus à la
 # valeur courante abandonne silencieusement sa réponse (nouveau message arrivé
-# entre-temps), même mécanisme que tts_engine._tts_generation pour l'Explorateur.
+# entre-temps).
 _analyse_llm_request_id: int = 0
 
 # Protège l'incrémentation de _analyse_llm_request_id : deux messages

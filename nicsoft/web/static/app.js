@@ -409,18 +409,6 @@ document.addEventListener("click", (e) => {
     case "retrans_end_copy_pgn":
       retransEndCopyPgn();
       break;
-    case "expl_chat_send":
-      explChatSend();
-      break;
-    case "expl_nav":
-      if (el.dataset.direction === "prev") explPrev(); else explNext();
-      break;
-    case "expl_toggle_tts":
-      explToggleTts();
-      break;
-    case "expl_back_to_select":
-      explBackToSelect();
-      break;
     case "labo_journal_toggle_filt":
       laboJournalToggleFilt(el.dataset.filt);
       break;
@@ -1742,10 +1730,6 @@ socket.on("app_state", (data) => {
     }
   }
 
-  // Ouvertures (écran intermédiaire)
-  const ouverturesEl = document.getElementById("screen-ouvertures");
-  if (ouverturesEl) ouverturesEl.style.display = data.state === "ouvertures" ? "flex" : "none";
-
   const laboEl = document.getElementById("screen-labo");
   if (laboEl) laboEl.style.display = data.state === "labo" ? "grid" : "none";
 
@@ -1786,12 +1770,13 @@ socket.on("app_state", (data) => {
     _exLaunching = false;  // reset au retour sur l'écran de sélection
     _exDrillInitPrioritizeCheckbox();
     if (data.ouvertures) {
+      _exOuvertures = data.ouvertures;
       _exMesLignes  = data.mes_lignes  || [];
       _exLigneStats = data.ligne_stats || {};
       if (_exTab === "mes-lignes") {
         exRenderMesLignes(_exMesLignes);
       } else {
-        exRenderOuvertures(data.ouvertures);
+        exRenderOuvertures(_exOuvertures);
       }
     }
     // Issue #519 : la flèche "remonter en haut" doit refléter tout de suite

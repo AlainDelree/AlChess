@@ -176,9 +176,7 @@ def _ouvrir_exercices(page):
     if not page.locator("#screen-menu").is_visible():
         page.evaluate("() => sendAction({type: 'back_menu'})")
         page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
-    page.locator("#wrap-ouvertures button").click()
-    page.wait_for_selector("#screen-ouvertures", state="visible", timeout=5000)
-    page.locator('.outil-card-clickable[data-mode="exercices"]').click()
+    page.locator('#wrap-ouvertures .menu-card-head[data-mode="exercices"]').click()
     page.wait_for_selector("#screen-exercices", state="visible", timeout=5000)
 
 

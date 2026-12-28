@@ -222,7 +222,7 @@ _SELECTEURS_CHK = [
     # la classe .menu-card-secondary (même style de carte à case « Mode
     # virtuel »), qui n'identifie donc plus Labo à elle seule.
     ("labo",        "#wrap-labo .menu-card-secondary .menu-card-chk"),
-    ("exercices",   ".ouvertures-chk-label .menu-card-chk"),
+    ("exercices",   "#wrap-ouvertures .menu-card-chk"),
 ]
 
 

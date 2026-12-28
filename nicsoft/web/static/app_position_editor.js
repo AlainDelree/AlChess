@@ -5,7 +5,7 @@
  * Ouvert par peOpen(onApply) depuis le laboratoire (dispatcher data-action,
  * app.js) et depuis la retranscription (app_retranscription.js) — ces appels
  * ne se font qu'à l'exécution, jamais au chargement.
- * Chargé après app_opening_explorer.js dans index.html. `socket` est déclaré
+ * Chargé après app_outils.js dans index.html. `socket` est déclaré
  * dans app.js, connecté à DOMContentLoaded.
  */
 

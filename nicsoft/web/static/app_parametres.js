@@ -3,7 +3,7 @@
  * L0 (connexion) et L1 (partie)
  *
  * Extrait de app.js (issue #469, étape 6 du découpage #457/#459/#462/#463/
- * #465/#468). Chargé après app_opening_explorer.js dans index.html. `socket`
+ * #465/#468). Chargé après app_position_editor.js dans index.html. `socket`
  * est déclaré dans app.js, connecté à DOMContentLoaded. Les gestionnaires
  * "config_data" et "config_saved" restent dans app.js : partagés par toute
  * l'application (voir docs/contexte/architecture.md).

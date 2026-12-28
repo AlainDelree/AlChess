@@ -16,19 +16,19 @@ haut sur celui des panneaux.
 Ce correctif unifie --bd-min/--bd-max (communs à tous les écrans avec
 échiquier, voir main.css) et donne le MÊME --bd-vw-offset/--bd-vh-offset
 aux écrans "jeu" (#screen-game, partie ET analyse), "ouvertures"
-(#screen-opening-explorer-play, après déplacement de sa rangée
-Précédent/Suivant hors du flux vertical), "retranscription"
-(#screen-retrans-game, après déplacement de son texte d'aide) et
-"problème"/mise en place (.screen-board-layout) — leur --bd-size est donc
-désormais calculé par EXACTEMENT la même formule CSS, pas seulement une
+(#screen-opening-explorer-play à l'époque, après déplacement de sa rangée
+Précédent/Suivant hors du flux vertical — écran supprimé par l'issue #531),
+"retranscription" (#screen-retrans-game, après déplacement de son texte
+d'aide) et "problème"/mise en place (.screen-board-layout) — leur --bd-size
+est donc calculé par EXACTEMENT la même formule CSS, pas seulement une
 valeur approchante.
 
-Ce test couvre : taille identique entre ces 4 familles d'écrans à chacune
-des 4 résolutions de #397, centrage de l'échiquier dans sa zone (entre les
-panneaux pour les écrans à 3 colonnes, dans la page pour l'écran à 2 blocs
-Lichess), alignement vertical du laboratoire, et absence de débordement
-(horizontal ET vertical, contrairement à #397 qui ne vérifiait que
-l'horizontal).
+Ce test couvre : taille identique entre ces familles d'écrans (3 depuis le
+retrait de la famille "ouvertures", #531) à chacune des 4 résolutions de
+#397, centrage de l'échiquier dans sa zone (entre les panneaux pour les
+écrans à 3 colonnes, dans la page pour l'écran à 2 blocs Lichess),
+alignement vertical du laboratoire, et absence de débordement (horizontal
+ET vertical, contrairement à #397 qui ne vérifiait que l'horizontal).
 """
 import pytest
 
@@ -58,7 +58,7 @@ def _geler_app_state_reseau(page):
     retarde le thread. Puisque le handler app.js ("app_state") masque TOUS
     les écrans sauf celui demandé, un tel évènement tardif peut cacher
     l'écran affiché ici par simulation juste avant/pendant la vérification
-    (observé : #screen-pos-init, #screen-opening-explorer-play). Une fois
+    (observé : #screen-pos-init, #screen-retrans-game). Une fois
     gelé, seul un déclenchement explicite de _declencher_evenement_socket_
     client (marqué __test_synthetic) atteint encore les handlers réels de
     app.js ; un évènement réseau réel reçu pendant ce gel est ignoré plutôt
@@ -169,17 +169,6 @@ def _montrer_retranscription(page):
     page.wait_for_selector("#screen-retrans-game", state="visible", timeout=5000)
 
 
-def _montrer_ouvertures(page):
-    # Même raison que _montrer_retranscription : "explorer_state" (seul)
-    # ne masque jamais #screen-menu.
-    _declencher_evenement_socket_client(page, "app_state", {"state": "opening_explorer"})
-    _declencher_evenement_socket_client(page, "explorer_state", {
-        "fen": _FEN_INIT, "opening_name": "Test", "move_index": 0,
-        "at_start": True, "end_of_line": False, "camp": "white",
-    })
-    page.wait_for_selector("#screen-opening-explorer-play", state="visible", timeout=5000)
-
-
 def _montrer_probleme(page):
     _declencher_evenement_socket_client(page, "app_state", {
         "state": "lichess_puzzle_playing", "fen": _FEN_INIT, "color": "white",
@@ -205,19 +194,19 @@ def _montrer_labo(page):
 
 
 # ── Taille identique entre jeu (= analyse, même écran #screen-game),
-# ouvertures, retranscription et problème — issue #398, point 6 ──────────
+# retranscription et problème — issue #398, point 6 (famille "ouvertures"
+# retirée avec #screen-opening-explorer-play, issue #531) ───────────────
 
 _ECRANS_GROUPE_IDENTIQUE = [
     ("jeu", _montrer_jeu, "#board"),
     ("retranscription", _montrer_retranscription, "#retrans-board"),
-    ("ouvertures", _montrer_ouvertures, "#expl-board"),
     ("probleme", _montrer_probleme, "#board-lichess-puzzle"),
 ]
 
 
 def test_taille_identique_entre_les_ecrans_du_groupe(_viewport_restaure):
-    """À fenêtre égale, les 4 écrans partagent désormais EXACTEMENT les
-    mêmes --bd-min/--bd-max/--bd-vw-offset/--bd-vh-offset (main.css) :
+    """À fenêtre égale, les écrans du groupe partagent désormais EXACTEMENT
+    les mêmes --bd-min/--bd-max/--bd-vw-offset/--bd-vh-offset (main.css) :
     leur --bd-size est donc la même formule, pas seulement une valeur
     proche — tolérance de quelques px pour l'arrondi sous-pixel du moteur
     de rendu, jamais pour une différence de réglage."""
@@ -273,7 +262,6 @@ def test_taille_identique_entre_les_ecrans_du_groupe(_viewport_restaure):
     # côté, décale artificiellement la mesure.
     (_montrer_jeu, "#screen-game", "#board-wrapper", "#left-panel", "#panel"),
     (_montrer_retranscription, "#screen-retrans-game", "#retrans-board-wrapper", "#retrans-left", "#retrans-right"),
-    (_montrer_ouvertures, "#screen-opening-explorer-play", "#expl-board-wrapper", ".expl-play-left", ".expl-play-right"),
 ])
 def test_echiquier_centre_dans_sa_zone_entre_panneaux(
     _viewport_restaure, montrer, screen_selector, board_selector, left_selector, right_selector
@@ -380,7 +368,6 @@ def test_labo_echiquier_aligne_en_haut_pas_de_vide_au_dessus(_viewport_restaure)
 @pytest.mark.parametrize("montrer,screen_selector", [
     (_montrer_jeu, "#screen-game"),
     (_montrer_retranscription, "#screen-retrans-game"),
-    (_montrer_ouvertures, "#screen-opening-explorer-play"),
     (_montrer_probleme, "#screen-lichess-puzzle"),
     (_montrer_position_initiale, "#screen-pos-init"),
     (_montrer_labo, "#screen-labo"),

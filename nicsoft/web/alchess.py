@@ -631,16 +631,10 @@ def _handle_menu_action(action):
         virtual = action.get("virtual", False) or (web_server._board_status != "ok")
         gm.set_virtual_mode(virtual)
         gm.launch_exercices()
-    elif atype == "mode" and action.get("value") == "ouvertures":
-        set_app_state("ouvertures")
     elif atype == "mode" and action.get("value") == "outils_exercices":
         set_app_state("outils_exercices")
     elif atype == "mode" and action.get("value") == "parametres":
         set_app_state("parametres")
-    elif atype == "mode" and action.get("value") == "opening_explorer":
-        virtual = action.get("virtual", False) or (web_server._board_status != "ok")
-        gm.set_virtual_mode(virtual)
-        set_app_state("opening_explorer")
     elif atype == "mode" and action.get("value") == "finales":
         # Garde-fou serveur (#400) : voir commentaire pédagogique ci-dessus.
         # Mode virtuel UNIQUEMENT pour l'instant (#481) — launch_finale()

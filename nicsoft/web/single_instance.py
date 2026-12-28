@@ -52,8 +52,8 @@ CMDLINE_MARKERS = ("nicsoft.web", "nicsoft/web", "nicsoft\\web")
 
 # États _app_state (server.py) correspondant à une partie en cours (toute
 # "mode de jeu", Lichess compris) — distincts des écrans de menu/config/
-# sélection et des outils d'analyse libre (labo, opening_explorer), qui ne
-# sont pas "une partie".
+# sélection et des outils d'analyse libre (labo), qui ne sont pas "une
+# partie".
 BUSY_STATES = frozenset({
     "connecting",
     "playing",
