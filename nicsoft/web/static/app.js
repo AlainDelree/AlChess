@@ -337,9 +337,6 @@ document.addEventListener("click", (e) => {
     case "parametres_save":
       parametresSave();
       break;
-    case "parametres_delete_key":
-      parametresSupprimerCle();
-      break;
     case "parametres_delete_lichess_token":
       parametresSupprimerJetonLichess();
       break;
@@ -1981,7 +1978,6 @@ socket.on("app_state", (data) => {
   const isAnalyseReview = data.state === "game_over" && !data.skip;
   document.getElementById("panel-gameover").style.display = isAnalyseReview ? "flex" : "none";
   document.getElementById("panel-pause").style.display    = data.state === "paused"                     ? "flex" : "none";
-  analyseLlmSetToggleVisible(isAnalyseReview);
   // Flèches d'analyse (issue #335) : disparaissent proprement en quittant
   // l'écran d'analyse (retour menu, nouvelle partie...). Barre d'évaluation
   // (issue #341) : même nettoyage, sinon elle resterait visible pendant
@@ -2612,7 +2608,6 @@ socket.on("position_initiale", (data) => {
   document.getElementById("screen-connecting").style.display = "none";
   document.getElementById("screen-game").style.display       = "none";
   document.getElementById("screen-pos-init").style.display   = "flex";
-  analyseLlmSetToggleVisible(false);
   if (data.fen) renderBoardPosInit(data.fen);
 });
 
@@ -4352,22 +4347,15 @@ socket.on("rodent_download_result", (data) => {
   });
 });
 
-// ── Panneau Paramètres (LLM + TTS) ───────────────────────────────────────────
+// ── Panneau Paramètres (jeton Lichess + réglages partagés) ──────────────────
 // Le reste de l'écran (issue #469) est dans app_parametres.js ; les deux
 // gestionnaires ci-dessous sont partagés par toute l'application et restent
 // ici (voir docs/contexte/architecture.md).
 
 socket.on("config_data", (data) => {
   if (!data) return;
-  const provider = document.getElementById("param-llm-provider");
-  const apiKey   = document.getElementById("param-llm-api-key");
-  const keyHint  = document.getElementById("param-llm-api-key-hint");
-  const model    = document.getElementById("param-llm-model");
   const lichessToken = document.getElementById("param-lichess-token");
   const lichessHint  = document.getElementById("param-lichess-token-hint");
-  const ttsOn    = document.getElementById("param-tts-enabled");
-  const ttsRate  = document.getElementById("param-tts-rate");
-  const ttsRateVal = document.getElementById("param-tts-rate-val");
   // Issue #454 : « Mes noms de joueur » enregistrés (data/config.json) —
   // rechargés dès le démarrage (data.state === "menu" déclenche déjà
   // config_get, voir socket.on("app_state")) et fusionnés dans
@@ -4377,20 +4365,8 @@ socket.on("config_data", (data) => {
   const savedPlayerNames = Array.isArray(data.player_names) ? data.player_names : [];
   savedPlayerNames.forEach(_reviewRegisterKnownName);
   if (playerNamesEl) playerNamesEl.value = savedPlayerNames.join(", ");
-  if (provider) provider.value = data.llm_provider || "claude";
-  // Le champ reste toujours vide — la clé n'est jamais renvoyée par le
-  // serveur (issue #304) ; seul un indice (4 derniers caractères) l'est.
-  if (apiKey)   apiKey.value   = "";
-  if (keyHint) {
-    keyHint.textContent = data.llm_api_key_hint
-      ? t("parametres.llm.cle_enregistree", { suffix: data.llm_api_key_hint })
-      : data.has_llm_api_key
-        ? t("parametres.llm.cle_enregistree_sans_indice")
-        : t("parametres.llm.aucune_cle");
-  }
-  if (model)    model.value    = data.llm_model || "";
-  // Même mécanisme que la clé API LLM (issue #306) : le jeton Lichess
-  // n'est jamais renvoyé par le serveur, seul un indice l'est.
+  // Le jeton Lichess n'est jamais renvoyé par le serveur (issue #306),
+  // seul un indice (4 derniers caractères) l'est.
   if (lichessToken) lichessToken.value = "";
   if (lichessHint) {
     lichessHint.textContent = data.lichess_token_hint
@@ -4412,12 +4388,9 @@ socket.on("config_data", (data) => {
   const btnStartLichess = document.getElementById("btn-start-lichess");
   if (btnStartLichess) btnStartLichess.disabled = !_boardOk || !_lichessHasToken || !_lichessNetworkAvailable;
   _applyLichessNetworkState();
-  if (ttsOn)    ttsOn.checked  = !!data.tts_enabled;
-  if (ttsRate)  ttsRate.value  = data.tts_rate || 150;
-  if (ttsRateVal) ttsRateVal.textContent = data.tts_rate || 150;
 
   // Case « Bip quand l'adversaire joue » (issue #331, point 1) — mémorisée
-  // comme tts_enabled ; valeur par défaut décochée (config_manager.py).
+  // dans config.json ; valeur par défaut décochée (config_manager.py).
   _lichessBeepOpponentMove = !!data.lichess_beep_opponent_move;
   const beepChk = document.getElementById("lichess-beep-toggle");
   if (beepChk) beepChk.checked = _lichessBeepOpponentMove;
@@ -4491,23 +4464,18 @@ socket.on("config_data", (data) => {
   if (panelGameover && panelGameover.style.display !== "none") _reviewUpdateArrows();
 });
 
-let _parametresDeletingKey = false;
 let _parametresDeletingLichessToken = false;
 
 socket.on("config_saved", (data) => {
-  const wasDeletingKey = _parametresDeletingKey;
   const wasDeletingLichessToken = _parametresDeletingLichessToken;
-  _parametresDeletingKey = false;
   _parametresDeletingLichessToken = false;
   if (data && data.ok) {
     const toastKey = wasDeletingLichessToken
       ? "parametres.lichess.toast.jeton_supprime"
-      : wasDeletingKey
-        ? "parametres.toast.cle_supprimee"
-        : "parametres.toast.enregistre";
+      : "parametres.toast.enregistre";
     afficherToast(t(toastKey), "success");
-    // Rafraîchit l'indice affiché (clé/jeton remplacé ou supprimé) sans
-    // jamais redemander la clé/le jeton eux-mêmes.
+    // Rafraîchit l'indice affiché (jeton remplacé ou supprimé) sans
+    // jamais redemander le jeton lui-même.
     socket.emit("config_get", {});
   } else {
     afficherToast(t("parametres.toast.erreur"), "warning");

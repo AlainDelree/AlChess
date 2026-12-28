@@ -737,6 +737,12 @@ def main():
         print(abort_message, flush=True)
         logging.getLogger("niclink").warning(abort_message)
         return
+    # Issue #532 : purge au démarrage des réglages de l'assistant IA et de
+    # la synthèse vocale (dont la clé API), supprimés — jamais bloquant,
+    # même si data/config.json est absent ou illisible.
+    from nicsoft.core.config_manager import purge_ai_voice_settings, purge_ai_explanation_cache
+    purge_ai_voice_settings()
+    purge_ai_explanation_cache()
     _register_modem_manager_shutdown_handlers()
     _stop_modem_manager()
     print("=== NicLink ===")

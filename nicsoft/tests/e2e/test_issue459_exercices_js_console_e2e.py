@@ -37,8 +37,8 @@ invoqué et aucun FEN n'est renvoyé au serveur.
 
 Issue #469, étape 6 : ajout du scénario Paramètres (`app_parametres.js`).
 Ouvre seulement l'écran et attend que `config_data` ait rempli les champs
-(indice de la clé LLM) ; ne clique aucun des boutons d'action (enregistrer,
-supprimer la clé, supprimer le jeton Lichess, tester la connexion L0, tester
+(indice du jeton Lichess) ; ne clique aucun des boutons d'action
+(enregistrer, supprimer le jeton Lichess, tester la connexion L0, tester
 une partie L1) : aucune écriture dans `data/config.json`, aucun appel réseau.
 
 Issue #472, étape 7 : ajout du scénario Laboratoire (`app_labo.js`). Ouvre
@@ -63,9 +63,8 @@ automatique (`toggleAutoPlay`, bouton `#btn-autoplay` — arrêtée avant le
 premier déplacement de l'intervalle de 2s, jamais un `wait_for_timeout` qui
 laisserait l'analyse avancer toute seule), retourne l'échiquier puis le remet
 dans le bon sens (`#btn-flip`, partagé avec la partie en cours — reste dans
-app.js, voir docs/contexte/architecture.md). Ouvre puis referme le panneau IA
-sans rien envoyer (`analyseLlmToggle`, jamais `analyseLlmSend`), affiche
-l'onglet « Bibliothèque » puis revient au premier onglet (`pgnLibSelectTab`) —
+app.js, voir docs/contexte/architecture.md). Affiche l'onglet « Bibliothèque »
+puis revient au premier onglet (`pgnLibSelectTab`) —
 la bibliothèque PGN personnelle est une COPIE isolée de celle d'Alain (voir
 `_REAL_DATA_ITEMS_A_COPIER`/`_build_isolated_alchess_dir` ci-dessous dans
 conftest.py) : ce scénario ne fait que l'afficher, jamais créer/supprimer une
@@ -152,6 +151,13 @@ Issue #531 : suppression de l'Explorateur d'ouvertures — scénario
 explorer-select`/`-play`) retiré avec l'écran lui-même ; le scénario
 "exercices" ouvre désormais directement la carte « Ouvertures » du menu
 principal (plus d'écran intermédiaire `#screen-ouvertures`).
+
+Issue #532 : suppression complète de l'assistant IA et de la synthèse
+vocale. Scénario "parametres" : n'attend plus l'indice de la clé LLM
+(carte retirée) mais celui du jeton Lichess, seul champ secret restant sur
+l'écran. Scénario "analyse" : le panneau IA (`#analyse-llm-toggle`/
+`#analyse-llm-drawer`, `analyseLlmToggle`) a disparu avec le bouton et le
+tiroir — plus rien à ouvrir/fermer à cette étape du scénario.
 
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
@@ -406,14 +412,13 @@ def _open_parametres(page):
 def _open_parametres_onglets(page):
     """Attend que « config_data » (déclenché par l'entrée sur l'écran, voir
     socket.on("app_state") dans app_parametres.js, issue #469) ait rempli les
-    champs — ici l'indice de la clé LLM, toujours posé (vide ou non) par ce
-    gestionnaire. N'enregistre rien (`parametresSave`), ne supprime ni clé ni
-    jeton (`parametresSupprimerCle`/`parametresSupprimerJetonLichess`) et ne
-    lance aucun test Lichess L0/L1 (`lichessTesterConnexion`/
-    `lichessTesterPartie`) : aucune écriture dans data/config.json, aucun
-    appel réseau réel."""
+    champs — ici l'indice du jeton Lichess, toujours posé (vide ou non) par ce
+    gestionnaire. N'enregistre rien (`parametresSave`), ne supprime pas le
+    jeton (`parametresSupprimerJetonLichess`) et ne lance aucun test Lichess
+    L0/L1 (`lichessTesterConnexion`/`lichessTesterPartie`) : aucune écriture
+    dans data/config.json, aucun appel réseau réel."""
     page.wait_for_function(
-        "() => document.getElementById('param-llm-api-key-hint').textContent.trim().length > 0",
+        "() => document.getElementById('param-lichess-token-hint').textContent.trim().length > 0",
         timeout=5000,
     )
 
@@ -626,12 +631,6 @@ def _open_review_onglets(page):
     page.wait_for_function(
         "(b) => _boardFlipped === b", arg=flip_depart, timeout=5000,
     )
-
-    # Panneau IA : ouvrir puis refermer sans rien envoyer (analyseLlmToggle).
-    page.locator("#analyse-llm-toggle").click()
-    page.wait_for_selector("#analyse-llm-drawer", state="visible", timeout=5000)
-    page.locator("#analyse-llm-toggle").click()
-    page.wait_for_selector("#analyse-llm-drawer", state="hidden", timeout=5000)
 
     # Bibliothèque PGN personnelle : afficher l'onglet puis revenir au
     # premier (pgnLibSelectTab) — lecture seule, voir docstring du module.

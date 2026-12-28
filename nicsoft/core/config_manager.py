@@ -3,9 +3,9 @@ config_manager.py — AlChess
 
 Point d'accès centralisé à data/config.json.
 
-load_config()/save_config() servent de base commune pour les nouveaux
-consommateurs (Opening Explorer, panneau Paramètres) et regroupent
-notamment les champs LLM/TTS. pedagogique.py et human.py gardent leurs
+load_config()/save_config() servent de base commune aux consommateurs du
+panneau Paramètres (jeton Lichess, noms de joueur, réglages des écrans
+Exercices/Finales/Analyse). pedagogique.py et human.py gardent leurs
 propres load_config() locaux (defaults et niveau de log différents) mais
 délèguent la lecture/fusion JSON à read_json_with_defaults() ci-dessous.
 """
@@ -28,10 +28,7 @@ DEFAULT_CONFIG = {
     "game_type": "Pedagogical",
     "turn_signal": "both",
     "pedagogique_pause": "blunder",
-    "llm_provider": "claude",   # "claude" | "openai"
-    "llm_api_key": "",
-    "llm_model": "",            # optionnel, laisser vide = modèle par défaut
-    "lichess_token": "",        # jeton personnel Lichess (issue #306) — même mécanisme que llm_api_key
+    "lichess_token": "",        # jeton personnel Lichess (issue #306)
     "lichess_beep_opponent_move": False,  # bip échiquier aux coups/nulle/fin adverses (issue #331)
     "lichess_puzzle_session_size": 25,  # nombre de problèmes d'une séance (issue #387) — 0 = sans limite
     "lichess_puzzle_series_mode": "mix",    # "mix" | "theme" | "phase" (issue #388, point 2)
@@ -45,9 +42,6 @@ DEFAULT_CONFIG = {
     "show_review_arrows": True,  # flèches des 3 meilleures lignes + coup joué, écran d'analyse (issue #335)
     "drill_prioritize_missed": False,  # case « lignes ratées en priorité », écran Exercices (issue #478, ex-#443)
     "drill_prioritize_new": False,     # case « lignes jamais jouées en priorité », écran Exercices (issue #478, ex-#449)
-    "tts_enabled": False,
-    "tts_rate": 150,            # débit pyttsx3, mots par minute
-    "tts_volume": 80,           # volume mpg123, 0-100
     "player_names": [],  # issue #454 : noms/pseudos de l'utilisateur, pour orienter l'échiquier d'analyse (voir #451)
     "finales_hachures": True,  # case « Hachures » de l'écran de la partie Finales (issue #481/#484) — cochée par défaut, même mécanisme que drill_prioritize_missed (#478) : config.json, jamais localStorage.
     "finales_camps_inverses": False,  # case « Camps inversés » de l'écran de la partie Finales (issue #484) — décochée par défaut, lue par le serveur au lancement de la partie (jamais localStorage).
@@ -204,3 +198,56 @@ def save_config(data: dict) -> dict:
         pass
 
     return merged
+
+
+# Clés retirées de DEFAULT_CONFIG avec la suppression de l'assistant IA et de
+# la synthèse vocale (issue #532) — encore présentes, avec leur ancienne
+# valeur (dont la clé API), chez les utilisateurs qui avaient déjà lancé
+# AlChess avant cette version.
+_REMOVED_AI_VOICE_KEYS = ("llm_provider", "llm_api_key", "llm_model", "tts_enabled", "tts_rate", "tts_volume")
+
+
+def purge_ai_voice_settings() -> None:
+    """Retire de data/config.json, s'il existe, les réglages de l'assistant
+    IA et de la synthèse vocale (dont la clé API) — fonctionnalité
+    supprimée en #532. Appelé une fois au démarrage (alchess.py::main).
+
+    Écriture directe (pas via save_config(), qui ne sait que fusionner ou
+    écraser une clé, jamais la retirer) : tous les autres réglages, dont le
+    jeton Lichess, sont réécrits tels quels. Un fichier absent, illisible ou
+    sans aucune de ces clés ne déclenche aucune écriture et ne doit jamais
+    empêcher le démarrage.
+    """
+    if not CONFIG_FILE.exists():
+        return
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as exc:
+        logger.warning(f"purge_ai_voice_settings(): config.json illisible, ignoré : {exc}")
+        return
+    if not isinstance(data, dict) or not any(k in data for k in _REMOVED_AI_VOICE_KEYS):
+        return
+    for key in _REMOVED_AI_VOICE_KEYS:
+        data.pop(key, None)
+    try:
+        fd, tmp_name = tempfile.mkstemp(dir=CONFIG_FILE.parent, prefix=f".{CONFIG_FILE.name}.", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_name, CONFIG_FILE)
+    except Exception as exc:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        logger.warning(f"purge_ai_voice_settings(): écriture de config.json échouée, ignorée : {exc}")
+
+
+def purge_ai_explanation_cache() -> None:
+    """Supprime data/explorer_cache.json (cache des explications de
+    l'assistant IA, supprimé en #532), s'il existe. Appelé une fois au
+    démarrage (alchess.py::main), aux côtés de purge_ai_voice_settings()."""
+    try:
+        (DATA_DIR / "explorer_cache.json").unlink()
+    except OSError:
+        pass

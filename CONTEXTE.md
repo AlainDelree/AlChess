@@ -13,7 +13,7 @@ Transverses (binaires tiers lecture seule, `ALCHESS_SKIP_BOARD`/`NO_BROWSER`, su
 - `web/` : `alchess.py` (orchestre), `server.py` (Flask-SocketIO, `_app_state`, détection moteurs), `single_instance.py`, `launcher.py`, `static/app.js`, `templates/index.html`.
 - `core/` : `game_manager.py` (façade ; lanceurs par mode dans `core/game_manager_modes/`), `board_adapter.py`, `config_manager.py`, `ihm_port.py` (port neutre jeu↔IHM).
 - `engine/` : `engine_manager` (façade Stockfish/Maia/Rodent), `players`, `pgn_manager`, `board_utils`, `display`, `analyse`.
-- `modes/` (`pedagogique humain exercices retranscription labo opening_explorer lichess`).
+- `modes/` (`pedagogique humain exercices retranscription labo lichess`).
 - `config.py`, `platform_utils.py`, `utils/` (timing, LEDs, `net_safety.py`).
 
 **`_app_state`** : `menu`→`config`/`config_humain`/`retranscription`/`exercices`/`labo`→`connecting`→`playing`/`paused`→`game_over`. **Queues** : `event_queue` Py→nav ; `action_queue` nav→Py (partie) ; `menu_queue` nav→Py (menu).

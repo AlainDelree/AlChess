@@ -1,5 +1,5 @@
 /**
- * AlChess — écran Paramètres (clé LLM, TTS, jeton Lichess) + tests Lichess
+ * AlChess — écran Paramètres (jeton Lichess) + tests Lichess
  * L0 (connexion) et L1 (partie)
  *
  * Extrait de app.js (issue #469, étape 6 du découpage #457/#459/#462/#463/
@@ -16,30 +16,15 @@ socket.on("app_state", (data) => {
 });
 
 function parametresSave() {
-  const provider = document.getElementById("param-llm-provider");
-  const apiKey   = document.getElementById("param-llm-api-key");
-  const model    = document.getElementById("param-llm-model");
   const lichessToken = document.getElementById("param-lichess-token");
   const playerNames = document.getElementById("param-player-names");
-  const ttsOn    = document.getElementById("param-tts-enabled");
-  const ttsRate  = document.getElementById("param-tts-rate");
   socket.emit("config_save", {
-    llm_provider: provider ? provider.value : "claude",
-    // Champ vide = clé/jeton inchangé ; valeur saisie = remplacé (issue #304/#306).
-    llm_api_key:  apiKey ? apiKey.value : "",
-    llm_model:    model ? model.value : "",
+    // Champ vide = jeton inchangé ; valeur saisie = remplacé (issue #306).
     lichess_token: lichessToken ? lichessToken.value : "",
     // Issue #454 : liste brute (noms séparés par des virgules), normalisée/
     // dédoublonnée côté serveur (config_manager.parse_player_names_input).
     player_names: playerNames ? playerNames.value : "",
-    tts_enabled:  ttsOn ? ttsOn.checked : false,
-    tts_rate:     ttsRate ? parseInt(ttsRate.value, 10) : 150,
   });
-}
-
-function parametresSupprimerCle() {
-  _parametresDeletingKey = true;
-  socket.emit("config_save", { llm_api_key: "", llm_api_key_delete: true });
 }
 
 function parametresSupprimerJetonLichess() {

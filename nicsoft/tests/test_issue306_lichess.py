@@ -6,8 +6,8 @@ Issue #306 (étape L0 — jeton personnel Lichess uniquement, aucune partie) :
       /api/token/test (urllib, https vérifié par ensure_https) et retourne
       un statut structuré (ok/invalid/rate_limited/network_error) — jamais
       une exception brute, jamais le jeton dans un journal ou un message.
-  (2) config_manager : lichess_token, défaut vide, même mécanisme que
-      llm_api_key (issue #304 par symétrie).
+  (2) config_manager : lichess_token, défaut vide, même mécanisme qu'une
+      clé secrète (issue #304 par symétrie, à l'époque pour llm_api_key).
   (3) server.py : config_get ne renvoie jamais le jeton (indicateur +
       indice 4 derniers caractères si ≥ 12 car.) ; config_save conserve si
       champ vide, remplace si valeur (espaces retirés), supprime si

@@ -1523,15 +1523,12 @@ def on_pgn_lib_load_game(data):
 
 @socketio.on("config_get")
 def on_config_get(_data):
-    """Retourne la config courante (champs LLM/Lichess/TTS) — jamais la clé
-    API ni le jeton Lichess eux-mêmes (issues #304/#306) : seulement un
-    indicateur de présence et, si la valeur fait au moins 12 caractères,
-    ses 4 derniers caractères comme indice."""
+    """Retourne la config courante (champs Lichess, entre autres) — jamais
+    le jeton Lichess lui-même (issue #306) : seulement un indicateur de
+    présence et, si la valeur fait au moins 12 caractères, ses 4 derniers
+    caractères comme indice."""
     from nicsoft.core.config_manager import load_config, normalize_favorite_puzzle_themes
     cfg = dict(load_config())
-    api_key = cfg.pop("llm_api_key", "")
-    cfg["has_llm_api_key"] = bool(api_key)
-    cfg["llm_api_key_hint"] = api_key[-4:] if len(api_key) >= 12 else ""
     token = cfg.pop("lichess_token", "")
     cfg["has_lichess_token"] = bool(token)
     cfg["lichess_token_hint"] = token[-4:] if len(token) >= 12 else ""
@@ -1546,21 +1543,17 @@ def on_config_get(_data):
 def on_config_save(data):
     """Fusionne et sauvegarde la config reçue du navigateur.
 
-    La clé API et le jeton Lichess ne sont jamais renvoyés au navigateur
-    (issues #304/#306) : un champ laissé vide par la page ne doit donc pas
-    écraser la valeur déjà enregistrée. *_delete=True (action explicite
-    "Supprimer") l'efface ; sinon une valeur non vide la remplace (jeton
-    Lichess : espaces autour retirés avant comparaison/remplacement).
+    Le jeton Lichess n'est jamais renvoyé au navigateur (issue #306) : un
+    champ laissé vide par la page ne doit donc pas écraser la valeur déjà
+    enregistrée. *_delete=True (action explicite "Supprimer") l'efface ;
+    sinon une valeur non vide la remplace (espaces autour retirés avant
+    comparaison/remplacement).
     """
     from nicsoft.core.config_manager import (
         parse_player_names_input, normalize_player_names, normalize_favorite_puzzle_themes, save_config,
     )
     try:
         data = dict(data or {})
-        if data.pop("llm_api_key_delete", False):
-            data["llm_api_key"] = ""
-        elif not data.get("llm_api_key"):
-            data.pop("llm_api_key", None)
         if "lichess_token" in data:
             data["lichess_token"] = str(data["lichess_token"] or "").strip()
         if data.pop("lichess_token_delete", False):
@@ -1765,59 +1758,6 @@ def on_exercice_stats_reset(data):
     if _app_state == "exercices":
         from nicsoft.core.game_manager_modes.exercices import _exercices_menu_payload
         set_app_state("exercices", _exercices_menu_payload())
-
-
-# ── Analyse de partie — panneau IA (drawer, conversation multi-tours, issue #196) ─
-
-# Compteur de génération — incrémenté à chaque nouveau message envoyé depuis le
-# drawer. Un thread en vol dont le compteur capturé ne correspond plus à la
-# valeur courante abandonne silencieusement sa réponse (nouveau message arrivé
-# entre-temps).
-_analyse_llm_request_id: int = 0
-
-# Protège l'incrémentation de _analyse_llm_request_id : deux messages
-# envoyés coup sur coup depuis le drawer IA déclenchent deux exécutions
-# concurrentes de on_analyse_llm_ask() (un thread par événement SocketIO en
-# async_mode="threading") ; un `+= 1` non protégé pourrait faire calculer le
-# même my_id aux deux, cassant l'abandon silencieux des réponses obsolètes.
-_analyse_llm_lock = threading.Lock()
-
-
-def _emit_analyse_llm_response(sid, messages, context, language, my_id):
-    from nicsoft.modes.opening_explorer.llm_explainer import get_analyse_response
-    from nicsoft.core.config_manager import load_config
-
-    cfg = load_config()
-    response, error = get_analyse_response(messages, context, language, cfg)
-    if _analyse_llm_request_id != my_id:
-        return  # nouveau message envoyé entre-temps, réponse obsolète
-    if error:
-        socketio.emit("analyse_llm_error", {"error": error}, to=sid)
-    else:
-        socketio.emit("analyse_llm_response", {"text": response}, to=sid)
-
-
-@socketio.on("analyse_llm_ask")
-def on_analyse_llm_ask(data):
-    """Message envoyé depuis le drawer IA de l'écran Analyse de partie —
-    reçoit l'historique complet de la conversation + le contexte de la
-    position courante (fen/move/pgn), lance la génération LLM en arrière-plan."""
-    global _analyse_llm_request_id
-    data = data or {}
-    messages = data.get("messages") or []
-    context  = data.get("context") or {}
-    language = data.get("language", "fr")
-    if not messages:
-        return
-    with _analyse_llm_lock:
-        _analyse_llm_request_id += 1
-        my_id = _analyse_llm_request_id
-    sid = request.sid
-    threading.Thread(
-        target=_emit_analyse_llm_response,
-        args=(sid, messages, context, language, my_id),
-        daemon=True,
-    ).start()
 
 
 # ── Thread de dispatch des événements ────────────────────────────────────────

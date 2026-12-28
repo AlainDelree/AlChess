@@ -2,12 +2,12 @@
 test_issue524_secrets_permissions.py — AlChess
 
 SEC-012 (issue #524) : config.json et secret_key.txt (data/) contiennent
-des secrets (jeton Lichess, clé LLM, clé secrète Flask) et doivent rester
+des secrets (jeton Lichess, clé secrète Flask) et doivent rester
 lisibles/modifiables seulement par leur propriétaire (0600).
 
-Valeurs utilisées dans ces tests : des jetons/clés manifestement fictifs
-("fake-token-...", "fake-llm-key-...") — jamais une vraie valeur, jamais
-le format d'un vrai jeton Lichess/API.
+Valeurs utilisées dans ces tests : des jetons manifestement fictifs
+("fake-token-...") — jamais une vraie valeur, jamais le format d'un vrai
+jeton Lichess/API.
 
 Les vérifications de droits POSIX sont ignorées sous Windows (ces droits
 n'y ont pas le même sens) ; `save_config`/`_get_or_create_secret_key`
@@ -76,13 +76,13 @@ def test_save_config_fixes_preexisting_too_open_file_keeps_settings(isolated_con
     os.chmod(isolated_config_file, 0o644)
     assert _mode(isolated_config_file) == 0o644
 
-    merged = cm.save_config({"llm_api_key": "fake-llm-key-xyz"})
+    merged = cm.save_config({"player_names": ["Alain"]})
 
     assert _mode(isolated_config_file) == 0o600
     # Réglages existants conservés, nouveau réglage fusionné.
     assert merged["lichess_token"] == "fake-token-old"
     assert merged["stockfish_level"] == 7
-    assert merged["llm_api_key"] == "fake-llm-key-xyz"
+    assert merged["player_names"] == ["Alain"]
 
 
 # ---------------------------------------------------------------------------

@@ -793,9 +793,7 @@ function exRenderMesLignes(lignes) {
   if (!lignes || lignes.length === 0) {
     list.innerHTML = `<div style="color:#556; text-align:center; padding:30px; line-height:1.8;">
       <div style="font-size:1.1rem; margin-bottom:8px;">${t("exercices.aucune_ligne_perso")}</div>
-      <div style="font-size:0.82rem;">Placez vos fichiers <b>.pgn</b> dans<br>
-      <code style="color:#e94560;">~/NicLink/data/mes_lignes/</code><br>
-      puis lancez : <code style="color:#e94560;">python -m nicsoft.exercices.manage</code> → option 6</div>
+      <div style="font-size:0.82rem;">${t("exercices.aucune_ligne_perso_aide", {chemin: "~/NicLink/data/mes_lignes/", commande: "python -m nicsoft.exercices.manage"})}</div>
     </div>`;
     return;
   }

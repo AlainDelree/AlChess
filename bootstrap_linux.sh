@@ -48,30 +48,7 @@ echo "Installation des dépendances..."
 "$INSTALL_DIR/venv/bin/pip" install --upgrade pip --quiet
 "$INSTALL_DIR/venv/bin/pip" install -r "$INSTALL_DIR/requirements.txt" --quiet
 
-# 4. espeak-ng (plus utilisé par Opening Explorer depuis l'issue #297 —
-#    installation conservée ici par prudence, sujet reporté)
-if ! command -v espeak-ng &>/dev/null; then
-    echo "Installation d'espeak-ng (synthèse vocale)..."
-    if sudo -n true 2>/dev/null; then
-        sudo apt-get install -y espeak-ng
-    else
-        echo "AVERTISSEMENT : droits sudo requis pour installer espeak-ng."
-        echo "Exécutez manuellement : sudo apt-get install espeak-ng"
-    fi
-fi
-
-# 4b. mpg123 (lecture MP3 des voix neuronales edge-tts)
-if ! command -v mpg123 &>/dev/null; then
-    echo "Installation de mpg123 (lecture audio)..."
-    if sudo -n true 2>/dev/null; then
-        sudo apt-get install -y mpg123
-    else
-        echo "AVERTISSEMENT : droits sudo requis pour installer mpg123."
-        echo "Exécutez manuellement : sudo apt-get install mpg123"
-    fi
-fi
-
-# 5. Règles udev Chessnut (optionnel — demande sudo)
+# 4. Règles udev Chessnut (optionnel — demande sudo)
 UDEV_RULE='SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", MODE="0666", GROUP="plugdev", TAG+="uaccess"'
 UDEV_FILE="/etc/udev/rules.d/99-chessnut-alchess.rules"
 
@@ -88,7 +65,7 @@ else
     echo "  sudo udevadm control --reload-rules && sudo udevadm trigger"
 fi
 
-# 6. Créer le lanceur .desktop sur le bureau
+# 5. Créer le lanceur .desktop sur le bureau
 mkdir -p "$HOME/Desktop"
 cat > "$DESKTOP_FILE" << DESK
 [Desktop Entry]

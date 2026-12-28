@@ -287,7 +287,7 @@ def test_partie_lichess_complete_n_ecrit_jamais_dans_le_vrai_dossier_de_parties(
 # ── 6. Clés i18n Lichess : extraction programmatique ────────────────────────
 
 I18N_NAMESPACES = {
-    "aide", "analyse", "analyse_llm", "banner", "common", "config", "confirm",
+    "aide", "analyse", "banner", "common", "config", "confirm",
     "connecting", "elo", "engine", "error", "exercices", "feedback", "game",
     "labo", "lichess", "menu", "modal", "outils",
     "parametres", "pgn", "pgn_lib", "piece", "pieces",

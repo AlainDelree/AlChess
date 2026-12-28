@@ -118,11 +118,11 @@ def test_config_save_player_names_vide_vide_la_liste(isolated_config, monkeypatc
 
 def test_config_save_sans_player_names_conserve_la_liste(isolated_config, monkeypatch):
     """Champ absent du payload (ex. un autre bouton Enregistrer) : ne doit
-    jamais effacer la liste déjà enregistrée — même logique que les champs
-    clé API/jeton Lichess (issues #304/#306)."""
+    jamais effacer la liste déjà enregistrée — même logique que le jeton
+    Lichess (issue #306)."""
     monkeypatch.setattr(server, "emit", lambda *a, **k: None)
     cm.save_config({"player_names": ["Alain"]})
-    server.on_config_save({"llm_model": "x"})
+    server.on_config_save({"stockfish_level": 7})
     assert cm.load_config()["player_names"] == ["Alain"]
 
 
