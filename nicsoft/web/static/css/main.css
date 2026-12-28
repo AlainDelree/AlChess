@@ -2036,7 +2036,7 @@
 .ex-variete-value { color: #1a2a3a; font-weight: bold; width: 1rem; }
 .ex-tabs { display: flex; gap: 0; border-radius: 0.5rem; overflow: hidden; border:1px solid #a0b8d0; }
 .ex-tab-btn { padding: 0.625rem 2rem; font-size: 0.95rem; font-weight: bold; cursor: pointer; border:none; transition: opacity 0.15s; }
-.ex-tab-btn-active-init { background: #e8c840; color: #d8e4f0; }
+.ex-tab-btn-active-init { background: #e94560; color: white; }
 .ex-tab-btn-inactive-init { background: #c2d4e8; color: #3a5a7a; }
 /* Issue #521, point 1 : la barre est maintenant 2 rangées EMPILÉES
    (flex-direction:column — voir index.html), jamais 1 rangée en wrap
@@ -2285,19 +2285,6 @@
   transition: background 0.15s;
 }
 .aide-panier-icone:hover { background: #e94560; }
-
-/* ── Opening Explorer — rendu Markdown explications LLM ── */
-#explorer-explanation p, #explorer-chat-history p {
-  margin: 0 0 0.375rem 0;
-}
-#explorer-explanation h3, #explorer-explanation h4,
-#explorer-chat-history h3, #explorer-chat-history h4 {
-  font-size: 0.85rem; font-weight: 700;
-  margin: 0.375rem 0 0.1875rem 0; color: #1a2a3a;
-}
-#explorer-explanation strong, #explorer-chat-history strong {
-  color: #1a2a3a; font-weight: 700;
-}
 
 /* ── Écran #screen-game — en-tête, barre WDL, panneau "Pendant la partie" (issue #241 partie 1/4) ── */
 .game-hist-card { height: calc(100vh - 6.875rem); display: flex; flex-direction: column; }

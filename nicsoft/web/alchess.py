@@ -548,8 +548,8 @@ def _handle_menu_action(action):
         # ignorer un virtual=False reçu du client (menu normalement
         # verrouillé côté UI, mais page restée ouverte avant une
         # déconnexion, ou appel direct) — jamais démarrer une partie
-        # qui attendrait un échiquier absent. Même garde déjà en place
-        # pour l'explorateur d'ouvertures (voir plus bas).
+        # qui attendrait un échiquier absent. Même garde reprise pour
+        # labo/exercices/finales ci-dessous.
         virtual = action.get("virtual", False) or (web_server._board_status != "ok")
         gm.set_virtual_mode(virtual)
         set_app_state("config")

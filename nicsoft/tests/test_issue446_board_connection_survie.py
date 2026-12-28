@@ -166,7 +166,7 @@ def test_run_drill_sans_echiquier_bascule_en_virtuel_sans_planter(monkeypatch):
     assert isinstance(session.nl_inst, VirtualBoard)
 
     # Jamais de toast d'erreur affiché : la bascule est silencieuse, comme
-    # pour l'Opening Explorer (explorer.py::explorer_load, même procédé).
+    # pour labo.py (même procédé).
     assert not any(t == "board_error" for t, _ in backend.events)
     # Retour à l'écran de sélection normal en fin de session.
     assert backend._app_state == "exercices"

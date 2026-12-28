@@ -264,7 +264,7 @@ def test_appjs_indicateur_cle_utilise_has_llm_api_key():
     import re
     from nicsoft.tests.js_source import app_scripts_text
     src = app_scripts_text()
-    assert "_explHasApiKey = !!data.has_llm_api_key;" in src
+    assert "data.has_llm_api_key" in src
     # La clé elle-même (pas son indicateur/indice) ne doit plus être lue sur
     # l'objet config reçu du serveur.
     assert not re.search(r"data\.llm_api_key\b(?!_)", src)

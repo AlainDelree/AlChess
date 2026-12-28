@@ -4489,19 +4489,6 @@ socket.on("config_data", (data) => {
   // de la réponse.
   const panelGameover = document.getElementById("panel-gameover");
   if (panelGameover && panelGameover.style.display !== "none") _reviewUpdateArrows();
-
-  // La connexion socket ne démarre qu'à DOMContentLoaded (issue #467) :
-  // tous les fichiers app_*.js ont donc déjà exécuté leur première ligne
-  // avant que cette réponse ne puisse arriver — plus de garde `typeof`
-  // nécessaire ici (contournement #465 retiré).
-  _explHasApiKey = !!data.has_llm_api_key;
-  explUpdateChatAvailability();
-
-  _explTtsEnabled = !!data.tts_enabled;
-  explUpdateTtsToggle();
-
-  const explVolume = document.getElementById("expl-tts-volume");
-  if (explVolume) explVolume.value = data.tts_volume != null ? data.tts_volume : 80;
 });
 
 let _parametresDeletingKey = false;
