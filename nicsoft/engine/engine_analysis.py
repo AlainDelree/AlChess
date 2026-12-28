@@ -445,7 +445,7 @@ class EngineAnalysisMixin:
         resultats = []
         total     = len(moves_uci)
 
-        # ── Passe 1 : toute la partie à REVIEW_DEPTH (18) ───────────────────
+        # ── Passe 1 : toute la partie à REVIEW_DEPTH (12) ───────────────────
         for idx, uci in enumerate(moves_uci):
             if should_continue is not None and not should_continue():
                 break

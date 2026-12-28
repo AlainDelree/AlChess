@@ -10,6 +10,10 @@ coups, jamais un mélange des deux profondeurs sur un même coup (règle
 #352). Aucun vrai moteur ici : faux EngineAnalysisMixin dont get_multipv()
 renvoie des lignes prédéfinies selon (position, profondeur), comme
 _FakeAnalyser dans test_issue352_harmonisation_marques_fleches.py.
+
+Issue #534 : la passe 1 revient à profondeur 12 (trop lente/coûteuse à 18
+en automatique) — la passe 2 (bouton « Approfondir l'analyse ») reste
+inchangée à 22.
 """
 
 import chess
@@ -25,7 +29,7 @@ from nicsoft.engine.move_quality import (
 
 
 def test_constantes_passe1_et_passe2():
-    assert REVIEW_DEPTH == 18
+    assert REVIEW_DEPTH == 12
     assert REVIEW_DEPTH_PASS2 == 22
     assert REVIEW_N_LINES == 3
     assert REVIEW_PASS2_SEUIL_CP == 100
@@ -64,9 +68,9 @@ def _fens(moves_uci):
     return fens
 
 
-# ── Passe 1 : toute la partie à REVIEW_DEPTH (18), jamais une autre ───────
+# ── Passe 1 : toute la partie à REVIEW_DEPTH (12), jamais une autre ───────
 
-def test_passe1_interroge_toujours_profondeur_18_pour_toute_la_partie():
+def test_passe1_interroge_toujours_une_seule_profondeur_pour_toute_la_partie():
     moves = ["e2e4", "e7e5", "g1f3"]
     fens = _fens(moves)
     lines_by_fen_depth = {

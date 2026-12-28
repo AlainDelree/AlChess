@@ -19,8 +19,10 @@ import chess.engine
 # pouvaient donner des évaluations différentes, d'où des marques
 # contredisant les flèches (CHANGELOG-352.md).
 # Issue #423 : profondeur de la passe 1 relevée de 12 à 18 (toute la
-# partie, flèches + marques, inchangé par ailleurs).
-REVIEW_DEPTH   = 18
+# partie, flèches + marques, inchangé par ailleurs). Issue #534 : revenue
+# à 12 — l'approfondissement par bouton (#533, REVIEW_DEPTH_PASS2) rend
+# l'analyse complète à 18 trop lente/coûteuse en passe automatique.
+REVIEW_DEPTH   = 12
 REVIEW_N_LINES = 3
 
 # ── Issue #423 : passe 2 d'approfondissement ────────────────────────────────

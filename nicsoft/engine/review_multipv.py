@@ -29,7 +29,7 @@ Issue #423 — `seed()` : la passe 2 de l'analyse automatique (approfondit à
 depth=22 les coups qui perdent au moins un pion, voir
 EngineAnalysisMixin.analyser_partie) alimente directement le cache de ce
 service avec son propre résultat, pour qu'une position déjà approfondie
-ne soit jamais recalculée à DEPTH (18, plus faible) par une demande
+ne soit jamais recalculée à DEPTH (12, plus faible) par une demande
 ultérieure de flèches sur cette même position — même règle #352 qu'entre
 marques et flèches : jamais deux profondeurs différentes pour un même
 coup.
