@@ -982,6 +982,17 @@ def on_telecharger_pgn_analyse(data):
 _analyse_lock = threading.Lock()
 _analyse_cancel_event = None
 
+# Issue #533 : l'approfondissement (passe 2) ne se lance plus tout seul
+# après la passe 1 — fil/cancel event séparés (`_approfondir_lock`/
+# `_approfondir_cancel_event`), déclenchés par `on_approfondir_analyse_pgn`
+# sur clic du bouton "🔍 Approfondir l'analyse". `_dernier_pass1` mémorise
+# les résultats de la dernière passe 1 complète (`on_analyser_pgn`) pour
+# que ce bouton n'ait jamais à la relancer — ignoré si son `gen` ne
+# correspond plus à la partie affichée (changement de partie entre-temps).
+_approfondir_lock = threading.Lock()
+_approfondir_cancel_event = None
+_dernier_pass1 = None
+
 
 def _review_lines_pending() -> bool:
     """True si le service de lignes à la demande (#335) a une requête en
@@ -994,9 +1005,130 @@ def _review_lines_pending() -> bool:
     return service.has_pending() if service is not None else False
 
 
+def _make_analyse_callback(gen, etat, cancel_event):
+    """Callback(idx, total, res) partagé par la passe 1 automatique
+    (`on_analyser_pgn`, résultats toujours `res["pass"] == 1`) et la passe
+    2 sur demande (`on_approfondir_analyse_pgn`, bouton "🔍 Approfondir
+    l'analyse", résultats toujours `res["pass"] == 2` — issue #533, ne se
+    lance plus automatiquement après la passe 1). `etat` : dict mutable de
+    l'appelant pour suivre sa progression propre (pass1_termine pour la
+    passe 1, approfondir_total/approfondir_faits pour la passe 2)."""
+    import chess
+    import time
+
+    def callback(idx, total, res):
+        if cancel_event.is_set():
+            return
+        # Priorité aux lignes à la demande (#335, point 6 de #342) : une
+        # courte pause coopérative entre deux coups si une requête de
+        # ligne attend, pour ne jamais retarder les flèches/la barre
+        # d'évaluation que l'utilisateur regarde.
+        if _review_lines_pending():
+            time.sleep(0.2)
+        if res.get("pass") == 2:
+            # Approfondissement (issue #423, point 2) : remplace
+            # entièrement le coup côté client (marque/éval/perte/flèches/
+            # ligne punitive), jamais un mélange de deux profondeurs pour
+            # un même coup (#352). Les flèches de CETTE position, si
+            # l'utilisateur y navigue ensuite, doivent elles aussi venir
+            # de cette même recherche plus profonde plutôt que d'un
+            # recalcul à REVIEW_DEPTH — injectées directement dans le
+            # cache du service de lignes à la demande (#335), jamais
+            # construit comme effet de bord s'il n'existe pas encore
+            # (personne n'a alors browsé de position pendant cette
+            # analyse).
+            if _review_multipv_service is not None and res.get("lines"):
+                try:
+                    # Copie : ReviewMultiPVService.seed() convertit cp/mate
+                    # en point de vue Blancs EN PLACE dans les dicts qu'on
+                    # lui passe (_format_lines) — lui donner res["lines"]
+                    # directement les mutait avant l'émission ci-dessous,
+                    # qui doit rester au point de vue du camp au trait
+                    # (reconverti plus tard par build_review_pgn) : une
+                    # position des Noirs se retrouvait reconvertie deux
+                    # fois, donc avec un signe inversé dans le PGN
+                    # téléchargé (issue #426).
+                    _review_multipv_service.seed(
+                        res["fen_avant_coup"], chess.Board(res["fen_avant_coup"]),
+                        [dict(line) for line in res["lines"]],
+                    )
+                except Exception as e:
+                    logger.debug(f"[ANALYSE] seed review_multipv échoué (coup {idx}) : {e}")
+            etat["approfondir_total"]  = res["refine_total"]
+            etat["approfondir_faits"] += 1
+            logger.debug(
+                f"[ANALYSE] approfondissement {etat['approfondir_faits']}/"
+                f"{res['refine_total']} (coup {idx+1}): {res['qualite']}"
+            )
+            socketio.emit("analyse_approfondissement_coup", {
+                "index":           idx,
+                "refine_index":    res["refine_index"],
+                "refine_total":    res["refine_total"],
+                "qualite":         res["qualite"],
+                "delta_cp":        res["delta_cp"],
+                # Issue #431 : vrai si ce coup fait perdre un mat forcé que
+                # la position avait avant lui — le texte de qualité écrit
+                # alors "mat perdu" plutôt qu'un nombre (voir
+                # qualiteAnnotation(), app.js).
+                "mate_lost":       res.get("mate_lost", False),
+                "best_move":       res["best_move"],
+                "punishment_line": res.get("punishment_line", []),
+                "fen_avant_coup":  res.get("fen_avant_coup", ""),
+                "eval_cp":         res.get("eval_cp"),
+                "eval_mate":       res.get("eval_mate"),
+                # Issue #424 : lignes brutes de cette même recherche
+                # (depth=22) — permet au PGN d'analyse d'écrire les
+                # variantes de ce coup fautif à la profondeur la plus
+                # profonde disponible, sans second appel moteur.
+                "lines":           res.get("lines", []),
+                "gen":             gen,
+            })
+            if etat["approfondir_faits"] == etat["approfondir_total"]:
+                socketio.emit("analyse_approfondissement_terminee", {
+                    "total": etat["approfondir_total"], "gen": gen,
+                })
+            return
+        logger.debug(f"[ANALYSE] coup {idx+1}/{total}: {res['qualite']}")
+        socketio.emit("analyse_coup", {
+            "index":           idx,
+            "total":           total,
+            "qualite":         res["qualite"],
+            "delta_cp":        res["delta_cp"],
+            # Issue #431 : voir commentaire équivalent dans
+            # analyse_approfondissement_coup ci-dessus.
+            "mate_lost":       res.get("mate_lost", False),
+            "best_move":       res["best_move"],
+            "punishment_line": res.get("punishment_line", []),
+            "fen_avant_coup":  res.get("fen_avant_coup", ""),
+            # Issue #421, point 3 : évaluation après ce coup, point de vue
+            # des Blancs — None si ce coup précis n'a pas pu être évalué
+            # (jamais devinée côté navigateur).
+            "eval_cp":         res.get("eval_cp"),
+            "eval_mate":       res.get("eval_mate"),
+            # Issue #424 : lignes brutes de get_multipv() pour la position
+            # AVANT ce coup (même recherche que la marque, jamais un
+            # second appel) — remplacées par celles de la passe 2
+            # (profondeur 22) si ce coup est approfondi ensuite (bouton
+            # "🔍 Approfondir l'analyse", issue #533), voir
+            # analyse_approfondissement_coup ci-dessus.
+            "lines":           res.get("lines", []),
+            "gen":             gen,
+        })
+        if idx == total - 1:
+            etat["pass1_termine"] = True
+            socketio.emit("analyse_terminee", {"total": total, "gen": gen})
+    return callback
+
+
 @socketio.on("analyser_pgn")
 def on_analyser_pgn(data):
-    """Reçoit une liste de coups UCI et les analyse via EngineManager.
+    """Reçoit une liste de coups UCI et les analyse via EngineManager —
+    passe 1 seule (REVIEW_DEPTH), désormais toujours `faire_passe2=False`
+    (issue #533) : l'approfondissement (passe 2) ne se lance plus tout
+    seul à la suite, seulement sur clic du bouton "🔍 Approfondir
+    l'analyse" (voir on_approfondir_analyse_pgn ci-dessous), qui réutilise
+    les résultats mis en cache ici (`_dernier_pass1`) plutôt que de
+    relancer la passe 1.
 
     Jamais pendant une partie Lichess en cours (issue #342, point 4) : en
     plus de la garantie architecturale (l'écran d'analyse, donc ce calcul,
@@ -1006,9 +1138,7 @@ def on_analyser_pgn(data):
     toute demande hors de l'état serveur `game_over` (celui de l'écran
     d'analyse) — défense en profondeur, en plus de l'appel client qui ne
     peut en pratique survenir que depuis cet écran."""
-    import chess
     import json
-    import time
     from nicsoft.engine.engine_manager import EngineManager, analysis_engine_options, find_stockfish
 
     if SKIP_AUTO_ANALYSE:
@@ -1025,6 +1155,7 @@ def on_analyser_pgn(data):
     moves_uci  = data.get("moves", [])
     engine_elo = data.get("engine_elo", 1500)
     gen        = data.get("gen")
+    seq_moves  = data.get("seq_moves", 3)
 
     # Lire le chemin moteur depuis config.json
     cfg_path = DATA_DIR / "config.json"
@@ -1048,141 +1179,42 @@ def on_analyser_pgn(data):
         _analyse_cancel_event = cancel_event
 
     def run():
-        global _analyse_cancel_event
+        global _analyse_cancel_event, _dernier_pass1
         total = len(moves_uci)
         manager = None
-        # Issue #423 : la passe 1 (toute la partie) émet "analyse_terminee"
-        # dès qu'elle est complète, SANS attendre la passe 2
-        # (approfondissement des coups qui perdent au moins un pion) —
-        # `etat["pass1_termine"]` évite de ré-émettre cet événement une
-        # seconde fois une fois `manager.analyser_partie()` revenu (passe 2
-        # incluse) ou en cas d'exception survenue après coup, pendant la
-        # passe 2 (dont l'échec ne doit alors jamais remonter comme une
-        # erreur — les résultats de la passe 1 restent valables).
-        etat = {"pass1_termine": False, "approfondir_total": 0, "approfondir_faits": 0}
+        etat = {"pass1_termine": False}
         try:
             manager = EngineManager(
                 engine_path, engine_elo=engine_elo, analyse_active=True,
                 engine_options=analysis_engine_options(),
             )
-            seq_moves = data.get("seq_moves", 3)
-            def callback(idx, total, res):
-                if cancel_event.is_set():
-                    return
-                # Priorité aux lignes à la demande (#335, point 6 de #342) :
-                # une courte pause coopérative entre deux coups si une
-                # requête de ligne attend, pour ne jamais retarder les
-                # flèches/la barre d'évaluation que l'utilisateur regarde.
-                if _review_lines_pending():
-                    time.sleep(0.2)
-                if res.get("pass") == 2:
-                    # Approfondissement (issue #423, point 2) : remplace
-                    # entièrement le coup côté client (marque/éval/perte/
-                    # flèches/ligne punitive), jamais un mélange de deux
-                    # profondeurs pour un même coup (#352). Les flèches de
-                    # CETTE position, si l'utilisateur y navigue ensuite,
-                    # doivent elles aussi venir de cette même recherche
-                    # plus profonde plutôt que d'un recalcul à REVIEW_DEPTH
-                    # — injectées directement dans le cache du service de
-                    # lignes à la demande (#335), jamais construit comme
-                    # effet de bord s'il n'existe pas encore (personne n'a
-                    # alors browsé de position pendant cette analyse).
-                    if _review_multipv_service is not None and res.get("lines"):
-                        try:
-                            # Copie : ReviewMultiPVService.seed() convertit
-                            # cp/mate en point de vue Blancs EN PLACE dans
-                            # les dicts qu'on lui passe (_format_lines) — lui
-                            # donner res["lines"] directement les mutait
-                            # avant l'émission ci-dessous, qui doit rester au
-                            # point de vue du camp au trait (reconverti plus
-                            # tard par build_review_pgn) : une position des
-                            # Noirs se retrouvait reconvertie deux fois, donc
-                            # avec un signe inversé dans le PGN téléchargé
-                            # (issue #426).
-                            _review_multipv_service.seed(
-                                res["fen_avant_coup"], chess.Board(res["fen_avant_coup"]),
-                                [dict(line) for line in res["lines"]],
-                            )
-                        except Exception as e:
-                            logger.debug(f"[ANALYSE] seed review_multipv échoué (coup {idx}) : {e}")
-                    etat["approfondir_total"]  = res["refine_total"]
-                    etat["approfondir_faits"] += 1
-                    logger.debug(
-                        f"[ANALYSE] approfondissement {etat['approfondir_faits']}/"
-                        f"{res['refine_total']} (coup {idx+1}): {res['qualite']}"
-                    )
-                    socketio.emit("analyse_approfondissement_coup", {
-                        "index":           idx,
-                        "refine_index":    res["refine_index"],
-                        "refine_total":    res["refine_total"],
-                        "qualite":         res["qualite"],
-                        "delta_cp":        res["delta_cp"],
-                        # Issue #431 : vrai si ce coup fait perdre un mat
-                        # forcé que la position avait avant lui — le texte
-                        # de qualité écrit alors "mat perdu" plutôt qu'un
-                        # nombre (voir qualiteAnnotation(), app.js).
-                        "mate_lost":       res.get("mate_lost", False),
-                        "best_move":       res["best_move"],
-                        "punishment_line": res.get("punishment_line", []),
-                        "fen_avant_coup":  res.get("fen_avant_coup", ""),
-                        "eval_cp":         res.get("eval_cp"),
-                        "eval_mate":       res.get("eval_mate"),
-                        # Issue #424 : lignes brutes de cette même recherche
-                        # (depth=22) — permet au PGN d'analyse d'écrire les
-                        # variantes de ce coup fautif à la profondeur la plus
-                        # profonde disponible, sans second appel moteur.
-                        "lines":           res.get("lines", []),
-                        "gen":             gen,
-                    })
-                    if etat["approfondir_faits"] == etat["approfondir_total"]:
-                        socketio.emit("analyse_approfondissement_terminee", {
-                            "total": etat["approfondir_total"], "gen": gen,
-                        })
-                    return
-                logger.debug(f"[ANALYSE] coup {idx+1}/{total}: {res['qualite']}")
-                socketio.emit("analyse_coup", {
-                    "index":           idx,
-                    "total":           total,
-                    "qualite":         res["qualite"],
-                    "delta_cp":        res["delta_cp"],
-                    # Issue #431 : voir commentaire équivalent dans
-                    # analyse_approfondissement_coup ci-dessus.
-                    "mate_lost":       res.get("mate_lost", False),
-                    "best_move":       res["best_move"],
-                    "punishment_line": res.get("punishment_line", []),
-                    "fen_avant_coup":  res.get("fen_avant_coup", ""),
-                    # Issue #421, point 3 : évaluation après ce coup, point
-                    # de vue des Blancs — None si ce coup précis n'a pas pu
-                    # être évalué (jamais devinée côté navigateur).
-                    "eval_cp":         res.get("eval_cp"),
-                    "eval_mate":       res.get("eval_mate"),
-                    # Issue #424 : lignes brutes de get_multipv() pour la
-                    # position AVANT ce coup (même recherche que la marque,
-                    # jamais un second appel) — remplacées par celles de la
-                    # passe 2 (profondeur 22) si ce coup est approfondi
-                    # ensuite, voir analyse_approfondissement_coup ci-dessus.
-                    "lines":           res.get("lines", []),
-                    "gen":             gen,
-                })
-                if idx == total - 1:
-                    etat["pass1_termine"] = True
-                    socketio.emit("analyse_terminee", {"total": total, "gen": gen})
-            manager.analyser_partie(
+            callback = _make_analyse_callback(gen, etat, cancel_event)
+            resultats = manager.analyser_partie(
                 moves_uci, callback=callback, seq_moves=seq_moves,
                 should_continue=lambda: not cancel_event.is_set(),
+                faire_passe2=False,
             )
             # Une analyse annulée en cours de route est incomplète — ne
-            # jamais l'annoncer comme terminée (issue #342, point 5).
+            # jamais l'annoncer comme terminée (issue #342, point 5), ni
+            # mettre en cache ses résultats (le bouton "Approfondir"
+            # n'aurait alors rien de fiable à approfondir).
+            if cancel_event.is_set():
+                return
             # Repli pour une partie vide (aucun coup, jamais de callback) :
             # sans ce repli, "analyse_terminee" ne serait jamais émis.
-            if not cancel_event.is_set() and not etat["pass1_termine"]:
+            if not etat["pass1_termine"]:
                 socketio.emit("analyse_terminee", {"total": total, "gen": gen})
+            # Issue #533 : mémorisé pour le bouton "🔍 Approfondir
+            # l'analyse" (on_approfondir_analyse_pgn ci-dessous), qui ne
+            # relance jamais la passe 1 pour obtenir ces résultats.
+            with _analyse_lock:
+                _dernier_pass1 = {
+                    "gen": gen, "moves_uci": moves_uci, "resultats": resultats,
+                    "seq_moves": seq_moves,
+                    "engine_path": engine_path, "engine_elo": engine_elo,
+                }
         except Exception as e:
             logger.error(f"Erreur analyse PGN: {e}", exc_info=True)
-            # Une exception survenue PENDANT la passe 2 (après que la passe
-            # 1 a déjà été annoncée terminée) ne doit jamais remonter comme
-            # une erreur de l'analyse : les résultats de la passe 1 restent
-            # valables et affichés (issue #423, point 2).
             if not cancel_event.is_set() and not etat["pass1_termine"]:
                 socketio.emit("analyse_terminee", {"total": total, "error": str(e), "gen": gen})
         finally:
@@ -1195,15 +1227,92 @@ def on_analyser_pgn(data):
     threading.Thread(target=run, daemon=True).start()
 
 
+@socketio.on("approfondir_analyse_pgn")
+def on_approfondir_analyse_pgn(data):
+    """Issue #533 — passe 2 (approfondissement, profondeur
+    REVIEW_DEPTH_PASS2) lancée uniquement ici, sur clic du bouton "🔍
+    Approfondir l'analyse" de l'écran d'analyse : ne se déclenche plus
+    automatiquement à la fin de la passe 1 (voir on_analyser_pgn,
+    faire_passe2=False). Réutilise les résultats de la passe 1 déjà
+    calculés, mis en cache dans `_dernier_pass1` par on_analyser_pgn —
+    jamais recalculés. Ignorée en silence si son `gen` ne correspond plus
+    à la dernière passe 1 en cache (partie changée entre-temps côté
+    client) ou si rien n'est en cache (ex. partie vide, ou demande reçue
+    avant toute analyse)."""
+    from nicsoft.engine.engine_manager import EngineManager, analysis_engine_options
+
+    if SKIP_AUTO_ANALYSE:
+        logger.info("[WEB] approfondir_analyse_pgn ignoré (ALCHESS_SKIP_AUTO_ANALYSE=1)")
+        return
+
+    if _app_state != "game_over":
+        logger.warning(
+            f"[WEB] approfondir_analyse_pgn refusé hors écran d'analyse (_app_state={_app_state!r})"
+        )
+        return
+
+    gen = data.get("gen")
+    with _analyse_lock:
+        cache = _dernier_pass1
+    if cache is None or cache.get("gen") != gen:
+        logger.info("[WEB] approfondir_analyse_pgn ignoré : aucun résultat de passe 1 en cache pour ce gen")
+        return
+
+    moves_uci   = cache["moves_uci"]
+    resultats   = cache["resultats"]
+    seq_moves   = cache["seq_moves"]
+    engine_path = cache["engine_path"]
+    engine_elo  = cache["engine_elo"]
+
+    global _approfondir_cancel_event
+    cancel_event = threading.Event()
+    with _approfondir_lock:
+        if _approfondir_cancel_event is not None:
+            _approfondir_cancel_event.set()  # approfondissement précédent (autre partie) : on l'arrête
+        _approfondir_cancel_event = cancel_event
+
+    def run():
+        global _approfondir_cancel_event
+        manager = None
+        etat = {"approfondir_total": 0, "approfondir_faits": 0}
+        try:
+            manager = EngineManager(
+                engine_path, engine_elo=engine_elo, analyse_active=True,
+                engine_options=analysis_engine_options(),
+            )
+            callback = _make_analyse_callback(gen, etat, cancel_event)
+            manager.approfondir_partie(
+                moves_uci, resultats, callback=callback, seq_moves=seq_moves,
+                should_continue=lambda: not cancel_event.is_set(),
+            )
+        except Exception as e:
+            logger.error(f"Erreur approfondissement PGN: {e}", exc_info=True)
+        finally:
+            if manager:
+                manager.quit()
+            with _approfondir_lock:
+                if _approfondir_cancel_event is cancel_event:
+                    _approfondir_cancel_event = None
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 @socketio.on("annuler_analyse_pgn")
 def on_annuler_analyse_pgn(_data):
-    """Arrête proprement l'analyse complète automatique en cours (issue
-    #342, point 5) — changement de partie, sortie de l'écran d'analyse ou
-    retour au menu. Le fil `run()` ci-dessus ferme le moteur (manager.quit())
-    dès qu'il détecte l'annulation, sans attendre la fin de la partie."""
+    """Arrête proprement l'analyse automatique en cours (issue #342,
+    point 5) — changement de partie, sortie de l'écran d'analyse ou
+    retour au menu. Le fil `run()` d'on_analyser_pgn ci-dessus ferme le
+    moteur (manager.quit()) dès qu'il détecte l'annulation, sans attendre
+    la fin de la partie. Issue #533 : arrête aussi, de la même façon, un
+    approfondissement (passe 2) en cours — sinon, quitter la partie
+    pendant son calcul le laisserait tourner en arrière-plan alors que le
+    bouton qui l'a lancé a disparu de l'écran."""
     with _analyse_lock:
         if _analyse_cancel_event is not None:
             _analyse_cancel_event.set()
+    with _approfondir_lock:
+        if _approfondir_cancel_event is not None:
+            _approfondir_cancel_event.set()
 
 # Service de calcul à la demande des 3 meilleures lignes + préchargement
 # (issue #335) — un seul moteur réutilisé pour tout l'écran d'analyse,

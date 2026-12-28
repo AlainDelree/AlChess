@@ -45,7 +45,7 @@ class _FakeEngineManager:
         self.moves_seen = []
         _FakeEngineManager.instances.append(self)
 
-    def analyser_partie(self, moves_uci, callback=None, seq_moves=3, should_continue=None):
+    def analyser_partie(self, moves_uci, callback=None, seq_moves=3, should_continue=None, faire_passe2=True):
         resultats = []
         for idx, uci in enumerate(moves_uci):
             if should_continue is not None and not should_continue():
@@ -184,7 +184,7 @@ def test_annulation_arrete_avant_la_fin_et_ferme_le_moteur(monkeypatch):
     client -> annuler_analyse_pgn)."""
 
     class _CancellingEngineManager(_FakeEngineManager):
-        def analyser_partie(self, moves_uci, callback=None, seq_moves=3, should_continue=None):
+        def analyser_partie(self, moves_uci, callback=None, seq_moves=3, should_continue=None, faire_passe2=True):
             resultats = []
             for idx, uci in enumerate(moves_uci):
                 if should_continue is not None and not should_continue():

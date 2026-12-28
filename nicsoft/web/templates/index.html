@@ -1248,6 +1248,17 @@
           </div>
           <span id="review-analyse-progress-text" class="game-gameover-analyse-progress-text"></span>
         </div>
+        <!-- Approfondissement sur demande (issue #533) : proposé une fois
+             la passe 1 terminée, seulement s'il reste des coups à
+             approfondir — inactif pendant son calcul, disparaît une fois
+             fait. Message fixe (pas un toast) pour prévenir d'un calcul
+             pouvant durer jusqu'à 10 minutes. -->
+        <div id="review-approfondir-row" class="game-gameover-hidden-init">
+          <button class="btn btn-best game-gameover-btn-mb0" id="btn-approfondir-analyse"
+            data-action="approfondir_analyse" data-i18n="game.review.approfondir_btn">🔍 Approfondir l'analyse</button>
+          <div id="review-approfondir-warning" class="game-gameover-approfondir-warning" style="display:none;"
+            data-i18n="game.review.approfondir_attente">Ce calcul peut prendre jusqu'à 10 minutes — c'est normal, l'application n'est pas bloquée.</div>
+        </div>
         <!-- Coup actuel centré, grand -->
         <div id="review-move-san" class="game-gameover-move-san"></div>
         <!-- Meilleur coup : place toujours réservée (grisé si indisponible) pour que la

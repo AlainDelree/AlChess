@@ -2359,6 +2359,11 @@
 .game-gameover-analyse-progress-track { flex: 1; height: 0.25rem; border-radius: 0.125rem; background: #d8e0e8; overflow: hidden; }
 .game-gameover-analyse-progress-fill { height: 100%; width: 0%; background: #e94560; transition: width 0.2s; }
 .game-gameover-analyse-progress-text { font-size: 0.68rem; color: #3a5a7a; white-space: nowrap; min-width: 0; }
+/* Approfondissement sur demande (issue #533) — bouton compact (pleine
+   largeur de la colonne, comme les autres boutons d'action de ce panneau,
+   jamais plus large) ; message fixe affiché seulement pendant le calcul,
+   jamais un toast (doit rester visible tout le temps du calcul). */
+.game-gameover-approfondir-warning { font-size: 0.72rem; color: #3a5a7a; font-style: italic; margin-top: 0.25rem; text-align: center; }
 .game-gameover-best-move-row { margin-bottom: 0.5rem; }
 .game-gameover-best-move-btn { width: 100%; margin-bottom: 0; }
 .game-gameover-best-move-san { text-align: center; font-size: 0.9rem; color: #3a5a7a; margin-top: 0.375rem; }

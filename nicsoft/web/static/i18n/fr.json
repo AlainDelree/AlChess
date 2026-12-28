@@ -139,6 +139,8 @@
   "game.label.fleches_afficher": "Afficher les flèches",
   "game.label.calcul_en_cours": "Calcul…",
   "game.review.approfondissement_pct": "🔎 Approfondissement... {pct}%",
+  "game.review.approfondir_btn": "🔍 Approfondir l'analyse",
+  "game.review.approfondir_attente": "Ce calcul peut prendre jusqu'à 10 minutes — c'est normal, l'application n'est pas bloquée.",
   "game.label.fleches_indisponibles": "Lignes indisponibles (moteur introuvable ?)",
   "game.label.fleches_mat": "Échec et mat",
   "game.label.fleches_pat": "Pat",

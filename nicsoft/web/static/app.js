@@ -595,6 +595,9 @@ document.addEventListener("click", (e) => {
     case "vider_analyse":
       _viderAnalyse();
       break;
+    case "approfondir_analyse":
+      approfondirAnalyse();
+      break;
     case "outils_trigger_pgn_input":
       document.getElementById("outils-pgn-input").click();
       break;

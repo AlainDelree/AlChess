@@ -139,6 +139,8 @@
   "game.label.fleches_afficher": "Pfeile anzeigen",
   "game.label.calcul_en_cours": "Berechnung…",
   "game.review.approfondissement_pct": "🔎 Vertiefung... {pct}%",
+  "game.review.approfondir_btn": "🔍 Analyse vertiefen",
+  "game.review.approfondir_attente": "Das kann bis zu 10 Minuten dauern — das ist normal, die Anwendung hängt nicht.",
   "game.label.fleches_indisponibles": "Linien nicht verfügbar (Engine nicht gefunden?)",
   "game.label.fleches_mat": "Schachmatt",
   "game.label.fleches_pat": "Patt",

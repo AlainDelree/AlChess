@@ -101,13 +101,31 @@ def test_seed_sur_une_copie_laisse_loriginal_intact():
 class _FakeEngineManagerApprofondiNoir:
     """Simule un coup fautif des Noirs approfondi en passe 2 — aucun vrai
     moteur. "lines" brutes, point de vue du camp au trait (Noir ici),
-    comme le ferait réellement EngineAnalysisMixin.get_multipv()."""
+    comme le ferait réellement EngineAnalysisMixin.get_multipv(). Issue
+    #533 : la passe 2 n'est plus produite par analyser_partie() (passe 1
+    seule désormais, faire_passe2=False) mais par approfondir_partie(),
+    appelée séparément par on_approfondir_analyse_pgn."""
 
     def __init__(self, engine_path, engine_elo=1500, analyse_active=True, engine_options=None):
         pass
 
-    def analyser_partie(self, moves_uci, callback=None, seq_moves=3, should_continue=None):
+    def analyser_partie(self, moves_uci, callback=None, seq_moves=3, should_continue=None, faire_passe2=True):
         res = {
+            "qualite": "erreur", "delta_cp": 220, "best_move": "c7c5",
+            "punishment_line": [], "fen_avant_coup": _FEN_APRES_E4,
+            "eval_cp": -530, "eval_mate": None, "pass": 1,
+            "lines": [
+                {"move": "c7c5", "cp": 530, "mate": None, "pv": ["c7c5"]},
+                {"move": "g8f6", "cp": 480, "mate": None, "pv": ["g8f6"]},
+            ],
+        }
+        resultats = [res]
+        if callback:
+            callback(0, len(moves_uci), res)
+        return resultats
+
+    def approfondir_partie(self, moves_uci, resultats, callback=None, seq_moves=3, should_continue=None):
+        res2 = {
             "qualite": "erreur", "delta_cp": 220, "best_move": "c7c5",
             "punishment_line": [], "fen_avant_coup": _FEN_APRES_E4,
             "eval_cp": -530, "eval_mate": None, "pass": 2,
@@ -118,7 +136,8 @@ class _FakeEngineManagerApprofondiNoir:
             ],
         }
         if callback:
-            callback(0, len(moves_uci), res)
+            callback(0, len(moves_uci), res2)
+        return resultats
 
     def quit(self):
         pass
@@ -135,6 +154,8 @@ class _ImmediateThread:
 @pytest.fixture
 def _server_env(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "_analyse_cancel_event", None)
+    monkeypatch.setattr(server, "_approfondir_cancel_event", None)
+    monkeypatch.setattr(server, "_dernier_pass1", None)
     monkeypatch.setattr(server, "SKIP_AUTO_ANALYSE", False)
     monkeypatch.setattr(server, "_app_state", "game_over")
     # Issue #426 : contrairement à test_issue424_server_pgn_analyse.py
@@ -155,6 +176,7 @@ def _server_env(monkeypatch, tmp_path):
 def test_approfondissement_noir_emet_des_lignes_non_contaminees(_server_env):
     events = _server_env
     server.on_analyser_pgn({"moves": ["e7e5"], "gen": 1})
+    server.on_approfondir_analyse_pgn({"gen": 1})
 
     approf = dict(next(d for n, d in events if n == "analyse_approfondissement_coup"))
     # Jamais déjà reconverties point de vue Blancs ici : build_review_pgn()
@@ -172,6 +194,7 @@ def test_approfondissement_noir_alimente_quand_meme_le_cache_des_fleches(_server
     lui passe désormais une copie plutôt que res["lines"] directement."""
     events = _server_env
     server.on_analyser_pgn({"moves": ["e7e5"], "gen": 1})
+    server.on_approfondir_analyse_pgn({"gen": 1})
 
     cached = server._review_multipv_service.get_cached(_FEN_APRES_E4)
     assert cached is not None
@@ -187,6 +210,7 @@ def test_approfondissement_noir_telecharge_avec_le_bon_signe(_server_env):
     téléchargé — résultat attendu explicite de l'issue #426."""
     events = _server_env
     server.on_analyser_pgn({"moves": ["e7e5"], "gen": 1})
+    server.on_approfondir_analyse_pgn({"gen": 1})
     approf = dict(next(d for n, d in events if n == "analyse_approfondissement_coup"))
 
     pgn = build_review_pgn({}, [

@@ -159,6 +159,20 @@ l'écran. Scénario "analyse" : le panneau IA (`#analyse-llm-toggle`/
 `#analyse-llm-drawer`, `analyseLlmToggle`) a disparu avec le bouton et le
 tiroir — plus rien à ouvrir/fermer à cette étape du scénario.
 
+Issue #533 : l'approfondissement (passe 2) ne se lance plus tout seul à la
+suite de la passe 1 — un bouton dédié ("🔍 Approfondir l'analyse",
+`#btn-approfondir-analyse`) le lance désormais sur demande. Extension du
+scénario "review" (`_open_review_onglets`) : simule (évènements socket.io,
+même procédé que `_declencher_evenement_socket_client` ci-dessous, jamais
+un vrai moteur — ALCHESS_SKIP_AUTO_ANALYSE=1 sur ce serveur de test) une
+passe 1 complète avec un coup perdant au moins un pion pour faire
+apparaître le bouton, le clique (message fixe d'attente visible pendant le
+calcul), puis simule la fin de l'approfondissement (le bouton disparaît).
+Non-régression détaillée (apparition seulement s'il y a des coups à
+approfondir, annulation en quittant la partie en cours de calcul, etc.) :
+test_issue423_approfondissement_e2e.py — ce fichier-ci ne vérifie que
+l'ABSENCE d'erreur JS pendant ces nouveaux échanges.
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -640,6 +654,37 @@ def _open_review_onglets(page):
     page.locator("#analyse-tab-alchess-btn").click()
     page.wait_for_selector("#analyse-tab-alchess-content", state="visible", timeout=5000)
     page.wait_for_selector("#analyse-tab-library-content", state="hidden", timeout=5000)
+
+    # Issue #533 : bouton "🔍 Approfondir l'analyse" — simule (événements
+    # socket.io, jamais un vrai moteur, ALCHESS_SKIP_AUTO_ANALYSE=1 sur ce
+    # serveur de test) une passe 1 complète avec un coup perdant au moins
+    # un pion, pour faire apparaître le bouton, le cliquer (inactif
+    # pendant le calcul, message fixe d'attente visible), puis simuler la
+    # fin de l'approfondissement (le bouton disparaît alors).
+    gen = page.evaluate("() => _analyseGen")
+    total = page.evaluate("() => reviewMoves.length")
+    for idx in range(total):
+        _declencher_evenement_socket_client(page, "analyse_coup", {
+            "index": idx, "total": total,
+            "qualite": "erreur" if idx == 0 else "bon",
+            "delta_cp": 150 if idx == 0 else 0,
+            "best_move": None, "punishment_line": [], "fen_avant_coup": "", "gen": gen,
+        })
+    _declencher_evenement_socket_client(page, "analyse_terminee", {"total": total, "gen": gen})
+    page.wait_for_selector("#btn-approfondir-analyse", state="visible", timeout=5000)
+    page.wait_for_selector("#review-approfondir-warning", state="hidden", timeout=5000)
+
+    page.locator("#btn-approfondir-analyse").click()
+    page.wait_for_function("() => _approfondirActive === true", timeout=5000)
+    page.wait_for_selector("#review-approfondir-warning", state="visible", timeout=5000)
+
+    _declencher_evenement_socket_client(page, "analyse_approfondissement_coup", {
+        "index": 0, "refine_index": 0, "refine_total": 1,
+        "qualite": "erreur", "delta_cp": 150, "best_move": None,
+        "punishment_line": [], "fen_avant_coup": "", "eval_cp": None, "eval_mate": None, "gen": gen,
+    })
+    _declencher_evenement_socket_client(page, "analyse_approfondissement_terminee", {"total": 1, "gen": gen})
+    page.wait_for_selector("#btn-approfondir-analyse", state="hidden", timeout=5000)
 
     # Enlever la partie chargée (vider_analyse), puis retour au menu
     # (back_menu) — état de départ restauré.

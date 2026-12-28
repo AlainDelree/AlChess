@@ -139,6 +139,8 @@
   "game.label.fleches_afficher": "Show arrows",
   "game.label.calcul_en_cours": "Calculating…",
   "game.review.approfondissement_pct": "🔎 Deepening... {pct}%",
+  "game.review.approfondir_btn": "🔍 Deepen the analysis",
+  "game.review.approfondir_attente": "This can take up to 10 minutes — that's normal, the app isn't stuck.",
   "game.label.fleches_indisponibles": "Lines unavailable (engine not found?)",
   "game.label.fleches_mat": "Checkmate",
   "game.label.fleches_pat": "Stalemate",

@@ -27,18 +27,25 @@ class _FakeEngineManager:
         ]
         self.pass2 = []
 
-    def analyser_partie(self, moves_uci, callback=None, seq_moves=3, should_continue=None):
+    def analyser_partie(self, moves_uci, callback=None, seq_moves=3, should_continue=None, faire_passe2=True):
         total = len(moves_uci)
+        resultats = []
         for idx, res in enumerate(self.pass1[:total]):
             if should_continue is not None and not should_continue():
-                return
+                return resultats
+            resultats.append(res)
             if callback:
                 callback(idx, total, res)
+        return resultats
+
+    def approfondir_partie(self, moves_uci, resultats, callback=None, seq_moves=3, should_continue=None):
+        total = len(moves_uci)
         for idx, res in self.pass2:
             if should_continue is not None and not should_continue():
-                return
+                return resultats
             if callback:
                 callback(idx, total, res)
+        return resultats
 
     def quit(self):
         pass
@@ -56,6 +63,8 @@ class _ImmediateThread:
 def _reset(monkeypatch, tmp_path):
     _FakeEngineManager.instances.clear()
     monkeypatch.setattr(server, "_analyse_cancel_event", None)
+    monkeypatch.setattr(server, "_approfondir_cancel_event", None)
+    monkeypatch.setattr(server, "_dernier_pass1", None)
     monkeypatch.setattr(server, "SKIP_AUTO_ANALYSE", False)
     monkeypatch.setattr(server, "_app_state", "game_over")
     monkeypatch.setattr(server, "_review_multipv_service", None)
@@ -107,6 +116,7 @@ def test_approfondissement_transmet_les_lignes_brutes(monkeypatch):
     events = _emitted(monkeypatch)
 
     server.on_analyser_pgn({"moves": ["e2e4"], "gen": 1})
+    server.on_approfondir_analyse_pgn({"gen": 1})
 
     approf = dict(next(d for n, d in events if n == "analyse_approfondissement_coup"))
     assert approf["lines"] == [{"move": "d2d4", "cp": 10, "mate": None, "pv": ["d2d4", "d7d5"]}]

@@ -25,15 +25,70 @@ let _analyseGen            = 0;     // jeton envoyé/reçu — ignore les résul
 let _analyseActive         = false;
 let _analyseInProgressKey  = null;  // signature de la partie en cours d'analyse (anti-relance)
 
+// Issue #533 : approfondissement (passe 2) sur demande (bouton "🔍
+// Approfondir l'analyse") — ne se lance plus automatiquement à la suite
+// de la passe 1. `_approfondirReady` : vrai seulement après une VRAIE
+// passe 1 faite en session (reçue via "analyse_terminee", jamais pour un
+// PGN déjà annoté rechargé — ce chemin ne passe jamais par cet événement)
+// avec au moins un coup à approfondir ; pilote à lui seul l'affichage du
+// bouton. `_approfondirActive` : calcul en cours (bouton inactif, message
+// d'attente visible) ; repasse à false ET `_approfondirReady` à false une
+// fois l'approfondissement fait (le bouton disparaît alors).
+let _approfondirActive     = false;
+let _approfondirReady      = false;
+
 function _reviewGameKey(moves) {
   return moves.map(m => m.uci || "").join(",");
 }
 
+// Miroir de nicsoft/engine/move_quality.py::REVIEW_PASS2_SEUIL_CP — voir
+// aussi _REVIEW_PASS2_SEUIL_CP plus bas dans ce fichier (même valeur,
+// définie après son premier usage ici : référencée seulement à l'intérieur
+// d'une fonction, jamais évaluée avant que le script entier ait fini de
+// s'exécuter).
+function _reviewCoupsAApprofondir() {
+  return reviewMoves.filter(m => typeof m.delta_cp === "number" && m.delta_cp >= _REVIEW_PASS2_SEUIL_CP).length;
+}
+
+// Affiche/masque le bouton "🔍 Approfondir l'analyse" + son message fixe
+// d'attente — pilotés uniquement par _approfondirReady/_approfondirActive,
+// jamais recalculés depuis _isAnalysed (qui vaut aussi true pour un PGN
+// déjà annoté rechargé, sans passe 1 en cache côté serveur pour ce cas).
+function _reviewUpdateApprofondirButton() {
+  const row     = document.getElementById("review-approfondir-row");
+  const btn     = document.getElementById("btn-approfondir-analyse");
+  const warning = document.getElementById("review-approfondir-warning");
+  if (!row || !btn) return;
+  row.style.display     = _approfondirReady ? "block" : "none";
+  btn.disabled           = _approfondirActive;
+  if (warning) warning.style.display = _approfondirActive ? "block" : "none";
+}
+
+// Clic sur le bouton "🔍 Approfondir l'analyse" — lance la passe 2 sur les
+// résultats de passe 1 déjà en cache côté serveur (jamais une relance de
+// la passe 1, voir server.py::on_approfondir_analyse_pgn).
+function approfondirAnalyse() {
+  if (_approfondirActive || !_approfondirReady) return;
+  _approfondirActive = true;
+  _reviewSetDeepenProgress(0);
+  _reviewUpdateApprofondirButton();
+  socket.emit("approfondir_analyse_pgn", { gen: _analyseGen });
+}
+
 function _reviewAnnulerAnalyseEnCours() {
-  if (_analyseActive) socket.emit("annuler_analyse_pgn", { gen: _analyseGen });
+  if (_analyseActive || _approfondirActive) socket.emit("annuler_analyse_pgn", { gen: _analyseGen });
   _analyseActive        = false;
   _analyseInProgressKey = null;
   _reviewSetProgress(null);
+  // Issue #533 : une analyse arrêtée (changement de partie, retour menu,
+  // "Vider l'analyse") annule aussi un approfondissement en cours — sinon
+  // il tournerait en arrière-plan côté serveur alors que son bouton a
+  // disparu de cet écran ; reproposé au retour sur cette même partie (une
+  // nouvelle passe 1 la remettra à disposition).
+  _approfondirActive = false;
+  _approfondirReady  = false;
+  _reviewSetDeepenProgress(null);
+  _reviewUpdateApprofondirButton();
 }
 
 // `skip` : true pour ne jamais lancer d'analyse pour la partie qui vient
@@ -48,6 +103,19 @@ function _reviewMaybeAutoAnalyse(skip) {
   if (_analyseActive && _analyseInProgressKey !== key) {
     _reviewAnnulerAnalyseEnCours();
   }
+  // Issue #533 : chaque appel correspond à une partie fraîchement chargée
+  // (parsePgn) — jamais de bouton "Approfondir l'analyse"/avertissement
+  // hérités d'une autre partie, qu'un approfondissement y soit encore
+  // actif (annulé côté serveur) ou simplement proposé (prêt, jamais
+  // cliqué) : contrairement à _analyseActive/_analyseInProgressKey
+  // ci-dessus, _approfondirReady n'est JAMAIS remis à null après la fin
+  // de la passe 1 (il pilote l'affichage du bouton), donc une comparaison
+  // de clé ne le protégerait pas — remise à zéro inconditionnelle ici.
+  if (_approfondirActive) socket.emit("annuler_analyse_pgn", { gen: _analyseGen });
+  _approfondirActive = false;
+  _approfondirReady  = false;
+  _reviewSetDeepenProgress(null);
+  _reviewUpdateApprofondirButton();
   if (skip || !key || _isAnalysed) return;
   if (_analyseActive && _analyseInProgressKey === key) return;  // déjà en cours pour cette partie
   const sel = document.getElementById("rv-seq-moves");
@@ -1302,13 +1370,20 @@ socket.on("analyse_terminee", (data) => {
   _isAnalysed = true;
   _reviewSetProgress("done");
   _updateActionButtons();
+  // Issue #533 : propose le bouton "🔍 Approfondir l'analyse" seulement
+  // maintenant que la passe 1 est réellement complète pour CETTE partie,
+  // et seulement s'il reste des coups à approfondir.
+  _approfondirActive = false;
+  _approfondirReady  = _reviewCoupsAApprofondir() > 0;
+  _reviewUpdateApprofondirButton();
 });
 
 // Issue #423, passe 2 — émis seulement pour les coups perdant au moins un
-// pion à l'issue de la passe 1 (server.py::on_analyser_pgn) : remplace
+// pion à l'issue de la passe 1, désormais sur demande explicite (bouton
+// "🔍 Approfondir l'analyse", issue #533, server.py::on_approfondir_analyse_pgn
+// — plus jamais automatiquement à la suite de la passe 1) : remplace
 // entièrement l'entrée du coup (jamais un mélange marque/flèches à deux
-// profondeurs différentes, règle #352), arrivent APRÈS "analyse_terminee"
-// (passe 1), sans jamais le retarder.
+// profondeurs différentes, règle #352).
 socket.on("analyse_approfondissement_coup", (data) => {
   if (data.gen !== undefined && data.gen !== _analyseGen) return;
   if (reviewMoves[data.index]) {
@@ -1333,6 +1408,11 @@ socket.on("analyse_approfondissement_coup", (data) => {
 socket.on("analyse_approfondissement_terminee", (data) => {
   if (data.gen !== undefined && data.gen !== _analyseGen) return;
   _reviewSetDeepenProgress(null);
+  // Issue #533 : approfondissement fait — le bouton disparaît (jamais
+  // reproposé pour cette même partie tant qu'elle reste chargée).
+  _approfondirActive = false;
+  _approfondirReady  = false;
+  _reviewUpdateApprofondirButton();
 });
 
 // ── Séquence review ──────────────────────────────────────────────────────────
