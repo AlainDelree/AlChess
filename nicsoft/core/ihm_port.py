@@ -12,7 +12,32 @@ modules de jeu en test, en bibliothèque, etc.), un backend neutre
 (_NullBackend) répond sans effet de bord.
 """
 
+import os
 import queue
+import threading
+import time
+
+# Trace diagnostique optionnelle (issue #540) : si la variable d'env
+# ALCHESS_TRACE_BACKEND pointe un fichier, chaque bascule de backend et
+# chaque envoi d'événement y est journalisé (horodatage, fil, id du
+# backend ciblé) — sert à prouver QUEL fil/QUELLE session a réellement
+# émis un événement reçu par un backend différent (ex. sous pytest-xdist,
+# un fil d'arrière-plan de session non rejoint par un test). Inactif par
+# défaut (variable absente) : aucun coût, jamais utilisé en production.
+_TRACE_PATH = os.environ.get("ALCHESS_TRACE_BACKEND")
+
+
+def _trace(msg: str) -> None:
+    if not _TRACE_PATH:
+        return
+    try:
+        with open(_TRACE_PATH, "a") as f:
+            f.write(
+                f"{time.time():.6f} pid={os.getpid()} thread={threading.current_thread().name}:"
+                f"{threading.get_ident()} {msg}\n"
+            )
+    except Exception:
+        pass
 
 
 class _NullBackend:
@@ -72,11 +97,16 @@ def register_backend(backend) -> None:
     """Branché par nicsoft.web.alchess au démarrage — bascule le port vers
     l'implémentation Flask-SocketIO réelle."""
     global _backend
+    if _TRACE_PATH:
+        _trace(f"REGISTER old_backend={id(_backend)} new_backend={id(backend)}")
     _backend = backend
 
 
 def send_event(event_type: str, data: dict) -> None:
     """Envoie un événement de jeu au navigateur."""
+    if _TRACE_PATH:
+        fen = data.get("fen") if isinstance(data, dict) else None
+        _trace(f"SEND_EVENT backend={id(_backend)} type={event_type} fen={fen!r}")
     _backend.send_event(event_type, data)
 
 

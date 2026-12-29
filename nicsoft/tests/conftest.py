@@ -22,12 +22,15 @@ import os as _os
 import socket as _socket
 import subprocess as _subprocess
 import tempfile as _tempfile
+import threading as _threading
+import time as _time
 
 import hid as _hid
 import pytest
 
 import nicsoft.config as _config
 import nicsoft.core.config_manager as _config_manager
+import nicsoft.core.ihm_port as _ihm_port
 import nicsoft.core.game_manager_modes.humain as _humain_launcher
 import nicsoft.core.game_manager_modes.lichess as _lichess_launcher
 import nicsoft.core.game_manager_modes.state as _gm_state
@@ -346,6 +349,51 @@ def _isolate_finale_demos_dir(tmp_path, monkeypatch):
     FINALE_DEMOS_DIR`) : un seul point à patcher, sur le module `config`
     lui-même."""
     monkeypatch.setattr(_config, "FINALE_DEMOS_DIR", tmp_path / "finale_demos_non_utilise")
+
+
+_FINALE_BG_THREAD_NAMES = {
+    "finale_session", "finale_actions_watcher", "finale_indice_worker",
+    "finale_erreur_worker", "finale_repetition_verdict_worker", "finale_hasard_worker",
+    "finale_tirage_worker", "finale_resultat_depart_worker",
+}
+
+
+@pytest.fixture(autouse=True)
+def _trace_finale_thread_leaks(request):
+    """Trace diagnostique optionnelle (issue #540, échec intermittent de
+    test_issue508_finale_tirage.py::test_autre_position_coup_joue_pendant_
+    le_dernier_essai_partie_preservee sous pytest-xdist, -n 8 --dist
+    loadfile) — active SEULEMENT si ALCHESS_TRACE_BACKEND pointe un fichier
+    (voir ihm_port.py::_trace) : journalise le nodeid de chaque test et, à
+    sa fin, tout fil nommé comme un fil de session/calcul en arrière-plan
+    de finales.py (core/game_manager_modes/finales.py) encore vivant —
+    preuve directe qu'un tel fil, non rejoint par le test qui l'a lancé
+    (ou par sa fixture), survit au-delà de sa propre fenêtre et peut
+    ensuite émettre un événement vers le backend (basculé entre-temps)
+    d'un AUTRE test. Inactif par défaut (variable absente) : aucun coût,
+    jamais exécuté en usage normal ni en production."""
+    if not _ihm_port._TRACE_PATH:
+        yield
+        return
+    _ihm_port._trace(f"TEST_START {request.node.nodeid}")
+    yield
+    # Fenêtre de grâce bornée à 6s — strictement AU-DESSUS du pire cas du
+    # correctif de _run_finale (1s + 4s avant qu'il n'abandonne lui-même
+    # en journalisant un avertissement, voir finales.py) : un fil encore
+    # dans CETTE fenêtre n'est pas une fuite, seulement ce correctif en
+    # train d'agir normalement — ne compter comme fuite réelle que ce qui
+    # survit au-delà.
+    deadline = _time.time() + 6.0
+    while _time.time() < deadline:
+        if not any(t.name in _FINALE_BG_THREAD_NAMES and t.is_alive() for t in _threading.enumerate()):
+            break
+        _time.sleep(0.1)
+    for t in _threading.enumerate():
+        if t.name in _FINALE_BG_THREAD_NAMES and t.is_alive():
+            _ihm_port._trace(
+                f"LEFTOVER_THREAD after={request.node.nodeid} name={t.name} ident={t.ident}"
+            )
+    _ihm_port._trace(f"TEST_END {request.node.nodeid}")
 
 
 @pytest.fixture(autouse=True)

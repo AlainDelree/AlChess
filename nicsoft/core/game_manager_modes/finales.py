@@ -2739,6 +2739,32 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
     indice.set_enabled(False)
     vb.kill_switch.set()
     watcher.join(timeout=1.0)
+    if watcher.is_alive():
+        # Issue #540 : sous forte charge CPU (ex. suite de tests pytest-xdist
+        # -n 8), 1s ne suffit pas toujours à réveiller `watcher` (fil
+        # `finale_actions_watcher`) une fois `back_requested` posé — reproduit
+        # de façon déterministe avec une charge CPU artificielle (16 process
+        # `yes` sur 8 coeurs, voir rapport de clôture). Tant que ce fil reste
+        # vivant, il continue de lire `ihm_port.get_action_queue()` (file
+        # GLOBALE, partagée avec la session SUIVANTE) : il peut y voler une
+        # action qui lui était destinée (l'action disparaît pour elle) et
+        # émettre un `finale_etat`/`finale_erreur` PÉRIMÉ (position de
+        # départ de CETTE session) vers le backend déjà réaffecté à la
+        # session suivante au moment où ce fil se réveille enfin — cause
+        # réelle de l'échec intermittent #534/#537/#538/#540 (`_finale_thread`
+        # rapportait la session "terminée" alors que `watcher` vivait
+        # encore). Deuxième attente, bornée mais plus généreuse, avant
+        # d'abandonner en le signalant clairement (jamais silencieux) —
+        # n'allonge la fin de session que dans ce cas pathologique, jamais
+        # dans le cas normal (watcher sort de sa boucle en quelques ms).
+        watcher.join(timeout=4.0)
+        if watcher.is_alive():
+            logger.warning(
+                "[FINALES] fil _actions_watcher (génération %d) encore actif "
+                "après 5s à la fin de la session — risque de vol d'action ou "
+                "d'événement périmé pour la session suivante",
+                generation,
+            )
 
     if engine_holder:
         try:
