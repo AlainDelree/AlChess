@@ -20,8 +20,8 @@ clôture #399) :
 - Laboratoire : pas de "couleur du joueur" fixée au démarrage d'une partie —
   le camp ("je joue Blancs/Noirs", `laboSetCamp`) reste un réglage libre,
   modifiable à tout moment pendant l'analyse, pour les deux camps à la
-  fois ("laissez le moteur suggérer les meilleurs coups pour les deux
-  camps" — menu.desc.labo) ; le plateau y est un simple miroir en lecture
+  fois (le moteur suggère les meilleurs coups pour les deux camps) ; le
+  plateau y est un simple miroir en lecture
   seule de l'échiquier physique (aucun gestionnaire de clic sur
   `labo-sq-*`), qui ne se retourne pas lui-même. Ni bouton de retournement
   manuel ni orientation automatique n'existent pour cet écran — non

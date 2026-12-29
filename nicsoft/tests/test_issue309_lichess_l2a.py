@@ -804,7 +804,7 @@ def test_game_manager_expose_launch_lichess():
 # ── i18n : nouvelles clés présentes dans les trois langues ──────────────────
 
 NEW_I18N_KEYS = [
-    "menu.btn.lichess", "menu.desc.lichess", "menu.lichess.requiert_jeton",
+    "menu.btn.lichess", "menu.lichess.requiert_jeton",
     "config.titre.lichess", "config.h2.niveau_ia", "config.h2.cadence", "config.h2.couleur",
     "config.lichess.disclaimer", "banner.board_absent_lichess",
     "lichess.vous", "lichess.ia_niveau", "lichess.reconnexion", "lichess.echiquier_perdu",

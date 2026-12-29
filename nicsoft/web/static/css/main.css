@@ -633,45 +633,6 @@
     .menu-btn-wrap {
       display: flex; flex-direction: column; align-items: center; gap: 0;
       width: 18.75rem;
-      position: relative;
-    }
-    .menu-btn-desc {
-      position: absolute;
-      top: 50%; transform: translateY(-50%);
-      width: 13.75rem;
-      background: #ccdaec; border: 1px solid #a0b8d0;
-      border-radius: 0.5rem;
-      font-size: 0.78rem; color: #1a2a3a; line-height: 1.5;
-      padding: 0.625rem 0.875rem; box-sizing: border-box;
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 0.18s;
-      z-index: 10;
-    }
-    .menu-btn-wrap:hover .menu-btn-desc { opacity: 1; }
-    .menu-btn-desc:not(.desc-right) {
-      right: calc(100% + 1.125rem);
-    }
-    .menu-btn-desc:not(.desc-right)::after {
-      content: '';
-      position: absolute;
-      top: 50%; right: -0.5rem; transform: translateY(-50%);
-      border: 8px solid transparent;
-      border-right: none;
-      border-left-color: #a0b8d0;
-    }
-
-    .menu-btn-desc.desc-right {
-      left: calc(100% + 1.125rem);
-      right: auto;
-    }
-    .menu-btn-desc.desc-right::after {
-      content: '';
-      position: absolute;
-      top: 50%; left: -0.5rem; transform: translateY(-50%);
-      border: 8px solid transparent;
-      border-left: none;
-      border-right-color: #a0b8d0;
     }
 
     /* ── Menu 3 colonnes (Jouer / Exercices / Outils, issue #535) ── */
@@ -699,37 +660,6 @@
       color: #6a7a8a;
       margin-bottom: 0.125rem;
     }
-    /* Colonne droite : infobulle affichée à DROITE du bouton (évite de
-       chevaucher la colonne gauche). Surcharge la position par défaut. */
-    .menu-col-outils .menu-btn-desc {
-      right: auto;
-      left: calc(100% + 1.125rem);
-    }
-    .menu-col-outils .menu-btn-desc::after {
-      right: auto;
-      left: -0.5rem;
-      border: 8px solid transparent;
-      border-left: none;
-      border-right-color: #a0b8d0;
-    }
-    /* Colonne du milieu (Exercices, issue #535/#536) : ni à gauche
-       (recouvrirait la colonne Jouer) ni à droite (recouvrirait la colonne
-       Outils) — reste positionnée (absolue), au survol seulement, comme les
-       deux autres colonnes (`opacity`/`pointer-events` hérités de la règle
-       de base), mais SOUS le bouton plutôt qu'à côté : elle recouvre alors
-       la carte suivante sans jamais déplacer quoi que ce soit (issue #536 —
-       la règle « jamais recouvrir un bouton » de la #535 est levée pour
-       cette colonne). */
-    .menu-col-exercices .menu-btn-desc {
-      top: 100%;
-      left: 0;
-      right: 0;
-      transform: none;
-      width: 100%;
-      box-sizing: border-box;
-      margin-top: 0.375rem;
-    }
-    .menu-col-exercices .menu-btn-desc::after { display: none; }
     /* Issue #535 : la 3e colonne (Exercices) déborde à 1366×768 avec les
        largeurs/`column-gap` d'origine (pensés pour 2 colonnes) — resserrés
        avant le palier "une seule colonne" ci-dessous, jamais au-delà de ce
@@ -1503,23 +1433,6 @@
     .res-small .menu-btn-wrap          { width: 15rem; margin-bottom: 0.25rem; }
     .res-small .menu-card               { width: 15rem; }
     .res-small .menu-card-head          { font-size: 0.85rem; padding: 0.8125rem 0.875rem 0.5rem; }
-    .res-small .menu-btn-desc {
-      position: static; transform: none;
-      width: 15rem; margin-top: 0.25rem;
-      border-radius: 0 0 0.5rem 0.5rem; font-size: 0.72rem;
-    }
-    .res-small .menu-btn-wrap:nth-child(odd) .menu-btn-desc,
-    .res-small .menu-btn-wrap:nth-child(even) .menu-btn-desc { left: auto; right: auto; }
-    .res-small .menu-btn-wrap:nth-child(odd) .menu-btn-desc::after,
-    .res-small .menu-btn-wrap:nth-child(even) .menu-btn-desc::after { display: none; }
-    /* Issue #536 : en res-small (colonne unique), la colonne Exercices
-       gardait déjà une infobulle TOUJOURS visible (opacity/pointer-events
-       forcés avant cette issue) — comportement volontairement inchangé ici,
-       seule la disposition large (3 colonnes) est corrigée ci-dessus. */
-    .res-small .menu-col-exercices .menu-btn-desc {
-      opacity: 1;
-      pointer-events: auto;
-    }
     .res-small .screen-board-layout,
     .res-small #screen-game,
     .res-small #screen-exercice-running,
