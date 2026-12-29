@@ -37,6 +37,7 @@ ou monkeypatchés par les tests).
 
 import json
 import logging
+import os
 import random
 import time
 import urllib.error
@@ -226,7 +227,17 @@ def _requete_lichess(path: str, fen: str, timeout: float | None = None) -> dict 
     jamais d'exception propagée, l'appelant doit alors se comporter comme si
     le service était indisponible. Service public SANS clé ni jeton — n'en
     envoie ni n'en demande jamais. Seule donnée transmise : le FEN (aucune
-    donnée personnelle)."""
+    donnée personnelle).
+
+    `ALCHESS_FINALES_FAKE_TABLEBASE=1` (issue #539, même famille que
+    ALCHESS_FINALES_FAKE_ENGINE, server.py/conftest.py) : coupe ce SEUL
+    point d'appel réseau réel du module (verdict, DTM, tirage, meilleur
+    coup adverse en passent tous par ici) — utilisé par le serveur lancé
+    pour les tests e2e, jamais en usage normal. Retourne None comme un
+    service réellement injoignable (repli local déjà existant, jamais
+    bloquant), sans jamais tenter la moindre connexion."""
+    if os.environ.get("ALCHESS_FINALES_FAKE_TABLEBASE") == "1":
+        return None
     if timeout is None:
         timeout = config.FINALE_TABLEBASE_TIMEOUT_S
     url = f"{config.FINALE_TABLEBASE_URL}{path}?{urllib.parse.urlencode({'fen': fen})}"

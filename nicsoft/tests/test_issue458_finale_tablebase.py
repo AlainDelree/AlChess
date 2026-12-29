@@ -16,8 +16,10 @@ zéro par la fixture _dtm_panne_isolee ci-dessous, jamais un vrai
 time.sleep).
 """
 
+import json
 import random
 import time
+import urllib.request
 from unittest.mock import patch
 
 import chess
@@ -471,6 +473,56 @@ def test_requete_lichess_refuse_une_adresse_non_https(monkeypatch):
     monkeypatch.setattr(ft.config, "FINALE_TABLEBASE_URL", "http://tablebase.lichess.ovh")
     with pytest.raises(ValueError):
         ft._requete_lichess("/standard", FEN_KR_VS_K)
+
+
+# ── ALCHESS_FINALES_FAKE_TABLEBASE (issue #539) ──────────────────────────
+# Garde-fou dédié : un test qui laisserait `_requete_lichess` RÉEL (non
+# patché par `patch.object(ft, "_requete_lichess", ...)` comme tout le
+# reste de ce fichier) tenter un vrai urlopen avec ce réglage actif doit
+# échouer clairement, plutôt que de dépendre du réseau ou d'un timeout. Le
+# serveur lancé pour les tests e2e pose ce réglage (voir
+# nicsoft/tests/e2e/conftest.py) pour que le verdict informatif de
+# "Nouvelle position"/le tirage par matériel ne contactent plus jamais le
+# vrai tablebase.lichess.ovh.
+
+def _urlopen_interdit(*args, **kwargs):
+    raise AssertionError(
+        "ALCHESS_FINALES_FAKE_TABLEBASE=1 doit couper _requete_lichess "
+        "AVANT tout urlopen — un appel réseau réel a été tenté (issue #539)."
+    )
+
+
+def test_requete_lichess_coupee_par_alchess_finales_fake_tablebase(monkeypatch):
+    monkeypatch.setenv("ALCHESS_FINALES_FAKE_TABLEBASE", "1")
+    monkeypatch.setattr(urllib.request, "urlopen", _urlopen_interdit)
+    assert ft._requete_lichess("/standard", FEN_KR_VS_K) is None
+
+
+def test_requete_lichess_appelle_urlopen_sans_le_reglage_de_test(monkeypatch):
+    """Comportement de production inchangé (réglage absent par défaut) :
+    `_requete_lichess` atteint bien `urlopen` — vérifié ici avec un faux
+    urlopen (jamais un vrai réseau, cohérent avec le reste du fichier)."""
+    monkeypatch.delenv("ALCHESS_FINALES_FAKE_TABLEBASE", raising=False)
+    appele = []
+
+    class _FauxReponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({"category": "win", "moves": []}).encode("utf-8")
+
+    def _faux_urlopen(*args, **kwargs):
+        appele.append(True)
+        return _FauxReponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", _faux_urlopen)
+    resultat = ft._requete_lichess("/standard", FEN_KR_VS_K)
+    assert appele == [True]
+    assert resultat == {"category": "win", "moves": []}
 
 
 # ── distances_dtm_coups (issue #490) ────────────────────────────────────

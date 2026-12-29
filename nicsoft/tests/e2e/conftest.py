@@ -272,6 +272,18 @@ def server_url(tmp_path_factory):
     # (indicateur, bouton "Reprendre mon coup" inactif, coup envoyé entre-
     # temps ignoré) entre le coup d'Alain et la réponse de l'adversaire.
     env["ALCHESS_FINALES_FAKE_ENGINE_DELAY_S"] = "0.6"
+    # Issue #539 : le verdict informatif de "Nouvelle position" (et plus
+    # généralement tout ce qui sonde finale_tablebase.py — DTM, tirage,
+    # meilleur coup adverse) interroge sinon le VRAI service
+    # tablebase.lichess.ovh, avec un délai de 6s (FINALE_TABLEBASE_TIMEOUT_S)
+    # dépassant largement les attentes des tests e2e — cause reproduite de
+    # l'échec intermittent de test_hachure_survit_sous_le_dernier_coup
+    # (test_issue516_finale_hachures_dernier_coup_e2e.py). Coupe ce seul
+    # point d'appel réseau réel du module (voir finale_tablebase.py::
+    # _requete_lichess) : repli local (Syzygy/estimation) déjà existant et
+    # jamais bloquant, comportement de production inchangé (env var absente
+    # par défaut).
+    env["ALCHESS_FINALES_FAKE_TABLEBASE"] = "1"
 
     proc = subprocess.Popen(
         [PYTHON, "-m", "nicsoft.web"],
