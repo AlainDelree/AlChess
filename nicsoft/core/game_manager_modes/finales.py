@@ -612,31 +612,49 @@ def _build_jouer_fn(engine_holder: list):
 def _demarrer_session_finale(entree: dict, camps_inverses: bool, nom_key: str | None = None) -> None:
     """Partie commune à launch_finale()/launch_finale_posee() ci-dessous
     (issue #505) — appelée avec _finale_launch_lock déjà tenu par
-    l'appelant : vide l'action_queue d'une précédente session, joint
-    l'éventuel fil encore actif, bascule la génération, lit les réglages
-    d'aide FRAIS depuis config.json (jamais `camps_inverses`, toujours
-    résolu par l'appelant — voir launch_finale_posee, point 11) et
-    démarre le fil de jeu. `nom_key` : clé i18n du nom affiché à la place
-    de `entree["nom"]` — vide pour une position posée/importée, qui n'est
-    jamais dans la bibliothèque (voir core/game_manager_modes/
+    l'appelant : joint l'éventuel fil encore actif de la session
+    précédente, vide l'action_queue, bascule la génération, lit les
+    réglages d'aide FRAIS depuis config.json (jamais `camps_inverses`,
+    toujours résolu par l'appelant — voir launch_finale_posee, point 11)
+    et démarre le fil de jeu. `nom_key` : clé i18n du nom affiché à la
+    place de `entree["nom"]` — vide pour une position posée/importée, qui
+    n'est jamais dans la bibliothèque (voir core/game_manager_modes/
     finale_np.py). Issue #528, point 13 : `nom_key` est aussi posé sur
     `entree` lui-même (jamais transmis à _run_finale autrement) — seul
     moyen pour _titre_enregistrement() de distinguer une position placée
     d'une position importée, qu'elle ne voit sinon jamais différemment
-    (entree["source"] n'existe que côté finale_np.py, jamais recopié ici)."""
+    (entree["source"] n'existe que côté finale_np.py, jamais recopié ici).
+
+    Issue #538 : le join() de l'ancien fil doit passer AVANT le drain de
+    l'action_queue, jamais après (ordre inverse d'avant cette issue) — si
+    un "back_menu" destiné à CETTE ancienne session est encore dans la
+    queue au moment de ce lancement (son propre fil _actions_watcher pas
+    encore programmé pour le lire, ex. sous forte charge), le drain le
+    supprimait AVANT qu'il ait pu être délivré : l'ancien fil restait
+    alors bloqué pour toujours dans vb.await_move() (plus personne ne
+    pose jamais plus rien sur CET ancien plateau), avec son propre
+    _actions_watcher toujours vivant et toujours en train de lire dans la
+    MÊME queue partagée — capable de voler à tort une action destinée à
+    la session suivante (cause réelle de #534/#537, reproduite de façon
+    déterministe : la nouvelle session affichait alors la position/le
+    résultat PÉRIMÉS de l'ancienne). En attendant d'abord ici, le
+    "back_menu" déjà envoyé (par l'appelant, avant ce lancement) a une
+    vraie chance d'être lu par l'ancien fil avant que la queue ne soit
+    vidée, qui ne reste alors nécessaire que pour les restes qu'il laisse
+    lui-même derrière lui une fois réellement terminé."""
     global _finale_thread
     from nicsoft.core.config_manager import load_config
 
     entree["nom_key"] = nom_key
+
+    if _finale_thread is not None and _finale_thread.is_alive():
+        _finale_thread.join(timeout=3.0)
 
     while True:
         try:
             web_server.action_queue.get_nowait()
         except _queue.Empty:
             break  # queue vidée — fin normale du drain avant de démarrer la session
-
-    if _finale_thread is not None and _finale_thread.is_alive():
-        _finale_thread.join(timeout=3.0)
 
     generation = _bump_finale_generation()
     logger.info("[FINALES] Démarrage demandé (id=%s, génération=%d)", entree.get("id"), generation)
