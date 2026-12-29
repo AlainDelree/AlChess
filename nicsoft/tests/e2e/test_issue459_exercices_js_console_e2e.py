@@ -436,6 +436,20 @@ def _open_parametres_onglets(page):
         timeout=5000,
     )
 
+    # Issue #535, point 4 : le bouton rouge « Supprimer le jeton » héritait
+    # de `.btn` (display:block;width:100%) dans sa rangée flex
+    # (`.parametres-llm-key-row`) et s'étirait sur toute sa largeur,
+    # écrasant la mention « Jeton enregistré (…) » au-dessus/en dessous —
+    # vérifié ici en comparant sa largeur réelle à celle de la rangée
+    # (nettement moins que la moitié désormais) plutôt qu'au texte de
+    # l'indice, qui dépend d'un jeton enregistré (absent dans ce dossier
+    # isolé, voir conftest.py).
+    row_box = page.locator(".parametres-llm-key-row").bounding_box()
+    btn_box = page.locator(".parametres-llm-key-delete").bounding_box()
+    assert btn_box["width"] < row_box["width"] * 0.5, (
+        "« Supprimer le jeton » devrait rester compact, pas étiré sur toute la rangée"
+    )
+
 
 def _open_position_editor(page):
     """Menu → Retranscrire → bouton « Éditeur de position » (chemin réel,
@@ -519,8 +533,29 @@ def _open_labo(page):
     ci-dessus). Sans échiquier (`ALCHESS_SKIP_BOARD=1`), la case « Mode
     virtuel » de la carte est cochée et verrouillée par défaut
     (`_syncVirtualCheckboxes()`), donc ce clic suffit à lancer une session
-    virtuelle — aucun besoin de la cocher explicitement."""
+    virtuelle — aucun besoin de la cocher explicitement.
+
+    Issue #535, point 3 : avant ce lancement réel, vérifie qu'un clic loin
+    à DROITE de la case/du texte « Mode virtuel » (alignés à gauche), mais
+    toujours SOUS le trait de séparation (`.menu-card-foot`), coche/décoche
+    la case SANS lancer le mode — jamais seulement l'étroite bande du
+    label comme avant cette issue. Échiquier simulé CONNECTÉ, purement
+    côté client, pour déverrouiller la case (`_declencher_evenement_
+    socket_client`) ; état de base (verrouillée, décochée) rétabli avant
+    le lancement réel ci-dessous."""
     _go_menu(page)
+    _declencher_evenement_socket_client(page, "board_ok", {})
+    foot = page.locator('#wrap-labo .menu-card-foot')
+    chk = page.locator('#wrap-labo .menu-card-chk')
+    assert not chk.is_checked()
+    box = foot.bounding_box()
+    foot.click(position={"x": box["width"] - 6, "y": box["height"] / 2})
+    assert chk.is_checked(), "un clic sous le trait doit cocher la case"
+    assert page.locator("#screen-menu").is_visible(), "un clic sous le trait ne doit jamais lancer le mode"
+    foot.click(position={"x": box["width"] - 6, "y": box["height"] / 2})
+    assert not chk.is_checked(), "un second clic sous le trait doit décocher la case"
+    _declencher_evenement_socket_client(page, "board_error", {})
+
     page.locator('#wrap-labo .menu-card-head[data-mode="labo"]').click()
     page.wait_for_selector("#screen-labo", state="visible", timeout=15000)
     page.wait_for_function(
@@ -851,12 +886,20 @@ def _open_lichess_puzzle_summary_onglets(page):
 
 def _open_finales(page):
     """Menu → carte « Finales » (`#wrap-finales`, même mécanisme de clic que
-    les autres cartes `data-action="menu_card_launch"` ci-dessus). Sans
-    échiquier (`ALCHESS_SKIP_BOARD=1`), la case « Mode virtuel » est cochée
-    et verrouillée par défaut (`_syncVirtualCheckboxes()`), donc ce clic
-    suffit à afficher l'écran de choix — aucune partie n'est encore lancée
-    ici (voir _open_finales_onglets)."""
+    les autres cartes `data-action="menu_card_launch"` ci-dessus).
+
+    Issue #535, point 2 : la carte n'a plus de case « Mode virtuel » — le
+    serveur force désormais lui-même le mode virtuel pour ce mode, quel
+    que soit l'état de l'échiquier (vérifié ici avec un échiquier simulé
+    CONNECTÉ, purement côté client, pour s'assurer que ce clic ouvre
+    toujours l'écran de choix plutôt que d'être refusé — l'ancien
+    comportement, testé de façon déterministe côté Python par
+    test_issue535_menu_virtuel.py, dépendait de la case pour forcer le
+    mode virtuel)."""
     _go_menu(page)
+    assert page.locator('#wrap-finales .menu-card-chk').count() == 0, (
+        "la carte Finales ne doit plus avoir de case « Mode virtuel » (#535)"
+    )
     page.locator('#wrap-finales .menu-card-head[data-mode="finales"]').click()
     page.wait_for_selector("#screen-finales", state="visible", timeout=5000)
     page.wait_for_function(

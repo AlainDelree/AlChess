@@ -599,15 +599,29 @@
       text-align: left;
     }
     .menu-card-sep { height: 0.0625rem; background: rgba(0,0,0,0.12); }
-    .menu-card-foot {
-      padding: 0.5rem 1rem 0.625rem;
-      cursor: default;
-    }
+    /* Issue #535, point 3 : TOUTE la zone sous le trait (padding déplacé
+       dans le label lui-même, qui en occupe alors 100% — jamais seulement
+       sa bande de contenu) coche/décoche la case, jamais ne lance le mode
+       (déjà exclu par le garde data-action du listener délégué, voir
+       app.js). Avant cette issue, seule l'étroite bande de contenu du
+       label (padding posé sur .menu-card-foot, label en largeur "auto")
+       réagissait — un clic juste au-dessus retombait sur le mode.
+       Scopé à `.menu-card-foot` : `.menu-card-chk-label` est aussi réutilisé
+       tel quel par les cases à cocher de l'écran Finales en cours
+       (.finale-aide-item, jamais dans un `.menu-card-foot`) — leur donner
+       ce padding/cette largeur 100% y réduisait la place verticale
+       restante pour #finale-moves-list (régression détectée par
+       test_issue498_finale_layout_e2e.py). */
+    .menu-card-foot { cursor: pointer; }
     .menu-card-chk-label {
       display: flex; align-items: center; gap: 0.375rem;
       font-size: 0.78rem; font-weight: 500;
       cursor: pointer;
       opacity: 0.9;
+    }
+    .menu-card-foot .menu-card-chk-label {
+      width: 100%; box-sizing: border-box;
+      padding: 0.5rem 1rem 0.625rem;
     }
     .menu-card-chk { cursor: pointer; }
     .menu-card-chk:disabled { cursor: not-allowed; }
@@ -660,11 +674,11 @@
       border-right-color: #a0b8d0;
     }
 
-    /* ── Menu 2 colonnes (Jouer / Outils) ── */
+    /* ── Menu 3 colonnes (Jouer / Exercices / Outils, issue #535) ── */
     .menu-grid {
       position: relative;
       display: grid;
-      grid-template-columns: repeat(2, auto);
+      grid-template-columns: repeat(3, auto);
       justify-content: center;
       align-items: start;
       column-gap: 3rem;
@@ -698,9 +712,35 @@
       border-left: none;
       border-right-color: #a0b8d0;
     }
+    /* Colonne du milieu (Exercices, issue #535) : ni à gauche (recouvrirait
+       la colonne Jouer) ni à droite (recouvrirait la colonne Outils) —
+       seule une infobulle TOUJOURS visible, EN FLUX sous le bouton (même
+       principe que .res-small .menu-btn-desc ci-dessous, repris ici à
+       toute largeur) ne peut jamais recouvrir aucun bouton. */
+    .menu-col-exercices .menu-btn-desc {
+      position: static;
+      opacity: 1;
+      pointer-events: auto;
+      transform: none;
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 0.375rem;
+    }
+    .menu-col-exercices .menu-btn-desc::after { display: none; }
+    /* Issue #535 : la 3e colonne (Exercices) déborde à 1366×768 avec les
+       largeurs/`column-gap` d'origine (pensés pour 2 colonnes) — resserrés
+       avant le palier "une seule colonne" ci-dessous, jamais au-delà de ce
+       qui suffit (mesuré en navigateur réel : aucun débordement constaté à
+       1366×768, toujours aucun à 1805×923/1912×958/2490×1290 qui n'en ont
+       de toute façon pas besoin). */
+    @media (max-width: 1450px) {
+      .menu-grid { column-gap: 1rem; }
+      .menu-card, .menu-btn-wrap { width: 17rem; }
+    }
     /* Fenêtre étroite : repli sur une seule colonne */
     @media (max-width: 700px) {
       .menu-grid { grid-template-columns: 1fr; row-gap: 0.625rem; }
+      .menu-col-exercices .menu-col-title { margin-top: 0.625rem; }
       .menu-col-outils .menu-col-title { margin-top: 0.625rem; }
     }
 
@@ -2013,7 +2053,11 @@
 .parametres-llm-fields { display: flex; flex-direction: column; gap: 0.75rem; }
 .parametres-llm-key-row { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; margin-top: 0.25rem; }
 .parametres-llm-key-hint { font-size: 0.82rem; color: #3a5a7a; }
-.parametres-llm-key-delete { font-size: 0.78rem; padding: 0.25rem 0.625rem; }
+/* Issue #535, point 4 : .btn hérite display:block;width:100% — sans cet
+   override, ce bouton s'étire sur toute la largeur restante de la rangée
+   flex et écrase la mention "Jeton enregistré (…)" sur deux lignes (voir
+   docs/contexte/interface.md, règle sur .btn en rangée flex). */
+.parametres-llm-key-delete { font-size: 0.78rem; padding: 0.25rem 0.625rem; flex: 0 0 auto; width: auto; white-space: nowrap; }
 .parametres-lichess-test-row { display: flex; }
 .parametres-lichess-result { font-size: 0.85rem; padding: 0.5rem 0.75rem; border-radius: 0.375rem; display: none; }
 .parametres-lichess-result:not(:empty) { display: block; }

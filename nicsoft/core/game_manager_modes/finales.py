@@ -48,9 +48,9 @@ import chess
 from nicsoft import config
 from nicsoft.core.ihm_port import (
     send_event, set_app_state, get_action, get_app_state, set_virtual_board,
-    app_state_proxy as web_server,
+    is_board_connected, app_state_proxy as web_server,
 )
-from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_nl_inst_ref
+from nicsoft.core.game_manager_modes.state import logger, get_virtual_mode, set_nl_inst_ref, set_virtual_mode
 from nicsoft.engine.board_utils import san_ep
 from nicsoft.modes.finales import (
     finale_coup_du, finale_demo_add, finale_demo_session, finale_demos, finale_enregistrement, finale_hasard,
@@ -2280,6 +2280,10 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         logger.error("[FINALES] Moteur indisponible : %s", e)
         send_event("finale_erreur", {"message_key": "finales.erreur.moteur"})
         if generation == _current_finale_generation():
+            # Issue #535 : même réalignement que la fin normale de session
+            # ci-dessous — ce retour direct au menu n'est jamais passé par
+            # "back_menu" générique.
+            set_virtual_mode(not is_board_connected())
             web_server._app_state = "menu"
             set_app_state("menu")
         return
@@ -2749,6 +2753,11 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
             set_app_state("finales", _finales_screen_payload())
             logger.info("[FINALES] Session terminée -> écran de choix (génération=%d)", generation)
         else:
+            # Issue #535 : même réalignement que le "back_menu" générique
+            # de alchess.py — « Retour au menu » cliqué PENDANT une partie
+            # passe par ce chemin-ci (action_queue, jamais _handle_menu_
+            # action), qui doit donc faire le même réalignement lui-même.
+            set_virtual_mode(not is_board_connected())
             web_server._app_state = "menu"
             set_app_state("menu")
             logger.info("[FINALES] Session terminée (génération=%d)", generation)

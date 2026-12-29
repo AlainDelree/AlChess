@@ -1004,15 +1004,12 @@ function _applyBoardBadge() {
     btn.disabled = !_boardOk;
   });
 
-  // Déplace le wrapper HH selon l'état de l'échiquier : en bas de la colonne
-  // Jouer (après Exercices) si non connecté, à sa place d'origine (avant Labo) sinon.
-  const colJouer = document.querySelector(".menu-col-jouer");
-  const wrapHH   = document.getElementById("wrap-hh");
-  const wrapLabo = document.getElementById("wrap-labo");
-  if (colJouer && wrapHH && wrapLabo) {
-    if (_boardOk) colJouer.insertBefore(wrapHH, wrapLabo);
-    else          colJouer.appendChild(wrapHH);
-  }
+  // Issue #535 : l'ancien déplacement dynamique du wrapper HH (en bas de
+  // la colonne Jouer si non connecté, avant Labo sinon) est retiré —
+  // Labo a rejoint la nouvelle colonne Exercices, et l'ordre statique
+  // demandé pour la colonne Jouer (Pédagogique, Lichess, Humain vs
+  // Humain) place déjà HH en dernier dans les deux cas.
+
   // Partie Lichess réelle — nécessite toujours l'échiquier physique
   // (inchangé), mais mis à jour ici aussi (pas seulement par la réponse
   // config_data) pour refléter une connexion/déconnexion de l'échiquier
@@ -1754,6 +1751,16 @@ socket.on("app_state", (data) => {
   if (finalePlayingEl) finalePlayingEl.style.display = data.state === "finale_playing" ? "flex" : "none";
   const finaleNpEl = document.getElementById("screen-finale-np");
   if (finaleNpEl) finaleNpEl.style.display = data.state === "finale_np" ? "flex" : "none";
+  // Issue #535 : Finales/« Nouvelle position » tournent désormais TOUJOURS
+  // en mode virtuel côté serveur, sans jamais passer par _launchVirtual
+  // (carte menu sans case « Mode virtuel » pour Finales, bouton "Nouvelle
+  // position" en data-action="send_mode" direct) — sans ceci, _virtualMode
+  // resterait faux côté client et _virtSyncChess (appelé seulement si
+  // _virtualMode, plus bas dans ce fichier) ne synchroniserait jamais
+  // _chessInstance avec le FEN reçu du serveur à chaque "finale_etat".
+  if (data.state === "finales" || data.state === "finale_playing" || data.state === "finale_np") {
+    _virtualMode = true;
+  }
   if (data.state === "finales") finaleRenderListes(data);
   if (data.state === "finale_playing") finaleInitPlaying(data);
   if (data.state === "finale_np") finaleNpRender(data);

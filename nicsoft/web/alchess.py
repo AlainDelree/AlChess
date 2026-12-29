@@ -74,6 +74,9 @@ class _WebBackend:
     def check_board_presence_silent(self):
         _check_board_presence_silent()
 
+    def is_board_connected(self):
+        return web_server._board_status == "ok"
+
 
 ihm_port.register_backend(_WebBackend())
 
@@ -636,11 +639,14 @@ def _handle_menu_action(action):
     elif atype == "mode" and action.get("value") == "parametres":
         set_app_state("parametres")
     elif atype == "mode" and action.get("value") == "finales":
-        # Garde-fou serveur (#400) : voir commentaire pédagogique ci-dessus.
-        # Mode virtuel UNIQUEMENT pour l'instant (#481) — launch_finale()
-        # refuse de démarrer une partie si ce n'est pas le cas.
-        virtual = action.get("virtual", False) or (web_server._board_status != "ok")
-        gm.set_virtual_mode(virtual)
+        # Issue #535 : Finales tourne TOUJOURS en mode virtuel (carte menu
+        # sans case « Mode virtuel » à cocher désormais — l'échiquier
+        # physique n'est pas encore pris en charge, voir docs/contexte/
+        # finales.md) — s'ouvre donc même échiquier connecté, sans jamais
+        # toucher à web_server._board_status (l'échiquier physique continue
+        # d'être surveillé normalement pour les autres modes une fois
+        # Finales quitté, voir le reset dans "back_menu" ci-dessous).
+        gm.set_virtual_mode(True)
         gm.launch_finales_menu()
     elif atype == "start_finale":
         gm.launch_finale(action)
@@ -659,12 +665,9 @@ def _handle_menu_action(action):
     elif atype == "finale_enregistrer_dossier":
         gm.finale_enregistrer_dossier(action)
     elif atype == "mode" and action.get("value") == "finale_np":
-        # Garde-fou serveur (#400) : même principe que pour "finales" —
-        # le lancement RÉEL d'une partie (finale_np_jouer) revérifie lui
-        # aussi le mode virtuel (voir finales.py::launch_finale_posee),
-        # mais la simple ouverture de l'écran n'en a pas besoin.
-        virtual = action.get("virtual", False) or (web_server._board_status != "ok")
-        gm.set_virtual_mode(virtual)
+        # Issue #535 : même règle que "finales" ci-dessus — « Nouvelle
+        # position » tourne elle aussi toujours en mode virtuel.
+        gm.set_virtual_mode(True)
         gm.launch_finale_np()
     elif atype == "finale_np_retour":
         gm.launch_finales_menu()
@@ -724,6 +727,13 @@ def _handle_menu_action(action):
     elif atype == "start_retranscription":
         gm.launch_retranscription(action)
     elif atype == "back_menu":
+        # Issue #535 : réaligne le mode virtuel sur l'état RÉEL de
+        # l'échiquier dès le retour au menu principal — sans cela, le
+        # True laissé par Finales/« Nouvelle position » (toujours
+        # virtuelles désormais) serait repris à tort par Humain vs Humain,
+        # seul autre mode à lire get_virtual_mode() sans le recalculer
+        # lui-même à son lancement (voir humain.py::launch_humain).
+        gm.set_virtual_mode(web_server._board_status != "ok")
         set_app_state("menu")
     elif atype == "quit":
         print("\nAu revoir !")

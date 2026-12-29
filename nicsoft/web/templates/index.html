@@ -167,15 +167,21 @@
         <div class="menu-btn-desc" id="desc-pedagogique" data-i18n="menu.desc.pedagogique">Jouez contre un moteur d'échecs. Chaque coup est analysé en direct — erreurs, imprécisions et coups brillants sont signalés. La partie complète est disponible à la fin.</div>
       </div>
 
+      <div class="menu-btn-wrap" id="wrap-lichess">
+        <button class="menu-btn menu-btn-lichess" disabled data-action="send_mode" data-mode="lichess" data-i18n="menu.btn.lichess">♞ Lichess</button>
+        <div class="menu-btn-desc" id="desc-lichess" data-i18n="menu.desc.lichess">Jouez une partie amicale contre l'IA de Lichess sur votre échiquier physique. Coups, pendules et résultat sont synchronisés avec lichess.org — aucune aide pendant la partie.</div>
+      </div>
+
       <div class="menu-btn-wrap" id="wrap-hh">
         <button class="menu-btn menu-btn-humain" data-needs-board data-physical-only disabled data-action="send_mode" data-mode="humain" data-i18n="menu.btn.humain">⚔️ Humain vs Humain</button>
         <div class="menu-btn-desc" id="desc-humain" data-i18n="menu.desc.humain">Deux joueurs s'affrontent sur l'échiquier physique. L'ordinateur vérifie la légalité des coups et enregistre la partie pour analyse ultérieure.</div>
       </div>
 
-      <div class="menu-btn-wrap" id="wrap-lichess">
-        <button class="menu-btn menu-btn-lichess" disabled data-action="send_mode" data-mode="lichess" data-i18n="menu.btn.lichess">♞ Lichess</button>
-        <div class="menu-btn-desc" id="desc-lichess" data-i18n="menu.desc.lichess">Jouez une partie amicale contre l'IA de Lichess sur votre échiquier physique. Coups, pendules et résultat sont synchronisés avec lichess.org — aucune aide pendant la partie.</div>
-      </div>
+    </div><!-- fin colonne Jouer -->
+
+    <!-- ── Colonne MILIEU : Exercices (issue #535) ── -->
+    <div class="menu-col menu-col-exercices">
+      <div class="menu-col-title" data-i18n="menu.col.exercices">Exercices</div>
 
       <div class="menu-btn-wrap" id="wrap-labo">
         <div class="menu-card menu-card-secondary">
@@ -194,15 +200,8 @@
       <div class="menu-btn-wrap" id="wrap-finales">
         <div class="menu-card menu-card-secondary">
           <div class="menu-card-head" data-action="menu_card_launch" data-mode="finales">♟ <span data-i18n="menu.btn.finales">🏁 Finales</span></div>
-          <div class="menu-card-sep"></div>
-          <div class="menu-card-foot">
-            <label class="menu-card-chk-label">
-              <input type="checkbox" class="menu-card-chk" checked disabled title="">
-              <span data-i18n="menu.mode_virtuel_label">Mode virtuel</span>
-            </label>
-          </div>
         </div>
-        <div class="menu-btn-desc" id="desc-finales" data-i18n="menu.desc.finales">Entraînez-vous sur une finale ou un mat classique de la bibliothèque, contre Stockfish à pleine force (tables de finales comprises). Mode virtuel seulement pour l'instant.</div>
+        <div class="menu-btn-desc" id="desc-finales" data-i18n="menu.desc.finales">Entraînez-vous sur une finale ou un mat classique de la bibliothèque, contre Stockfish à pleine force (tables de finales comprises).</div>
       </div>
 
       <div class="menu-btn-wrap" id="wrap-ouvertures">
@@ -219,7 +218,7 @@
         <div class="menu-btn-desc" id="desc-ouvertures" data-i18n="menu.desc.ouvertures">Entraînez-vous aux ouvertures avec un livre de Grands Maîtres ou avec vos propres lignes personnelles.</div>
       </div>
 
-    </div><!-- fin colonne Jouer -->
+    </div><!-- fin colonne Exercices -->
 
     <!-- ── Colonne DROITE : Outils ── -->
     <div class="menu-col menu-col-outils">

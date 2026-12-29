@@ -61,6 +61,9 @@ class _NullBackend:
     def check_board_presence_silent(self):
         pass
 
+    def is_board_connected(self):
+        return False
+
 
 _backend = _NullBackend()
 
@@ -147,6 +150,14 @@ def check_board_presence_silent() -> None:
     jour l'état de l'échiquier et émet les mêmes événements que
     check_board_at_startup, sans reconnecter le plateau."""
     _backend.check_board_presence_silent()
+
+
+def is_board_connected() -> bool:
+    """Lecture seule de l'état RÉEL de connexion de l'échiquier physique
+    (`web_server._board_status == "ok"` côté backend réel) — jamais `True`
+    tant qu'aucun backend web n'est branché (import des modules de jeu en
+    test, en bibliothèque, etc.)."""
+    return _backend.is_board_connected()
 
 
 class _AppStateProxy:
