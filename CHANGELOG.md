@@ -1,5 +1,18 @@
 # Changelog — Issue #255
 
+# Changelog — Issue #536
+
+## Menu principal — les descriptions de la colonne Exercices n'apparaissent qu'au survol (#536)
+
+1. **Colonne « Exercices » du menu principal** (`main.css`, `.menu-col-exercices .menu-btn-desc`) : les descriptions de Laboratoire, Finales et Ouvertures, affichées en permanence sous chaque bouton depuis #535 (colonne bien plus chargée/haute que « Jouer »/« Outils »), n'apparaissent désormais qu'au survol de leur bouton, comme dans les deux autres colonnes (`opacity`/`pointer-events` repris de la règle de base `.menu-btn-desc`/`.menu-btn-wrap:hover`, plus aucune surcharge propre). Positionnée en `position:absolute` SOUS le bouton (`top:100%`, pleine largeur) au lieu d'à gauche/droite (chevaucherait la colonne voisine) : elle recouvre alors la carte suivante sans jamais rien déplacer — la règle « jamais recouvrir un bouton » posée par #535 est explicitement levée pour cette colonne par l'énoncé de #536. `pointer-events:none` (déjà sur la règle de base) laisse passer tout clic vers l'élément recouvert (carte suivante, case « Mode virtuel » incluse).
+2. **Fenêtre étroite (`res-small`, une seule colonne) inchangée** : avant #536, l'infobulle de cette colonne y restait déjà TOUJOURS visible (son `opacity:1`/`pointer-events:auto` propres n'étaient jamais repris par la règle commune `.res-small .menu-btn-desc`, qui ne touche pas ces deux propriétés) — comportement volontairement préservé par une règle dédiée `.res-small .menu-col-exercices .menu-btn-desc { opacity:1; pointer-events:auto; }`, vérifié identique avant/après par capture de l'état pré-patch (`git stash`).
+3. **Aucun texte modifié** : les clés i18n (`menu.desc.labo/finales/ouvertures`) existaient déjà en fr/en/de depuis #535, rien à ajouter.
+4. **Vérification navigateur réel** (Playwright, headless Chromium) à 1912×958, 2490×1290, 1805×923 et 1366×768, en français ET en allemand : infobulle masquée par défaut, visible au survol, aucun déplacement des cartes (mesuré par `getBoundingClientRect` avant/après survol), recouvrement de la carte suivante sans la pousser, clic non intercepté sur le bouton survolé ni sur la case « Mode virtuel » recouverte (`elementFromPoint`). `res-small` (900×700) revérifié identique à avant (infobulle toujours visible, `position:static`).
+
+**Tests** : nouveau `nicsoft/tests/e2e/test_issue536_menu_exercices_hover_desc_e2e.py` (13 tests — masqué/visible au survol et absence de déplacement aux 4 résolutions × 2 langues, absence d'interception de clic aux 4 résolutions, comportement `res-small` inchangé).
+
+Aucun appel réseau réel, aucun jeton, aucun vrai moteur, aucune vraie table Syzygy dans les tests. `configs/*.conf`, `.audit.json`, `TACHES.md`, `CONTEXTE.md` et les vraies données d'Alain non touchés.
+
 # Changelog — Issue #535
 
 ## Menu principal — groupes Jouer / Exercices / Outils, Finales sans case « Mode virtuel », zone de la case agrandie (#535)
