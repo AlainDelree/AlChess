@@ -712,15 +712,18 @@
       border-left: none;
       border-right-color: #a0b8d0;
     }
-    /* Colonne du milieu (Exercices, issue #535) : ni à gauche (recouvrirait
-       la colonne Jouer) ni à droite (recouvrirait la colonne Outils) —
-       seule une infobulle TOUJOURS visible, EN FLUX sous le bouton (même
-       principe que .res-small .menu-btn-desc ci-dessous, repris ici à
-       toute largeur) ne peut jamais recouvrir aucun bouton. */
+    /* Colonne du milieu (Exercices, issue #535/#536) : ni à gauche
+       (recouvrirait la colonne Jouer) ni à droite (recouvrirait la colonne
+       Outils) — reste positionnée (absolue), au survol seulement, comme les
+       deux autres colonnes (`opacity`/`pointer-events` hérités de la règle
+       de base), mais SOUS le bouton plutôt qu'à côté : elle recouvre alors
+       la carte suivante sans jamais déplacer quoi que ce soit (issue #536 —
+       la règle « jamais recouvrir un bouton » de la #535 est levée pour
+       cette colonne). */
     .menu-col-exercices .menu-btn-desc {
-      position: static;
-      opacity: 1;
-      pointer-events: auto;
+      top: 100%;
+      left: 0;
+      right: 0;
       transform: none;
       width: 100%;
       box-sizing: border-box;
@@ -1509,6 +1512,14 @@
     .res-small .menu-btn-wrap:nth-child(even) .menu-btn-desc { left: auto; right: auto; }
     .res-small .menu-btn-wrap:nth-child(odd) .menu-btn-desc::after,
     .res-small .menu-btn-wrap:nth-child(even) .menu-btn-desc::after { display: none; }
+    /* Issue #536 : en res-small (colonne unique), la colonne Exercices
+       gardait déjà une infobulle TOUJOURS visible (opacity/pointer-events
+       forcés avant cette issue) — comportement volontairement inchangé ici,
+       seule la disposition large (3 colonnes) est corrigée ci-dessus. */
+    .res-small .menu-col-exercices .menu-btn-desc {
+      opacity: 1;
+      pointer-events: auto;
+    }
     .res-small .screen-board-layout,
     .res-small #screen-game,
     .res-small #screen-exercice-running,
