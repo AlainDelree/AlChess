@@ -2668,6 +2668,21 @@
    une fois le problème terminé (voir #lichess-puzzle-result ci-dessus). */
 .lichess-puzzle-fen-actions { display: flex; gap: 0.625rem; flex-wrap: wrap; margin-top: 0.5rem; }
 
+/* Navigation dans la solution complète (issue #546, mode "Sur l'écran"
+   seulement) — boutons compacts à largeur bornée (docs/contexte/interface.md,
+   même motif que .ex-drill-bar button) : sans cet override, chaque bouton
+   `.btn` (display:block; width:100%) occuperait toute la largeur de la
+   rangée flex, un seul par ligne. Liste de coups à hauteur bornée avec
+   défilement interne (même motif que .finale-moves-list) pour qu'une
+   longue solution ne pousse jamais "Retour aux réglages" hors de l'écran. */
+.lichess-puzzle-solution-nav-controls { display: flex; align-items: center; gap: 0.375rem; margin: 0.375rem 0 0.25rem; }
+.lichess-puzzle-solution-nav-title { font-size: 0.85rem; color: #1a2a3a; font-weight: 600; margin-right: auto; }
+.lichess-puzzle-solution-nav-controls button { flex: 0 0 auto; width: auto; margin-bottom: 0; padding: 0.25rem 0.5rem; }
+.lichess-puzzle-solution-nav-list { list-style: none; margin: 0; padding: 0; max-height: 2.5rem; overflow-y: auto; border: 1px solid #a0b8d0; border-radius: 0.375rem; background: #eef3f9; }
+.lichess-puzzle-solution-nav-list li { padding: 0.25rem 0.5rem; cursor: pointer; font-size: 0.85rem; color: #1a2a3a; }
+.lichess-puzzle-solution-nav-list li:hover { background: #d8e4f0; }
+.lichess-puzzle-solution-nav-list li.selected { background: #e94560; color: white; font-weight: 600; }
+
 /* ── Éditeur de position / export PGN labo (issue #401) ──────────────────────
    Overlay indépendant de #modal-overlay (structure propre : échiquier +
    palette), même langage visuel (fond clair #c2d4e8, accent #e94560).

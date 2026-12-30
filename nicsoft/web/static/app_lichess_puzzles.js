@@ -899,6 +899,15 @@ socket.on("lichess_puzzle_move", (data) => {
     _renderLichessPuzzleBoard(data.fen, data.uci);
     _puzzleBoardFen = data.fen;
   }
+  // Issue #546 : coup faux pendant l'entraînement après un raté déjà acquis
+  // (mode "Sur l'écran" seulement) — affiché brièvement par l'évènement
+  // ci-dessus (board_after, practice_miss) puis annulé par un second
+  // évènement identique sans ce drapeau (position d'avant ce coup, voir
+  // VirtualPuzzleGame._practice_flash_and_revert, puzzle_game.py) : jamais
+  // d'effet sur le résultat déjà envoyé, seulement ce message transitoire.
+  if (data.practice_miss) {
+    afficherToast(t("lichess.puzzle.entrainement_rate"), "warning");
+  }
 });
 
 // Mode virtuel des problèmes Lichess (issue #364) — la main revient au
@@ -1036,7 +1045,12 @@ function _lichessPuzzleAnalyseOnLichess() {
 socket.on("lichess_puzzle_result", (data) => {
   _lichessPuzzleShowPromotion(false);
   _lichessPuzzleHideBanners();
-  _puzzleDeactivateBoard();  // plus aucun coup à jouer (résolu, raté, ou solution en cours)
+  // Issue #546 : tant que l'entraînement après un raté reste actif
+  // (data.practice_active, mode "Sur l'écran" seulement — absent/faux en
+  // mode échiquier), l'échiquier reste cliquable : Alain continue de jouer
+  // lui-même la suite. Désactivé dès que la suite est connue (victoire,
+  // entraînement terminé, ou "Voir la solution" cliqué).
+  if (!data.practice_active) _puzzleDeactivateBoard();
   // Bande des résultats (issue #390, point 5) — le problème en cours
   // (pastille "orange" posée par socket.on("app_state") plus haut) devient
   // vert/rouge, avec la variation de cote si Lichess l'a déjà fournie.
@@ -1399,6 +1413,116 @@ function _lichessPuzzleCopierBilan() {
     _copyFenFallback(text, onOk, onFail);
   }
 }
+
+
+// ── Navigation dans la solution complète (issue #546, mode "Sur l'écran"
+// seulement) ─────────────────────────────────────────────────────────────
+//
+// Dès que la suite complète est connue avec certitude (trouvée du premier
+// coup, trouvée en s'entraînant après un raté, ou affichée par "Voir la
+// solution"), le serveur transmet UNE SEULE FOIS la liste complète des
+// coups (`lichess_puzzle_solution_list`, VirtualPuzzleGame._announce_solution_known,
+// puzzle_game.py) — jamais recalculée ici, jamais un nouveau coup envoyé au
+// serveur pour naviguer : cette navigation ne fait QUE montrer (début/
+// reculer/avancer/fin + flèches du clavier), sur le modèle de la navigation
+// de revue de partie (reviewGoTo/_setNavControls, app.js).
+
+let _puzzleSolutionMoves = [];    // [{uci, san, color, fen}, ...] — reçus une fois, jamais modifiés
+let _puzzleSolutionFenBefore = ""; // position AVANT le premier coup de la liste ci-dessus
+let _puzzleSolutionNavIdx = -1;    // -1 = position de départ, sinon index dans _puzzleSolutionMoves
+
+// Remis à zéro à chaque nouveau problème (socket.on("app_state"), app.js) —
+// jamais pendant qu'un problème est en cours (rien à y remettre à zéro, la
+// liste n'arrive jamais avant la fin, voir le serveur).
+function _lichessPuzzleResetSolutionNav() {
+  _puzzleSolutionMoves = [];
+  _puzzleSolutionFenBefore = "";
+  _puzzleSolutionNavIdx = -1;
+  const nav = document.getElementById("lichess-puzzle-solution-nav");
+  if (nav) nav.style.display = "none";
+}
+
+function _lichessPuzzleSolutionNavGoto(idx) {
+  if (!_puzzleSolutionMoves.length) return;
+  _puzzleSolutionNavIdx = Math.max(-1, Math.min(_puzzleSolutionMoves.length - 1, idx));
+  _lichessPuzzleRenderSolutionNav();
+}
+
+function _lichessPuzzleSolutionNavStep(delta) {
+  _lichessPuzzleSolutionNavGoto(_puzzleSolutionNavIdx + delta);
+}
+
+// Reconstruit la liste cliquable des coups (notation anglaise, issue #546)
+// — appelée une seule fois par problème, à l'arrivée de la liste complète
+// (jamais reconstruite ensuite, contrairement à _lichessPuzzleRenderThemeOptions :
+// son contenu ne change plus une fois reçu).
+function _lichessPuzzleBuildSolutionNavList() {
+  const list = document.getElementById("lichess-puzzle-solution-nav-list");
+  if (!list) return;
+  list.textContent = "";
+  _puzzleSolutionMoves.forEach((m, i) => {
+    const li = document.createElement("li");
+    const n = Math.floor(i / 2) + 1;
+    const prefix = (m.color === "white") ? `${n}. ` : (i === 0 ? `${n}… ` : "");
+    li.textContent = prefix + m.san;
+    li.addEventListener("click", () => _lichessPuzzleSolutionNavGoto(i));
+    list.appendChild(li);
+  });
+}
+
+// Affiche la position courante (départ ou coup choisi, dernier coup
+// surligné sur l'échiquier comme n'importe quel autre coup — issue #363)
+// et met à jour la mise en évidence de la liste + l'état des boutons
+// (jamais de défilement circulaire : Début/Reculer grisés en tête, Avancer/
+// Fin grisés en fin).
+function _lichessPuzzleRenderSolutionNav() {
+  const atStart = _puzzleSolutionNavIdx < 0;
+  const fen = atStart ? _puzzleSolutionFenBefore : _puzzleSolutionMoves[_puzzleSolutionNavIdx].fen;
+  const uci = atStart ? "" : _puzzleSolutionMoves[_puzzleSolutionNavIdx].uci;
+  if (fen) _renderLichessPuzzleBoard(fen, uci);
+  const list = document.getElementById("lichess-puzzle-solution-nav-list");
+  if (list) {
+    Array.from(list.children).forEach((li, i) => li.classList.toggle("selected", i === _puzzleSolutionNavIdx));
+  }
+  const atEnd = _puzzleSolutionNavIdx >= _puzzleSolutionMoves.length - 1;
+  const startBtn = document.getElementById("lichess-puzzle-nav-start");
+  const prevBtn  = document.getElementById("lichess-puzzle-nav-prev");
+  const nextBtn  = document.getElementById("lichess-puzzle-nav-next");
+  const endBtn   = document.getElementById("lichess-puzzle-nav-end");
+  if (startBtn) startBtn.disabled = atStart;
+  if (prevBtn)  prevBtn.disabled  = atStart;
+  if (nextBtn)  nextBtn.disabled  = atEnd;
+  if (endBtn)   endBtn.disabled   = atEnd;
+}
+
+socket.on("lichess_puzzle_solution_list", (data) => {
+  _puzzleSolutionMoves = Array.isArray(data.moves) ? data.moves : [];
+  _puzzleSolutionFenBefore = (typeof data.fen_before === "string") ? data.fen_before : "";
+  // Affiche la fin par défaut — position déjà visible à l'écran à cet
+  // instant (dernier coup joué ou rejoué), jamais un retour en arrière
+  // inattendu.
+  _puzzleSolutionNavIdx = _puzzleSolutionMoves.length - 1;
+  const nav = document.getElementById("lichess-puzzle-solution-nav");
+  if (nav) nav.style.display = _puzzleSolutionMoves.length ? "" : "none";
+  _lichessPuzzleBuildSolutionNavList();
+  _lichessPuzzleRenderSolutionNav();
+});
+
+// Flèches du clavier (issue #546) — seulement quand le panneau de
+// navigation est visible, sur le modèle des autres écrans d'AlChess
+// (reviewGoTo/historique cliquable, app.js) ; jamais pendant la saisie
+// d'un champ texte (recherche de thème, etc.). `offsetParent === null`
+// (plutôt que son seul style inline) : reste vrai si c'est un ANCÊTRE
+// (#screen-lichess-puzzle, en quittant cet écran sans repasser par
+// socket.on("app_state") == "lichess_puzzle_playing", voir app.js) qui est
+// caché — jamais de fuite de cette navigation vers un autre écran.
+document.addEventListener("keydown", (e) => {
+  const nav = document.getElementById("lichess-puzzle-solution-nav");
+  if (!nav || nav.offsetParent === null) return;
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+  if (e.key === "ArrowLeft") { e.preventDefault(); _lichessPuzzleSolutionNavStep(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); _lichessPuzzleSolutionNavStep(1); }
+});
 
 
 // ── Échiquier cliquable des problèmes Lichess en mode virtuel (issue #364) ──

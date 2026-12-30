@@ -1587,6 +1587,21 @@
                précise où elle est reprise (le FEN copié n'est pas modifié). -->
           <p class="outil-desc" data-i18n="lichess.puzzle.fen_orientation_note">Le FEN copié n'inclut pas l'orientation de l'échiquier — « Analyser sur Lichess » l'ouvre déjà dans le bon sens.</p>
         </div>
+        <!-- Navigation dans la solution complète (issue #546, mode "Sur
+             l'écran" seulement) — affichée dès que la suite est connue avec
+             certitude (socket.on("lichess_puzzle_solution_list"),
+             app_lichess_puzzles.js) ; masquée par défaut (aucun coup
+             jouable en mode échiquier, jamais transmise dans ce mode). -->
+        <div id="lichess-puzzle-solution-nav" style="display:none;">
+          <div class="lichess-puzzle-solution-nav-controls">
+            <span class="lichess-puzzle-solution-nav-title" data-i18n="lichess.puzzle.solution_nav_titre">Solution</span>
+            <button type="button" class="btn" id="lichess-puzzle-nav-start" onclick="_lichessPuzzleSolutionNavGoto(-1)" data-i18n-title="lichess.puzzle.nav_debut" title="Aller au début">⏮</button>
+            <button type="button" class="btn" id="lichess-puzzle-nav-prev" onclick="_lichessPuzzleSolutionNavStep(-1)" data-i18n-title="lichess.puzzle.nav_reculer" title="Coup précédent">◀</button>
+            <button type="button" class="btn" id="lichess-puzzle-nav-next" onclick="_lichessPuzzleSolutionNavStep(1)" data-i18n-title="lichess.puzzle.nav_avancer" title="Coup suivant">▶</button>
+            <button type="button" class="btn" id="lichess-puzzle-nav-end" onclick="_lichessPuzzleSolutionNavGoto(999999)" data-i18n-title="lichess.puzzle.nav_fin" title="Aller à la fin">⏭</button>
+          </div>
+          <ol id="lichess-puzzle-solution-nav-list" class="lichess-puzzle-solution-nav-list"></ol>
+        </div>
         <div id="lichess-puzzle-result-actions">
           <button id="lichess-puzzle-btn-solution" class="btn" data-action="lichess_puzzle_view_solution" style="display:none;" data-i18n="lichess.puzzle.voir_solution">Voir la solution</button>
           <!-- Libellé "Problème suivant"/"Voir le bilan" (issue #390, point 8)

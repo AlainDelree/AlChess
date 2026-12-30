@@ -254,6 +254,12 @@ def test_voir_la_solution_rejoue_sans_attente_physique(monkeypatch):
 
     game._handle_virtual_move({"from": "d2", "to": "d4"})  # faux
     assert game.outcome == "failed"
+    # Issue #546 : le coup faux a déjà déclenché, de façon synchrone à
+    # l'appel ci-dessus (pause raccourcie par le fixture autouse), un aller-
+    # retour d'entraînement (coup affiché brièvement puis annulé) — jamais
+    # pris pour le rejeu de "Voir la solution" ci-dessous (voir la frontière
+    # `baseline` qui l'exclut).
+    baseline = len(events)
 
     def _solution_terminee():
         return any(
@@ -278,8 +284,9 @@ def test_voir_la_solution_rejoue_sans_attente_physique(monkeypatch):
 
     assert outcome == "back_menu"
     assert game._solution_shown is True
-    moves = _events_of(events, "lichess_puzzle_move")
-    # Le premier évènement rejoue la position d'avant le coup faux (uci absent).
+    moves = _events_of(events[baseline:], "lichess_puzzle_move")
+    # Le premier évènement (après la frontière ci-dessus) rejoue la position
+    # d'avant le coup faux (uci absent).
     assert moves and "uci" not in moves[0]
     solution_moves = _events_of(events, "lichess_puzzle_solution_move")
     assert solution_moves and solution_moves[-1]["uci"] == "e2e4"

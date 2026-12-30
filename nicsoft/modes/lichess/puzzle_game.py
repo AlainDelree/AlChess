@@ -78,6 +78,22 @@ class _BackMenuDuringPuzzle(Exception):
     physique (_wait_for_board_fen) — remonte jusqu'à PuzzleGame.run()."""
 
 
+class _ActionDuringPause(Exception):
+    """Issue #546 : "Problème suivant"/"Voir la solution" reçu pendant une
+    pause purement cosmétique de VirtualPuzzleGame (_wait_for_board_fen,
+    utilisée après la réponse adverse forcée pendant l'entraînement, ou
+    entre chaque coup de _show_solution) — jamais silencieusement perdue
+    comme le ferait _drain_back_menu_only (voir sa docstring : conçue pour
+    des attentes où SEUL back_menu a un sens, ce qui n'est plus vrai une
+    fois le résultat connu, self.outcome is not None). Remonte jusqu'à
+    _wait_post_result_decision(), qui traite `action` comme si elle venait
+    tout juste d'être reçue."""
+
+    def __init__(self, action: dict) -> None:
+        super().__init__()
+        self.action = action
+
+
 def _differing_squares(fen_a: str, fen_b: str) -> list:
     """Cases (algébriques) où la pièce diffère entre deux FEN board-only —
     même fonction que game.py::_differing_squares et
@@ -154,6 +170,12 @@ class PuzzleGame:
         self.setup_fen = puzzle.get("setup_fen") or puzzle.get("fen")
         self.opponent_first_move = puzzle.get("opponent_first_move")
         fen = puzzle.get("fen") or self.setup_fen
+        # Issue #546 : position de départ de la SOLUTION (celle que le
+        # solveur doit résoudre) — mémorisée ici car self.board est mutée au
+        # fil des coups ; sert uniquement à VirtualPuzzleGame pour
+        # reconstruire la liste navigable de la solution une fois connue
+        # (jamais utilisée en mode échiquier).
+        self._puzzle_start_fen = fen
         self.board = chess.Board(fen)
         self.solver_color = "white" if self.board.turn == chess.WHITE else "black"
         self.player_name = player_name or "Vous"
@@ -199,6 +221,24 @@ class PuzzleGame:
         # problème ou un autre est en cours (voir le rapport de clôture).
         self._fail_move_san = None        # SAN (san_ep) du coup raté
         self._fail_remaining_sans = []    # SAN de _fail_remaining, dans l'ordre
+
+        # Issue #546 (mode virtuel seul — voir VirtualPuzzleGame ci-dessous) :
+        # entraînement après un raté déjà acquis, jamais vrai en mode
+        # échiquier (sa boucle principale s'arrête dès le premier raté, voir
+        # run()). `_solution_known_sent` : garde l'unique envoi de la suite
+        # complète navigable (_announce_solution_known, VirtualPuzzleGame).
+        # `_practice_revert_deadline` (horloge monotone, None = pas de retour
+        # en arrière programmé) : date du retour en arrière après le flash
+        # d'un coup faux PENDANT l'entraînement — traité par
+        # _wait_post_result_decision() (VirtualPuzzleGame), JAMAIS par une
+        # attente bloquante à l'intérieur de _evaluate_user_move, pour ne
+        # jamais risquer de perdre une action reçue pendant ce court délai
+        # (voir le rapport de clôture : piège réel rencontré avec
+        # _drain_back_menu_only, qui ignore silencieusement toute action
+        # autre que back_menu).
+        self._practice_active = False
+        self._solution_known_sent = False
+        self._practice_revert_deadline = None
 
         self._pending_promotion = None    # (from_square, to_square)
         self._last_illegal_fen = None
@@ -489,6 +529,12 @@ class PuzzleGame:
     # ── Évaluation du coup joué ──────────────────────────────────────────
 
     def _evaluate_user_move(self, move: chess.Move) -> None:
+        # Issue #546 : un nouveau coup est évalué — annule tout retour en
+        # arrière encore programmé après un flash précédent (jamais utile :
+        # self.board n'a de toute façon jamais été modifié par un coup faux,
+        # voir plus bas ; évite seulement un envoi tardif qui écraserait
+        # l'affichage de CE nouveau coup).
+        self._practice_revert_deadline = None
         san = san_ep(self.board, move)
         uci = move.uci()
         board_before_fen = self.board.fen()
@@ -499,12 +545,35 @@ class PuzzleGame:
         correct = is_mate or (expected is not None and uci == expected)
 
         if not correct:
-            self._log(f"coup faux — joué={uci} ({san}), attendu={expected or '?'}.")
-            self._fail_point_fen = board_before_fen
-            self._fail_remaining = list(self.solution[self.solved_index:])
-            self._fail_move_san = san
-            self._fail_remaining_sans = _solution_sans(board_before_fen, self._fail_remaining)
-            self._finish(win=False)
+            if self.outcome is None:
+                # Premier raté — acquis une fois pour toutes (comportement
+                # inchangé : résultat envoyé, historisé, jamais repris
+                # ensuite). Issue #546 (mode virtuel seul, voir
+                # VirtualPuzzleGame._on_first_failure) : les points
+                # d'extension ci-dessous permettent de continuer à jouer
+                # soi-même SANS jamais revenir dans cette branche — l'autre
+                # branche juste en dessous (self.outcome déjà "failed") la
+                # couvre.
+                self._log(f"coup faux — joué={uci} ({san}), attendu={expected or '?'}.")
+                self._fail_point_fen = board_before_fen
+                self._fail_remaining = list(self.solution[self.solved_index:])
+                self._fail_move_san = san
+                self._fail_remaining_sans = _solution_sans(board_before_fen, self._fail_remaining)
+                self._on_before_first_failure_recorded()
+                self._finish(win=False)
+                self._on_first_failure(board_after, san, uci)
+                return
+            # Issue #546 : nouvelle tentative pendant l'entraînement après le
+            # raté déjà acquis ci-dessus — jamais un second envoi/
+            # enregistrement (self.outcome reste "failed" pour toujours),
+            # self.board INCHANGÉ (comme pour le premier raté, board_after
+            # reste local). Jamais atteint en mode échiquier (sa boucle
+            # principale s'arrête dès le premier raté, voir run()).
+            self._log(
+                f"coup faux pendant l'entraînement après le raté — joué={uci} ({san}), "
+                f"attendu={expected or '?'} (sans effet sur le résultat déjà acquis)."
+            )
+            self._on_practice_attempt_failed(board_after, san, uci)
             return
 
         self.board = board_after
@@ -517,7 +586,14 @@ class PuzzleGame:
         })
 
         if is_mate or self.solved_index >= len(self.solution):
-            self._finish(win=True)
+            # Issue #546 : si self.outcome valait déjà "failed" (entraînement
+            # après un raté), il le RESTE — un raté déjà acquis n'est jamais
+            # repris en "solved" après coup, même trouvé seul ensuite.
+            # _on_solution_fully_known() (no-op hors mode virtuel) s'exécute
+            # dans tous les cas : la suite est alors connue avec certitude.
+            if self.outcome is None:
+                self._finish(win=True)
+            self._on_solution_fully_known()
             return
 
         # Réponse adverse forcée (déjà connue, voir solution) — jouée sur
@@ -528,7 +604,9 @@ class PuzzleGame:
             opponent_move = self.board.parse_uci(opponent_uci)
         except Exception as exc:
             logger.warning("Lichess problème : coup de solution illisible (%s) : %s", opponent_uci, exc)
-            self._finish(win=True)
+            if self.outcome is None:
+                self._finish(win=True)
+            self._on_solution_fully_known()
             return
         opponent_san = san_ep(self.board, opponent_move)
         self.board.push(opponent_move)
@@ -541,6 +619,7 @@ class PuzzleGame:
             "color": "white" if self.solver_color == "black" else "black",
         })
         self._wait_for_board_fen(self.board.board_fen())
+        self._on_awaiting_player_move()
 
     def _on_solution_rewind(self, target_board: chess.Board) -> None:
         """Point d'extension (issue #364) appelé juste avant d'attendre la
@@ -548,6 +627,41 @@ class PuzzleGame:
         échiquier (le joueur reconstruit lui-même cette position
         physiquement, voir _wait_for_board_fen juste après) ; VirtualPuzzleGame
         le surcharge pour l'afficher à l'écran, où rien d'autre ne le ferait."""
+
+    # ── Points d'extension — continuer après un raté + navigation (#546) ──
+    # Tous no-op ici : le mode échiquier n'est pas concerné par cette issue
+    # (sa boucle principale s'arrête dès le premier raté, voir run() —
+    # aucune de ces méthodes n'y est jamais atteinte sauf la première).
+    # VirtualPuzzleGame les surcharge toutes, plus bas dans ce fichier.
+
+    def _on_before_first_failure_recorded(self) -> None:
+        """Appelé juste avant _finish(win=False) — donc avant que son
+        évènement "lichess_puzzle_result" ne parte — pour que
+        VirtualPuzzleGame puisse marquer l'entraînement actif à temps pour
+        que CE PREMIER évènement porte déjà l'information."""
+
+    def _on_first_failure(self, board_after: chess.Board, san: str, uci: str) -> None:
+        """Appelé juste après le premier raté acquis (résultat déjà envoyé/
+        historisé) — rien de plus à faire en mode échiquier."""
+
+    def _on_practice_attempt_failed(self, board_after: chess.Board, san: str, uci: str) -> None:
+        """Appelé à chaque nouvelle tentative fausse PENDANT l'entraînement
+        après un raté déjà acquis (self.outcome déjà "failed") — jamais
+        atteint en mode échiquier."""
+
+    def _on_awaiting_player_move(self) -> None:
+        """Appelé juste après qu'une réponse adverse forcée a été jouée ET
+        répliquée (c'est de nouveau au joueur de jouer), que la résolution
+        soit normale (self.outcome is None) ou un entraînement après raté
+        (self.outcome == "failed") — rien de plus à faire en mode échiquier
+        (le joueur voit déjà l'échiquier physique)."""
+
+    def _on_solution_fully_known(self) -> None:
+        """Appelé dès que la suite complète de la solution est connue avec
+        certitude : trouvée du premier coup, trouvée en s'entraînant après
+        un raté, ou (ailleurs, _wait_post_result_decision) affichée par
+        "Voir la solution". No-op en mode échiquier — la navigation dans la
+        solution (#546) ne concerne QUE le mode "Sur l'écran"."""
 
     # ── Fin de problème — envoi du résultat ─────────────────────────────
 
@@ -736,11 +850,31 @@ class VirtualPuzzleGame(PuzzleGame):
         """Aucune réplication physique à attendre (la position affichée à
         l'écran est toujours exacte) — devient une courte pause,
         interrompue immédiatement par un retour au menu (même garde que la
-        version physique : _drain_back_menu_only, _BackMenuDuringPuzzle)."""
+        version physique : _drain_back_menu_only, _BackMenuDuringPuzzle).
+
+        Issue #546 : une fois le résultat connu (self.outcome is not None —
+        réponse adverse forcée pendant l'entraînement après un raté, ou
+        coup par coup de "Voir la solution"), "Problème suivant" et "Voir
+        la solution" doivent rester disponibles PENDANT cette pause aussi
+        (pas seulement avant/après) ; _drain_back_menu_only() les
+        perdrait silencieusement (seul back_menu a un sens pour elle). Ici
+        seulement (jamais en mode échiquier), ces deux actions interrompent
+        donc aussi la pause, via _ActionDuringPause — remontée jusqu'à
+        _wait_post_result_decision() qui la traite normalement."""
         waited = 0.0
         while waited < _VIRTUAL_PAUSE_S:
-            if self._drain_back_menu_only():
-                raise _BackMenuDuringPuzzle()
+            action = get_action(timeout=0.0)
+            if action is not None:
+                atype = action.get("type", "")
+                if atype == "back_menu":
+                    self.back_menu_requested = True
+                    raise _BackMenuDuringPuzzle()
+                if atype in _OTHER_MODE_ACTIONS:
+                    send_event("lichess_puzzle_toast", {"message_key": "lichess.puzzle_menu_verrouille", "type": "warning"})
+                elif self.outcome is not None and atype in (
+                    "lichess_puzzle_next", "lichess_puzzle_view_solution",
+                ):
+                    raise _ActionDuringPause(action)
             time.sleep(_VIRTUAL_PAUSE_STEP_S)
             waited += _VIRTUAL_PAUSE_STEP_S
 
@@ -753,11 +887,6 @@ class VirtualPuzzleGame(PuzzleGame):
 
     def animate_opponent_first_move(self) -> None:
         super().animate_opponent_first_move()
-        if self.outcome is None:
-            self._send_your_turn()
-
-    def _evaluate_user_move(self, move: chess.Move) -> None:
-        super()._evaluate_user_move(move)
         if self.outcome is None:
             self._send_your_turn()
 
@@ -785,9 +914,26 @@ class VirtualPuzzleGame(PuzzleGame):
                 continue
             if atype == "lichess_puzzle_virtual_move":
                 self._handle_virtual_move(action)
+                # Issue #546 : ce coup vient de faire passer self.outcome de
+                # None à "failed"/"solved" (premier résultat, à l'instant) —
+                # rendre la main à run() SANS redrainer la file ici, pour
+                # qu'un "lichess_puzzle_next"/"lichess_puzzle_view_solution"
+                # déjà déposé (ex. juste après le raté) soit traité par
+                # _wait_post_result_decision() plutôt que silencieusement
+                # perdu ici (aucun type de ce genre n'a de cas ci-dessus).
+                # Une fois outcome déjà connu AVANT cet appel (entraînement
+                # après un raté, self._practice_active), cette méthode n'est
+                # de toute façon plus jamais appelée : ces coups passent par
+                # _wait_post_result_decision() (voir plus bas), jamais ici.
+                if self.outcome is not None:
+                    return False
 
     def _handle_virtual_move(self, action: dict) -> None:
-        if self.outcome is not None:
+        # Issue #546 : un coup reste acceptable tant que l'entraînement
+        # après un raté est actif (self.outcome vaut alors "failed" sans que
+        # ce soit terminal pour autant) — jamais après (solution
+        # entièrement connue/montrée, ou victoire, voir _practice_active).
+        if self.outcome is not None and not self._practice_active:
             return
         from_sq = (action.get("from") or "").strip().lower()
         to_sq = (action.get("to") or "").strip().lower()
@@ -803,3 +949,171 @@ class VirtualPuzzleGame(PuzzleGame):
             send_event("lichess_puzzle_virtual_illegal", {"from": from_sq, "to": to_sq})
             return
         self._evaluate_user_move(move)
+
+    # ── Continuer soi-même après un raté + navigation (issue #546) ─────────
+    #
+    # Mode "Sur l'écran" SEULEMENT (mode "Échiquier" inchangé, voir l'en-tête
+    # de fichier). Le raté reste acquis exactement comme avant cette issue
+    # (résultat envoyé une seule fois, historisé, jamais repris) : tout ce
+    # qui suit n'a plus AUCUN effet sur self.outcome/les compteurs/
+    # l'historique — seulement sur ce qui est montré à l'écran.
+
+    def _result_payload(self) -> dict:
+        payload = super()._result_payload()
+        # Indique au navigateur de laisser l'échiquier actif (pas de
+        # _puzzleDeactivateBoard()) tant que l'entraînement après le raté
+        # continue — voir app_lichess_puzzles.js::socket.on("lichess_puzzle_result").
+        payload["practice_active"] = self._practice_active
+        return payload
+
+    def _on_before_first_failure_recorded(self) -> None:
+        self._practice_active = True
+
+    def _on_first_failure(self, board_after: chess.Board, san: str, uci: str) -> None:
+        self._practice_flash_and_revert(board_after, san, uci)
+
+    def _on_practice_attempt_failed(self, board_after: chess.Board, san: str, uci: str) -> None:
+        self._practice_flash_and_revert(board_after, san, uci)
+
+    def _on_awaiting_player_move(self) -> None:
+        self._send_your_turn()
+
+    def _on_solution_fully_known(self) -> None:
+        self._practice_active = False
+        self._announce_solution_known()
+        # La suite est désormais connue (trouvée seul, en s'entraînant après
+        # le raté) : "Voir la solution" n'a plus d'objet — même drapeau
+        # qu'un vrai clic dessus (voir _wait_post_result_decision ci-dessous),
+        # avec réémission du résultat pour que le bouton se masque côté
+        # navigateur. Sans effet si le problème était déjà gagné du premier
+        # coup (can_view_solution était déjà faux, rien à changer) ou si
+        # "Voir la solution" avait déjà été cliqué entre-temps.
+        if self.outcome == "failed" and not self._solution_shown:
+            self._solution_shown = True
+            send_event("lichess_puzzle_result", self._result_payload())
+
+    def _practice_flash_and_revert(self, board_after: chess.Board, san: str, uci: str) -> None:
+        """Coup faux pendant l'entraînement après le raté (premier essai ou
+        suivant, jamais distingué ici) — affiché brièvement
+        ("practice_miss" : app_lichess_puzzles.js affiche un message dédié),
+        puis la position d'avant CE coup revient (self.board jamais modifié
+        par un coup faux, voir _evaluate_user_move). JAMAIS bloquant ici —
+        se contente de programmer le retour en arrière
+        (self._practice_revert_deadline, horloge monotone) ; c'est
+        _wait_post_result_decision() (ci-dessous) qui l'exécute en
+        continuant de son côté à traiter toute action reçue entre-temps SANS
+        EN PERDRE AUCUNE (retour aux réglages, "Voir la solution", nouvelle
+        tentative...). Une première version de cette méthode bloquait ici
+        via _wait_for_board_fen (pause générique interruptible SEULEMENT par
+        back_menu, voir _drain_back_menu_only) : toute autre action reçue
+        pendant cette pause (ex. "Problème suivant" cliqué juste après le
+        raté) était silencieusement perdue — piège réel, reproduit par
+        test_issue387_lichess_puzzle_session.py (fichier préexistant, sans
+        rapport apparent avec cette issue, qui enchaîne précisément un raté
+        puis "Problème suivant" peu après)."""
+        send_event("lichess_puzzle_move", {
+            "fen": board_after.fen(), "san": san, "uci": uci,
+            "color": self.solver_color, "practice_miss": True,
+        })
+        self._practice_revert_deadline = time.monotonic() + _VIRTUAL_PAUSE_S
+
+    def _announce_solution_known(self) -> None:
+        """Transmet UNE SEULE FOIS (self._solution_known_sent) la suite
+        COMPLÈTE officielle (self.solution, depuis self._puzzle_start_fen —
+        jamais celle réellement jouée si un mat alternatif a écourté la
+        partie, voir l'en-tête de ce fichier) pour que la navigation
+        (app_lichess_puzzles.js) n'ait plus jamais besoin de redemander quoi
+        que ce soit au serveur — "la navigation ne fait que montrer". Jamais
+        appelée avant que la suite ne soit VRAIMENT connue (voir les 3
+        points d'appel : premier coup juste, entraînement réussi après un
+        raté, "Voir la solution")."""
+        if self._solution_known_sent:
+            return
+        self._solution_known_sent = True
+        moves = []
+        board = chess.Board(self._puzzle_start_fen)
+        for uci in self.solution:
+            try:
+                move = board.parse_uci(uci)
+            except Exception as exc:
+                logger.warning(
+                    "Lichess problème : coup de solution illisible pour la navigation (%s) : %s", uci, exc,
+                )
+                break
+            san = san_ep(board, move)
+            color = "white" if board.turn == chess.WHITE else "black"
+            board.push(move)
+            moves.append({"uci": uci, "san": san, "color": color, "fen": board.fen()})
+        send_event("lichess_puzzle_solution_list", {
+            "fen_before": self._puzzle_start_fen,
+            "moves": moves,
+        })
+
+    def _wait_post_result_decision(self) -> str:
+        """Comme PuzzleGame._wait_post_result_decision (back_menu/
+        lichess_puzzle_retry_submit/lichess_puzzle_next/
+        lichess_puzzle_view_solution, inchangés — disponibles à tout moment,
+        y compris pendant l'entraînement) — avec en plus, issue #546, le
+        traitement de "lichess_puzzle_virtual_move" tant que l'entraînement
+        après un raté est actif (self._practice_active), et l'exécution
+        COOPÉRATIVE du retour en arrière programmé par
+        _practice_flash_and_revert (self._practice_revert_deadline) : à
+        chaque itération (every POLL_DELAY_S), si la date programmée est
+        atteinte, le retour en arrière part ici — jamais une attente
+        bloquante séparée, qui perdrait silencieusement toute action reçue
+        entre-temps (voir _practice_flash_and_revert).
+
+        _handle_virtual_move (réponse adverse forcée) et _show_solution
+        (rejeu coup par coup) contiennent chacun une pause cosmétique
+        (_wait_for_board_fen) qui peut lever _ActionDuringPause si
+        "Problème suivant"/"Voir la solution" arrive pendant cette pause —
+        la boucle interne ci-dessous retraite alors IMMÉDIATEMENT cette
+        action comme si elle venait d'être reçue, sans jamais la perdre."""
+        while True:
+            action = get_action(timeout=POLL_DELAY_S)
+            if (self._practice_revert_deadline is not None
+                    and time.monotonic() >= self._practice_revert_deadline):
+                self._practice_revert_deadline = None
+                send_event("lichess_puzzle_move", {"fen": self.board.fen()})
+                self._send_your_turn()
+            if action is None:
+                continue
+            while True:
+                atype = action.get("type", "")
+                if atype == "back_menu":
+                    if self._pending_submit is not None:
+                        self._log("retour au menu avec résultat non envoyé (réseau indisponible) — perdu définitivement.")
+                    return "back_menu"
+                if atype in _OTHER_MODE_ACTIONS:
+                    send_event("lichess_puzzle_toast", {"message_key": "lichess.puzzle_menu_verrouille", "type": "warning"})
+                    break
+                if atype == "lichess_puzzle_retry_submit":
+                    self._try_submit_pending()
+                    break
+                if atype == "lichess_puzzle_next":
+                    return "next_puzzle"
+                if atype == "lichess_puzzle_view_solution" and self.outcome == "failed" and not self._solution_shown:
+                    self._solution_shown = True
+                    self._practice_active = False
+                    # Annule un retour en arrière encore programmé (clic sur
+                    # "Voir la solution" pendant le flash d'une tentative) —
+                    # _show_solution() va de toute façon réécrire l'échiquier
+                    # tout de suite ; sans cela, ce retour en arrière périmé
+                    # partirait plus tard, APRÈS la solution déjà rejouée.
+                    self._practice_revert_deadline = None
+                    try:
+                        self._show_solution()
+                    except _ActionDuringPause as exc:
+                        action = exc.action
+                        continue
+                    self._announce_solution_known()
+                    send_event("lichess_puzzle_result", self._result_payload())
+                    break
+                if atype == "lichess_puzzle_virtual_move" and self._practice_active:
+                    try:
+                        self._handle_virtual_move(action)
+                    except _ActionDuringPause as exc:
+                        action = exc.action
+                        continue
+                    break
+                break

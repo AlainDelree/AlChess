@@ -176,6 +176,16 @@ approfondir, annulation en quittant la partie en cours de calcul, etc.) :
 test_issue423_approfondissement_e2e.py — ce fichier-ci ne vérifie que
 l'ABSENCE d'erreur JS pendant ces nouveaux échanges.
 
+Issue #546 : nouveau scénario dédié "lichess_puzzle_solution_nav" (écran
+#screen-lichess-puzzle, mode "Sur l'écran") — simule un coup faux pendant
+l'entraînement après un raté déjà acquis (practice_miss/practice_active,
+voir puzzle_game.py::VirtualPuzzleGame) puis la réception de la solution
+complète (lichess_puzzle_solution_list) et exerce les 4 boutons de
+navigation (début/reculer/avancer/fin) et les flèches du clavier. Non-
+régression détaillée (comportement du raté continué, mesures d'écran par
+résolution/langue) : test_issue546_puzzle_continue_after_fail_e2e.py — ce
+fichier-ci ne vérifie que l'ABSENCE d'erreur JS pendant ces échanges.
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -911,6 +921,103 @@ def _open_lichess_puzzle_summary_onglets(page):
     assert page.locator('button[onclick="_lichessPuzzleCopierBilan()"]').text_content().strip() != ""
     page.locator("#lang-selector").select_option(locale_depart)
     page.wait_for_function("(l) => i18n.locale() === l", arg=locale_depart, timeout=5000)
+
+
+def _open_lichess_puzzle_solution_nav(page):
+    """Issue #546 : écran « Problème Lichess » (#screen-lichess-puzzle) en
+    mode "Sur l'écran" — jamais une vraie séance (aucun jeton Lichess
+    enregistré sur le serveur de test), évènements socket simulés comme les
+    autres scénarios "déjà sur un écran" ci-dessus (ex.
+    lichess_puzzle_summary)."""
+    _go_menu(page)
+    _declencher_evenement_socket_client(page, "app_state", {
+        "state": "lichess_puzzle_playing",
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR", "color": "white",
+        "puzzle_id": "pzl1", "virtual": True, "puzzle_index": 1, "puzzle_total": 1,
+    })
+    page.wait_for_selector("#screen-lichess-puzzle", state="visible", timeout=5000)
+
+
+def _open_lichess_puzzle_solution_nav_onglets(page):
+    """Continuer soi-même après un raté (coup faux affiché brièvement —
+    "practice_miss" — puis annulé, échiquier laissé actif via
+    `practice_active`) puis naviguer dans la solution complète, une fois
+    connue (début/reculer/avancer/fin + flèches du clavier) — ne vérifie
+    que l'ABSENCE d'erreur JS pendant ces nouveaux échanges, le détail
+    (comportement, mesures d'écran par résolution/langue) est dans
+    test_issue546_puzzle_continue_after_fail_e2e.py."""
+    _declencher_evenement_socket_client(page, "lichess_puzzle_move", {
+        "fen": "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR", "uci": "d2d4",
+        "san": "d4", "color": "white", "practice_miss": True,
+    })
+    _declencher_evenement_socket_client(page, "lichess_puzzle_result", {
+        "win": False, "themes": ["fork"], "rating": 1500,
+        "rating_before": None, "rating_after": None, "rating_diff": None,
+        "submit_pending": False, "submit_error_key": None,
+        "can_view_solution": True, "practice_active": True,
+    })
+    _declencher_evenement_socket_client(page, "lichess_puzzle_move", {
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR",
+    })
+    _declencher_evenement_socket_client(page, "lichess_puzzle_your_turn", {
+        "legal_moves": {"e2": ["e3", "e4"]},
+    })
+    _declencher_evenement_socket_client(page, "lichess_puzzle_solution_list", {
+        "fen_before": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "moves": [
+            {"uci": "e2e4", "san": "e4", "color": "white",
+             "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"},
+            {"uci": "e7e5", "san": "e5", "color": "black",
+             "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"},
+        ],
+    })
+    _declencher_evenement_socket_client(page, "lichess_puzzle_result", {
+        "win": False, "themes": ["fork"], "rating": 1500,
+        "rating_before": None, "rating_after": None, "rating_diff": None,
+        "submit_pending": False, "submit_error_key": None,
+        "can_view_solution": False, "practice_active": False,
+    })
+    page.wait_for_selector("#lichess-puzzle-solution-nav", state="visible", timeout=5000)
+    page.wait_for_function(
+        "() => document.querySelectorAll('#lichess-puzzle-solution-nav-list li').length === 2",
+        timeout=5000,
+    )
+
+    # Fin par défaut (dernier coup déjà visible) : Avancer/Fin grisés.
+    assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-next').disabled") is True
+    assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-end').disabled") is True
+
+    # Début (bouton) : Début/Reculer grisés, Avancer/Fin de nouveau actifs.
+    page.locator("#lichess-puzzle-nav-start").click()
+    page.wait_for_function(
+        "() => document.getElementById('lichess-puzzle-nav-start').disabled === true", timeout=5000,
+    )
+    assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-next').disabled") is False
+
+    # Flèche droite du clavier : avance d'un coup.
+    page.keyboard.press("ArrowRight")
+    page.wait_for_function(
+        "() => document.querySelectorAll('#lichess-puzzle-solution-nav-list li.selected').length === 1"
+        " && document.querySelectorAll('#lichess-puzzle-solution-nav-list li')[0]"
+        ".classList.contains('selected')",
+        timeout=5000,
+    )
+
+    # Clic direct sur le 2e coup de la liste, puis flèche gauche (recule).
+    page.locator("#lichess-puzzle-solution-nav-list li").nth(1).click()
+    page.wait_for_function(
+        "() => document.getElementById('lichess-puzzle-nav-end').disabled === true", timeout=5000,
+    )
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_function(
+        "() => document.getElementById('lichess-puzzle-nav-end').disabled === false", timeout=5000,
+    )
+
+    # Fin (bouton) : revient à la position déjà affichée par défaut.
+    page.locator("#lichess-puzzle-nav-end").click()
+    page.wait_for_function(
+        "() => document.getElementById('lichess-puzzle-nav-end').disabled === true", timeout=5000,
+    )
 
 
 def _open_finales(page):
@@ -2921,6 +3028,7 @@ SCENARIOS = [
     ("lichess_puzzles", _open_lichess_puzzle, _open_lichess_onglets),
     ("lichess_game", _open_lichess, _open_lichess_game_onglets),
     ("lichess_puzzle_summary", _open_lichess_puzzle_summary, _open_lichess_puzzle_summary_onglets),
+    ("lichess_puzzle_solution_nav", _open_lichess_puzzle_solution_nav, _open_lichess_puzzle_solution_nav_onglets),
     ("finales", _open_finales, _open_finales_onglets),
     ("finale_np", _open_finale_np, _open_finale_np_onglets),
     ("finale_np_tirage", _open_finale_np, _open_finale_np_tirage_onglets),

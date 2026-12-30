@@ -1964,6 +1964,9 @@ socket.on("app_state", (data) => {
     // en cours depuis cette issue).
     _puzzlePlayingSessionFinal = data.session_final === true;
     _puzzleDeactivateBoard();
+    // Issue #546 : navigation dans la solution du problème PRÉCÉDENT (s'il
+    // y en avait une) jamais conservée pour ce nouveau problème.
+    _lichessPuzzleResetSolutionNav();
     const virtualInstr = document.getElementById("lichess-puzzle-virtual-instructions");
     if (virtualInstr) virtualInstr.style.display = _puzzleVirtualActive ? "" : "none";
   }
