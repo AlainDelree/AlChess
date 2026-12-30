@@ -115,6 +115,18 @@ window.addEventListener("offline", () => {
   if (!_onLichessConfigScreen) return;
   _lichessNetworkAvailable = false;
   _applyLichessNetworkState();
+  // Issue #544 : _applyLichessNetworkState() ci-dessus ne grise que l'écran
+  // "Parties en ligne" (#lichess-network-banner, #screen-config-lichess
+  // [data-needs-network]) — sans cet appel, le bandeau et la liste des
+  // thèmes de l'écran Puzzles restaient visuellement actifs tant que la
+  // vérification serveur qui suit (_lichessNetworkCheckNow() ci-dessous)
+  // n'avait pas encore répondu, alors que _lichessNetworkAvailable était
+  // déjà faux — même fonction que socket.on("lichess_network_status")
+  // appelle déjà dans les deux cas (voir plus bas), jamais un second
+  // mécanisme, définie dans app_lichess_puzzles.js (chargé après ce
+  // fichier mais déjà disponible au moment où cet évènement arrive, comme
+  // ce même socket.on(...) ci-dessous).
+  _lichessPuzzleApplyNetworkState();
   _lichessNetworkCheckNow();
 });
 

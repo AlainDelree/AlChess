@@ -238,7 +238,21 @@ def wait_for_server_url(proc, line_queue, timeout_s=STARTUP_TIMEOUT_S):
 
 
 @pytest.fixture(scope="session")
-def server_url(tmp_path_factory):
+def lichess_fake_network_file_path(tmp_path_factory):
+    """Chemin du fichier de statut réseau Lichess SIMULÉ (issue #544) — lu
+    par `client.py::test_token()` quand `ALCHESS_LICHESS_FAKE_NETWORK_FILE`
+    (passé au serveur de test, voir `server_url` ci-dessous) est défini.
+    Absent/vide -> statut "ok" (voir `_fake_test_token_from_file`) : ne
+    change rien pour les tests qui n'y touchent jamais. Seule façon de
+    tester RÉELLEMENT la détection/récupération réseau (minuterie
+    périodique navigateur + serveur, sans jamais émettre à la main
+    l'évènement qui débloquerait l'écran) sans le moindre appel réseau
+    réel — même famille qu'ALCHESS_FINALES_FAKE_TABLEBASE ci-dessous."""
+    return tmp_path_factory.mktemp("lichess_fake_network") / "status.txt"
+
+
+@pytest.fixture(scope="session")
+def server_url(tmp_path_factory, lichess_fake_network_file_path):
     """Lance le serveur AlChess (code de REPO_DIR) et retourne son URL."""
     env = os.environ.copy()
     env["BROWSER"] = "/bin/true"  # empêche l'ouverture automatique du navigateur
@@ -284,6 +298,8 @@ def server_url(tmp_path_factory):
     # jamais bloquant, comportement de production inchangé (env var absente
     # par défaut).
     env["ALCHESS_FINALES_FAKE_TABLEBASE"] = "1"
+    # Issue #544 : voir lichess_fake_network_file_path ci-dessus.
+    env["ALCHESS_LICHESS_FAKE_NETWORK_FILE"] = str(lichess_fake_network_file_path)
 
     proc = subprocess.Popen(
         [PYTHON, "-m", "nicsoft.web"],

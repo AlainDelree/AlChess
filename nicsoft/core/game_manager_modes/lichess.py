@@ -186,6 +186,34 @@ _INDICATOR_OFFLINE_CONSECUTIVE_FAILURES = 3
 # répond en échec artificiel.
 _INDICATOR_CHECK_TIMEOUT_S = 8
 
+
+def _test_token_bounded(token: str, timeout_s: int) -> dict:
+    """Appelle test_token() en bornant RÉELLEMENT sa durée à `timeout_s`,
+    DNS compris (issue #544). `timeout_s` passé à test_token()/urlopen() ne
+    couvre que le socket déjà connecté : `socket.create_connection()`
+    (Lib/socket.py) appelle `getaddrinfo()` AVANT de créer ce socket, sans
+    aucune borne — une résolution DNS qui reste bloquée (coupure internet
+    réelle, le cas visé ici) peut donc dépasser très largement
+    `timeout_s`, retenant `_lichess_network_check_lock` tout ce temps :
+    cause RÉELLE et prouvée de l'essai d'Alain (2026-12) où l'écran Puzzles
+    restait grisé plus d'une minute après le retour d'internet — chaque
+    vérification périodique suivante ne recevait que l'état mis en cache
+    (_send_cached_network_status) tant que ce premier appel, parti au
+    moment de la coupure, n'avait pas fini par revenir.
+
+    Exécute test_token() dans un fil dédié et attend au plus `timeout_s` :
+    toujours borné pour l'appelant, que ce fil ait fini ou non. S'il est
+    encore bloqué à l'expiration, il est simplement abandonné (démon, son
+    résultat tardif ignoré) et cet appel vaut "network_error" — même
+    convention qu'un timeout habituel de test_token()."""
+    from nicsoft.modes.lichess.client import test_token
+    result_box = []
+    worker = threading.Thread(target=lambda: result_box.append(test_token(token, timeout_s=timeout_s)), daemon=True)
+    worker.start()
+    worker.join(timeout=timeout_s)
+    return result_box[0] if result_box else {"status": "network_error"}
+
+
 # Issue #413 : échelle de qualité à 6 niveaux (du meilleur au pire), fondée
 # sur des seuils de temps de réponse NOMMÉS — mesurés sur une requête HTTPS
 # complète vers Lichess (test_token), donc plus longue qu'un simple ping.
@@ -501,9 +529,8 @@ def check_lichess_network_status() -> None:
             # enregistrer pour l'indicateur.
             send_event("lichess_network_status", {"available": True})
             return
-        from nicsoft.modes.lichess.client import test_token
         start = time.monotonic()
-        result = test_token(token, timeout_s=_INDICATOR_CHECK_TIMEOUT_S)
+        result = _test_token_bounded(token, _INDICATOR_CHECK_TIMEOUT_S)
         elapsed_ms = (time.monotonic() - start) * 1000.0
         ok = result.get("status") != "network_error"
         state = _indicator_record(ok, elapsed_ms)

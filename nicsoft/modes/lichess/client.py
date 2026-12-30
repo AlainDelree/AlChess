@@ -16,7 +16,9 @@ retournées, jamais le contenu de `token`.
 """
 
 import json
+import os
 import socket
+import time
 import urllib.error
 import urllib.request
 
@@ -148,6 +150,44 @@ def _user_agent() -> str:
     return f"AlChess/{get_app_version()}"
 
 
+# Issue #544 : seule façon de tester RÉELLEMENT la détection/récupération
+# réseau de l'écran Puzzles/Parties en ligne (periodique, côté serveur ET
+# navigateur) sans jamais faire un vrai appel à Lichess — même famille que
+# ALCHESS_FINALES_FAKE_TABLEBASE/ALCHESS_FINALES_FAKE_ENGINE (conftest.py
+# e2e), jamais lu en usage normal (variable absente). Contenu du fichier :
+# un statut de test_token() ("ok"/"invalid"/"rate_limited"/"lichess_error"/
+# "network_error"), ou "hang:<statut>" pour simuler une résolution DNS
+# bloquée (cause réelle prouvée de l'issue #544 : getaddrinfo(), appelé par
+# socket.create_connection() AVANT la création du socket, n'est borné par
+# AUCUN timeout — voir _FAKE_HANG_DURATION_S ci-dessous) — le statut après
+# "hang:" est celui renvoyé une fois ce délai écoulé (jamais avant), pour
+# simuler un réseau qui a pu changer d'état PENDANT le blocage.
+ALCHESS_LICHESS_FAKE_NETWORK_FILE_ENV = "ALCHESS_LICHESS_FAKE_NETWORK_FILE"
+# Nettement au-dessus de la trentaine de secondes exigée par l'issue #544
+# pour la réactivation de l'écran — un appelant NON borné (avant le
+# correctif) mettrait donc plus de 30s à réagir, faisant échouer le test ;
+# un appelant borné (après le correctif, _INDICATOR_CHECK_TIMEOUT_S=8s)
+# reste lui bien en-deçà, quelle que soit la durée choisie ici.
+_FAKE_HANG_DURATION_S = 40
+
+
+def _fake_test_token_from_file(path: str) -> dict:
+    content = ""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read().strip()
+    except OSError:
+        pass
+    if content.startswith("hang:"):
+        time.sleep(_FAKE_HANG_DURATION_S)
+        content = content[len("hang:"):]
+    return {
+        "status": content or "ok",
+        "account": "fake_e2e_account", "scopes": [],
+        "has_board_play": False, "has_puzzle_read": False, "has_puzzle_write": False,
+    }
+
+
 def test_token(token: str, timeout_s: int = _TIMEOUT_S) -> dict:
     """Interroge /api/token/test avec `token`. `timeout_s` (issue #410) permet
     aux appelants qui ont besoin d'une réponse rapide (vérification juste
@@ -178,6 +218,9 @@ def test_token(token: str, timeout_s: int = _TIMEOUT_S) -> dict:
     sans les droits des problèmes (voir puzzle_client.py) — jamais un appel
     séparé, ce test de jeton existant suffit à connaître tous les droits.
     """
+    fake_path = os.environ.get(ALCHESS_LICHESS_FAKE_NETWORK_FILE_ENV)
+    if fake_path:
+        return _fake_test_token_from_file(fake_path)
     ensure_https(TOKEN_TEST_URL)
     req = urllib.request.Request(
         TOKEN_TEST_URL,
@@ -326,6 +369,13 @@ def get_ongoing_games(token: str) -> dict:
     """
     if not token:
         return {"status": "invalid"}
+    # Issue #544 : même garde que test_token() ci-dessus — un jeton de test
+    # (ALCHESS_LICHESS_FAKE_NETWORK_FILE défini) ne doit jamais déclencher
+    # ce second appel réseau réel (déclenché par check_lichess_resumable()
+    # à l'ouverture de l'écran "Parties en ligne"), même quand il est non
+    # vide. Aucune partie en cours simulée : hors périmètre de cette issue.
+    if os.environ.get(ALCHESS_LICHESS_FAKE_NETWORK_FILE_ENV):
+        return {"status": "ok", "games": [], "total": 0}
     ensure_https(PLAYING_GAMES_URL)
     req = urllib.request.Request(
         PLAYING_GAMES_URL,

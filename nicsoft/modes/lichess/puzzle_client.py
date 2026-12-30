@@ -66,6 +66,7 @@ Issue #388, point 1 (choix du thème/de la phase) — complément consulté le
 import io
 import json
 import logging
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -74,6 +75,7 @@ import chess
 import chess.pgn
 
 from nicsoft.utils.net_safety import ensure_https
+from nicsoft.modes.lichess.client import ALCHESS_LICHESS_FAKE_NETWORK_FILE_ENV
 from nicsoft.modes.lichess.puzzle_themes import ALL_PUZZLE_ANGLES
 
 logger = logging.getLogger("niclink.lichess")
@@ -404,6 +406,26 @@ def get_puzzle_dashboard(token: str, days: int = PUZZLE_DASHBOARD_DEFAULT_DAYS) 
     """
     if not token:
         return {"status": "invalid"}
+    # Issue #544 : même garde que client.py::test_token()/get_ongoing_games()
+    # — un jeton de test (ALCHESS_LICHESS_FAKE_NETWORK_FILE défini) ne doit
+    # jamais déclencher ce second appel réseau réel (déclenché par
+    # check_lichess_puzzle_dashboard() à l'ouverture de l'écran Puzzles).
+    # Reflète le MÊME statut simulé que test_token() (sans jamais relire le
+    # fichier avec le préfixe "hang:" : seul test_token() simule un
+    # blocage, ce second appel doit simplement refléter l'indisponibilité
+    # déjà connue) — pour qu'un test puisse vérifier que le tableau de bord
+    # est bien rechargé au retour du réseau, pas seulement marqué
+    # disponible une fois pour toutes dès l'ouverture de l'écran.
+    fake_path = os.environ.get(ALCHESS_LICHESS_FAKE_NETWORK_FILE_ENV)
+    if fake_path:
+        try:
+            content = open(fake_path, "r", encoding="utf-8").read().strip()
+        except OSError:
+            content = ""
+        content = content[len("hang:"):] if content.startswith("hang:") else content
+        if content and content != "ok":
+            return {"status": content}
+        return {"status": "ok", "themes": {}}
     try:
         days_int = int(days)
     except (TypeError, ValueError):

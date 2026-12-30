@@ -770,6 +770,11 @@
       transition: all 0.2s;
     }
     .color-btn.selected { border-color: #e94560; color: #1a2a3a; background: #a0b8d0; font-weight: 600; }
+    /* Issue #544 : .color-btn (contrairement à .btn) n'avait aucun style
+       "désactivé" — un bouton grisé par app_lichess(_puzzles).js (réseau,
+       échiquier absent...) restait visuellement actif. Même grisage que
+       .btn:disabled/.menu-btn:disabled ci-dessous. */
+    .color-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 
     /* Formulaire de nouvelle partie Lichess (issue #325, point 2) — simple
        conteneur caché/affiché par app.js selon qu'une partie est en cours ;
@@ -2632,6 +2637,13 @@
   font-size: 0.85rem; cursor: pointer;
 }
 .lichess-puzzle-theme-select-btn:hover { background: #dce8f4; }
+/* Issue #544 : liste reconstruite dynamiquement (jamais de data-needs-network
+   statique, voir _lichessPuzzleApplyNetworkState()) — mêmes boutons grisés
+   par .disabled sans aucun style avant cette issue. */
+.lichess-puzzle-theme-star-btn:disabled,
+.lichess-puzzle-theme-select-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.lichess-puzzle-theme-star-btn:disabled:hover { opacity: 0.3; }
+.lichess-puzzle-theme-select-btn:disabled:hover { background: transparent; }
 .lichess-puzzle-theme-row-mark { color: #0d3d12; font-weight: 700; width: 0.875rem; flex: 0 0 auto; }
 .lichess-puzzle-theme-row-text { overflow-wrap: anywhere; }
 .lichess-puzzle-theme-row.selected .lichess-puzzle-theme-select-btn {
