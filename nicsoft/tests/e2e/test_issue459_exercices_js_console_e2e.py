@@ -90,9 +90,12 @@ l'écran) ni sur les choix de série (Mélange/Thème/Phase) : ils mémorisent
 un réglage côté serveur (config_save) — et ne lance aucun problème.
 
 Issue #475, étape 10 (dernière) : ajout du scénario Lichess — partie en ligne
-(`app_lichess.js`). Réutilise `_open_lichess` (même écran que le scénario
-`lichess_puzzles` ci-dessus, deux onglets d'un même écran) sous un nom
-distinct (`lichess_game`). Bascule « Contre un humain » → « Contre l'IA »
+(`app_lichess.js`). Réutilise `_open_lichess` sous un nom distinct
+(`lichess_game`) — jusqu'à l'issue #543, même écran que le scénario
+`lichess_puzzles` ci-dessus (deux onglets d'un même écran) ; depuis #543,
+écran séparé « Parties en ligne » (`config_lichess`), les puzzles ayant
+leur propre écran « Puzzles » (`config_lichess_puzzle`, ouvert par
+`_open_lichess_puzzle`). Bascule « Contre un humain » → « Contre l'IA »
 (affiche la carte « Niveau de l'IA Lichess », masquée contre un humain),
 change le niveau d'IA puis le rétablit (`lichessAdjustLevel`/
 `lichessClampLevel`), revient à « Contre un humain » (masque de nouveau la
@@ -743,12 +746,25 @@ def _open_review_onglets(page):
 
 
 def _open_lichess(page):
-    """Ouvre l'écran Lichess directement par l'action de menu — la carte
-    `.menu-btn-lichess` reste `disabled` sans jeton (serveur de test sans
-    jeton), même procédé que test_issue389_puzzle_theme_sort_e2e.py."""
+    """Ouvre l'écran « Parties en ligne » directement par l'action de menu —
+    la carte `.menu-btn-lichess` reste `disabled` sans jeton (serveur de test
+    sans jeton), même procédé que test_issue389_puzzle_theme_sort_e2e.py.
+    Depuis l'issue #543, cet écran ne contient plus les problèmes (voir
+    `_open_lichess_puzzle` ci-dessous pour l'écran dédié)."""
     _go_menu(page)
     page.evaluate("() => sendAction({type: 'mode', value: 'lichess'})")
     page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
+
+
+def _open_lichess_puzzle(page):
+    """Issue #543 : ouvre l'écran « Puzzles » (bouton dédié de la colonne
+    Exercices, `data-mode="lichess_puzzle"`) — même procédé que
+    `_open_lichess` ci-dessus (carte grisée sans jeton, mais l'écran reste
+    accessible par `sendAction` direct, comportement du bouton Lichess
+    inchangé)."""
+    _go_menu(page)
+    page.evaluate("() => sendAction({type: 'mode', value: 'lichess_puzzle'})")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
 
 
 def _open_lichess_onglets(page):
@@ -2902,7 +2918,7 @@ SCENARIOS = [
     ("parametres", _open_parametres, _open_parametres_onglets),
     ("labo", _open_labo, _open_labo_onglets),
     ("review", _open_review, _open_review_onglets),
-    ("lichess_puzzles", _open_lichess, _open_lichess_onglets),
+    ("lichess_puzzles", _open_lichess_puzzle, _open_lichess_onglets),
     ("lichess_game", _open_lichess, _open_lichess_game_onglets),
     ("lichess_puzzle_summary", _open_lichess_puzzle_summary, _open_lichess_puzzle_summary_onglets),
     ("finales", _open_finales, _open_finales_onglets),

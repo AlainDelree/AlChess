@@ -83,7 +83,7 @@ def _run_one_virtual_puzzle(monkeypatch, config):
     import nicsoft.modes.lichess.game_log as game_log_mod
     monkeypatch.setattr(game_log_mod, "GameLog", _FakeGameLog)
 
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
 
     def _drive():
         assert _wait_until(lambda: lichess_launcher.web_server._app_state == "lichess_puzzle_playing")

@@ -21,6 +21,16 @@ réel, jeton toujours vide) :
   - ces états se mettent à jour EN DIRECT (sans recharger la page) quand
     l'échiquier se (dé)connecte pendant que l'écran reste ouvert.
 
+Issue #543 : l'écran Lichess d'origine a été séparé en deux écrans —
+« Parties en ligne » (`config_lichess`, carte partie réelle) et « Puzzles »
+(`config_lichess_puzzle`, mode Échiquier/Sur l'écran inchangé par ailleurs).
+Les assertions ci-dessous sont réparties sur les DEUX fixtures
+correspondantes (`at_config_lichess_sans_board` pour la partie,
+`at_config_lichess_puzzle_sans_board` pour les problèmes) plutôt que sur un
+unique écran combiné — chaque banderole d'échiquier absent reste scopée à
+son propre écran (`#board-warning-banner-config-lichess` /
+`#board-warning-banner-config-lichess-puzzle`).
+
 États simulés en invoquant directement les callbacks socket.io déjà
 enregistrés par app.js — même technique que test_issue310_lichess_e2e.py
 — jamais un vrai échiquier, un vrai jeton ni une vraie partie/problème
@@ -171,6 +181,8 @@ def test_autre_entree_menu_reste_grisee_sans_echiquier(lichess_state):
 
 @pytest.fixture
 def at_config_lichess_sans_board(lichess_state):
+    """Écran « Parties en ligne » (issue #543) — ne contient plus les
+    problèmes, voir `at_config_lichess_puzzle_sans_board` ci-dessous."""
     page = lichess_state
     _declencher_evenement_socket_client(page, "board_error", {})
     _declencher_config_data(page, {"has_lichess_token": True})
@@ -183,7 +195,20 @@ def at_config_lichess_sans_board(lichess_state):
     return page
 
 
-def test_probleme_sur_ecran_utilisable_et_se_lance_sans_echiquier(at_config_lichess_sans_board):
+@pytest.fixture
+def at_config_lichess_puzzle_sans_board(lichess_state):
+    """Écran « Puzzles » (issue #543), séparé de l'écran ci-dessus — contient
+    tout ce que contenait la carte « Problèmes » de l'ancien écran Lichess
+    combiné, même comportement."""
+    page = lichess_state
+    _declencher_evenement_socket_client(page, "board_error", {})
+    _declencher_config_data(page, {"has_lichess_token": True})
+    page.evaluate("sendAction({type: 'mode', value: 'lichess_puzzle'})")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
+    return page
+
+
+def test_probleme_sur_ecran_utilisable_et_se_lance_sans_echiquier(at_config_lichess_puzzle_sans_board):
     """Le mode « Sur l'écran » reste cliquable sans échiquier et déclenche
     bien l'action de lancement attendue. Le jeton réel du serveur de test
     (ALCHESS_DIR isolé, conftest.py) reste vide — jamais un vrai jeton ni
@@ -192,7 +217,7 @@ def test_probleme_sur_ecran_utilisable_et_se_lance_sans_echiquier(at_config_lich
     réel et renverrait le navigateur au menu, parasitant ce test). Le
     lancement réel côté serveur est couvert, en process, par
     test_issue364_lichess_puzzle_virtuel.py."""
-    page = at_config_lichess_sans_board
+    page = at_config_lichess_puzzle_sans_board
     page.locator("#cfg-lichess-puzzle-mode-virtual").click()
     btn = page.locator("#btn-start-lichess-puzzle")
     assert not btn.is_disabled(), "le mode « Sur l'écran » doit rester utilisable sans échiquier"
@@ -230,8 +255,8 @@ def test_probleme_sur_ecran_utilisable_et_se_lance_sans_echiquier(at_config_lich
     go_menu(page)
 
 
-def test_probleme_mode_echiquier_grise_sans_echiquier_avec_explication(at_config_lichess_sans_board):
-    page = at_config_lichess_sans_board
+def test_probleme_mode_echiquier_grise_sans_echiquier_avec_explication(at_config_lichess_puzzle_sans_board):
+    page = at_config_lichess_puzzle_sans_board
     page.locator("#cfg-lichess-puzzle-mode-board").click()
     btn = page.locator("#btn-start-lichess-puzzle")
     assert btn.is_disabled(), "le mode « Échiquier » ne doit jamais permettre de lancer un problème sans échiquier"
@@ -248,39 +273,62 @@ def test_partie_lichess_reelle_grisee_sans_echiquier_avec_explication(at_config_
     assert banniere.inner_text().strip() != ""
 
 
-def test_bascule_echiquier_met_a_jour_les_boutons_sans_recharger(at_config_lichess_sans_board):
-    """Cœur de la demande #365 : (dé)connecter l'échiquier pendant que
-    l'écran Lichess reste ouvert met à jour l'état des boutons en direct,
-    en réutilisant le mécanisme déjà en place (board_ok/board_error) —
-    jamais besoin de recharger la page."""
-    page = at_config_lichess_sans_board
+def test_bascule_echiquier_met_a_jour_les_boutons_sans_recharger_puzzle(at_config_lichess_puzzle_sans_board):
+    """Cœur de la demande #365, volet « Puzzles » (issue #543) : (dé)connecter
+    l'échiquier pendant que l'écran Puzzles reste ouvert met à jour l'état
+    des boutons en direct, en réutilisant le mécanisme déjà en place
+    (board_ok/board_error) — jamais besoin de recharger la page."""
+    page = at_config_lichess_puzzle_sans_board
     page.locator("#cfg-lichess-puzzle-mode-board").click()
     assert page.locator("#btn-start-lichess-puzzle").is_disabled()
     assert page.locator("#lichess-puzzle-board-hint").is_visible()
-    assert page.locator("#btn-start-lichess").is_disabled()
 
     _declencher_evenement_socket_client(page, "board_ok", {})
     assert not page.locator("#btn-start-lichess-puzzle").is_disabled()
     assert not page.locator("#lichess-puzzle-board-hint").is_visible()
-    assert not page.locator("#btn-start-lichess").is_disabled()
-    assert not page.locator("#board-warning-banner-config-lichess").is_visible()
 
     # Depuis #366 (partie 2), une déconnexion pendant que l'écran reste
     # ouvert bascule l'affichage sur « Sur l'écran » (préférence mémorisée
     # inchangée) : le problème reste donc jouable tout de suite, même si
-    # « Échiquier » avait été sélectionné manuellement juste avant — seule
-    # la partie Lichess réelle (toujours liée à l'échiquier physique) se
-    # regrise.
+    # « Échiquier » avait été sélectionné manuellement juste avant.
     _declencher_evenement_socket_client(page, "board_error", {})
     assert not page.locator("#btn-start-lichess-puzzle").is_disabled()
     assert not page.locator("#lichess-puzzle-board-hint").is_visible()
+
+
+def test_bascule_echiquier_met_a_jour_les_boutons_sans_recharger_partie(at_config_lichess_sans_board):
+    """Même mécanique que ci-dessus, volet « Parties en ligne » (issue #543)
+    — la partie Lichess réelle reste, elle, toujours liée à l'échiquier
+    physique (jamais de mode virtuel)."""
+    page = at_config_lichess_sans_board
+    assert page.locator("#btn-start-lichess").is_disabled()
+    assert page.locator("#board-warning-banner-config-lichess").is_visible()
+
+    _declencher_evenement_socket_client(page, "board_ok", {})
+    assert not page.locator("#btn-start-lichess").is_disabled()
+    assert not page.locator("#board-warning-banner-config-lichess").is_visible()
+
+    _declencher_evenement_socket_client(page, "board_error", {})
     assert page.locator("#btn-start-lichess").is_disabled()
     assert page.locator("#board-warning-banner-config-lichess").is_visible()
 
 
-def test_echiquier_connecte_depuis_le_debut_rien_ne_change(lichess_state):
-    """Avec l'échiquier connecté dès l'ouverture de l'écran : mode
-    « Échiquier » et partie réelle actifs comme avant #365."""
+def test_echiquier_connecte_depuis_le_debut_rien_ne_change_puzzle(lichess_state):
+    """Avec l'échiquier connecté dès l'ouverture de l'écran Puzzles : mode
+    « Échiquier » actif comme avant #365."""
+    page = lichess_state
+    _declencher_evenement_socket_client(page, "board_ok", {})
+    _declencher_config_data(page, {"has_lichess_token": True})
+    page.evaluate("sendAction({type: 'mode', value: 'lichess_puzzle'})")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
+    page.locator("#cfg-lichess-puzzle-mode-board").click()
+    assert not page.locator("#btn-start-lichess-puzzle").is_disabled()
+    assert not page.locator("#lichess-puzzle-board-hint").is_visible()
+    go_menu(page)
+
+
+def test_echiquier_connecte_depuis_le_debut_rien_ne_change_partie(lichess_state):
+    """Même vérification, volet « Parties en ligne » (issue #543)."""
     page = lichess_state
     _declencher_evenement_socket_client(page, "board_ok", {})
     _declencher_config_data(page, {"has_lichess_token": True})
@@ -288,9 +336,6 @@ def test_echiquier_connecte_depuis_le_debut_rien_ne_change(lichess_state):
     page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
     # "lichess_resumable" est déjà détaché pour tout le module par
     # `_detacher_lichess_resumable_reel` ci-dessus.
-    page.locator("#cfg-lichess-puzzle-mode-board").click()
-    assert not page.locator("#btn-start-lichess-puzzle").is_disabled()
-    assert not page.locator("#lichess-puzzle-board-hint").is_visible()
     assert not page.locator("#btn-start-lichess").is_disabled()
     assert not page.locator("#board-warning-banner-config-lichess").is_visible()
     go_menu(page)

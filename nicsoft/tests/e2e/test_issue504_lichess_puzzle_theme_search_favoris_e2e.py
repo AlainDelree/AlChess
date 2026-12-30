@@ -73,8 +73,8 @@ def go_menu(page):
 
 
 def _enter_config_lichess(page, favorite_themes=None):
-    page.evaluate("sendAction({type: 'mode', value: 'lichess'})")
-    page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
+    page.evaluate("sendAction({type: 'mode', value: 'lichess_puzzle'})")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
     _declencher_evenement_socket_client(page, "config_data", {
         "lichess_puzzle_series_mode": "theme", "lichess_puzzle_theme": "", "lichess_puzzle_phase": "middlegame",
         "lichess_puzzle_favorite_themes": favorite_themes or [],
@@ -313,8 +313,8 @@ def test_favoris_retrouves_apres_nouvelle_ouverture_decran(at_config_lichess):
 def test_favoris_configuration_abimee_cote_client_donne_liste_vide(at_config_lichess):
     page = at_config_lichess
     go_menu(page)
-    page.evaluate("sendAction({type: 'mode', value: 'lichess'})")
-    page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
+    page.evaluate("sendAction({type: 'mode', value: 'lichess_puzzle'})")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
     _declencher_evenement_socket_client(page, "config_data", {
         "lichess_puzzle_series_mode": "mix", "lichess_puzzle_theme": "", "lichess_puzzle_phase": "middlegame",
         "lichess_puzzle_favorite_themes": "pas-une-liste",

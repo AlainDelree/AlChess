@@ -977,13 +977,15 @@ _LICHESS_ACTIVE_STATES = ("connecting", "lichess_seeking", "playing", "paused",
 # rebours de _join_lichess_launcher_thread (jamais une attente légitime) :
 # "menu" (retour demandé par l'utilisateur, ou absence de jeton détectée
 # avant même le lancement du fil), "config_lichess" (retour aux réglages
-# depuis l'écran de mise en place d'un problème, issue #389), "game_over"
-# (fin de partie, LichessGame::_finalize, avant de retourner). "game_over"
-# reste classé sortie pour TOUS les chemins qui ne bloquent pas réellement
-# (fin non causée par l'adversaire, ou appelant qui force déjà game_over
-# sans attente) — voir get_game_over_ack_pending() ci-dessous pour le seul
-# cas où "game_over" ne doit, lui, jamais démarrer le compte à rebours.
-_LICHESS_EXIT_STATES = ("menu", "config_lichess", "game_over")
+# d'une PARTIE), "config_lichess_puzzle" (retour aux réglages depuis l'écran
+# de mise en place d'un problème, issue #389 ; écran "Puzzles" séparé de
+# "config_lichess" depuis l'issue #543), "game_over" (fin de partie,
+# LichessGame::_finalize, avant de retourner). "game_over" reste classé
+# sortie pour TOUS les chemins qui ne bloquent pas réellement (fin non
+# causée par l'adversaire, ou appelant qui force déjà game_over sans
+# attente) — voir get_game_over_ack_pending() ci-dessous pour le seul cas où
+# "game_over" ne doit, lui, jamais démarrer le compte à rebours.
+_LICHESS_EXIT_STATES = ("menu", "config_lichess", "config_lichess_puzzle", "game_over")
 
 
 def _join_lichess_launcher_thread(t: threading.Thread, label: str) -> bool:
@@ -2872,9 +2874,9 @@ def _wait_initial_position_lichess_puzzle(nl_inst, target_fen: str, color: str) 
     empty_since = None
     while True:
         # Issue #389 : "Retour aux réglages" (back_config_lichess) atterrit
-        # sur "config_lichess" plutôt que "menu" — sortie de mise en place
+        # sur "config_lichess_puzzle" plutôt que "menu" — sortie de mise en place
         # tout aussi valable que le retour au menu principal.
-        if get_app_state() in ("menu", "config_lichess"):
+        if get_app_state() in ("menu", "config_lichess_puzzle"):
             raise _BackMenuDuringWait()
         board_fen = _read_board_fen_once(nl_inst)
         board_lost = not board_fen or not _board_module_connected(nl_inst)
@@ -2926,7 +2928,7 @@ def launch_lichess_puzzle(config: dict) -> None:
         "Lichess : entrée launch_lichess_puzzle (état actuel=%s, puzzle_mode=%s).",
         current_state, config.get("puzzle_mode") or "board",
     )
-    if current_state not in ("menu", "config_lichess"):
+    if current_state not in ("menu", "config_lichess_puzzle"):
         logger.info(f"Lancement problème Lichess refusé : mode déjà actif ({current_state}).")
         send_event("lichess_toast", {"message_key": "toast.lichess_mode_actif", "type": "warning"})
         return
@@ -2947,8 +2949,8 @@ def launch_lichess_puzzle(config: dict) -> None:
         # l'absence de réseau. Repli sur "toast.lichess_error" (jamais à
         # nouveau « jeton refusé » par défaut) pour un statut imprévu.
         key = _LICHESS_TOKEN_STATUS_TOAST_KEYS.get(check.get("status"), "toast.lichess_error")
-        web_server._app_state = "config_lichess"
-        set_app_state("config_lichess", _menu_toast_data(key))
+        web_server._app_state = "config_lichess_puzzle"
+        set_app_state("config_lichess_puzzle", _menu_toast_data(key))
         return
     missing = []
     if not check.get("has_puzzle_read"):
@@ -2959,8 +2961,8 @@ def launch_lichess_puzzle(config: dict) -> None:
         logger_lichess.info(
             "Lichess : problèmes refusés — droit(s) manquant(s) sur le jeton : %s.", ", ".join(missing),
         )
-        web_server._app_state = "config_lichess"
-        set_app_state("config_lichess", _menu_toast_data(
+        web_server._app_state = "config_lichess_puzzle"
+        set_app_state("config_lichess_puzzle", _menu_toast_data(
             "toast.lichess_puzzle_missing_scope", {"scopes": ", ".join(missing)}, persistent=True,
         ))
         return
@@ -2980,7 +2982,7 @@ def launch_lichess_puzzle(config: dict) -> None:
 
     web_server._app_state = "connecting"
     set_app_state("connecting")
-    _error = {"occurred": False, "toast_key": None, "return_to": "config_lichess"}
+    _error = {"occurred": False, "toast_key": None, "return_to": "config_lichess_puzzle"}
     target = _run_lichess_puzzle_virtual if puzzle_mode == "virtual" else _run_lichess_puzzle
     t = threading.Thread(target=target, args=(token, player_name, account, _error), daemon=True)
     t.start()
@@ -2994,10 +2996,10 @@ def launch_lichess_puzzle(config: dict) -> None:
             _error["toast_key"] or "toast.lichess_error",
             _error.get("toast_vars"), _error.get("toast_persistent", False),
         ))
-    elif web_server._app_state not in ("menu", "config_lichess"):
+    elif web_server._app_state not in ("menu", "config_lichess_puzzle"):
         web_server._app_state = "menu"
         set_app_state("menu")
-    if web_server._app_state in ("menu", "config_lichess"):
+    if web_server._app_state in ("menu", "config_lichess_puzzle"):
         threading.Thread(target=check_board_presence_silent, daemon=True).start()
 
 
@@ -3023,7 +3025,7 @@ def _run_lichess_puzzle(token, player_name, account="", _error=None):
                 if _error is not None:
                     _error["occurred"] = True
                     _error["toast_key"] = _LICHESS_TOKEN_STATUS_TOAST_KEYS.get(status, "toast.lichess_error")
-                    _error["return_to"] = "config_lichess"
+                    _error["return_to"] = "config_lichess_puzzle"
                 return
             game_log.state_change(
                 "Problème reçu — id=%s, cote=%s, nb_coups_solution=%d, position_mise_en_place=%s, "
@@ -3114,33 +3116,33 @@ def _run_lichess_puzzle(token, player_name, account="", _error=None):
             _error["occurred"] = True
             _error["toast_key"] = ("toast.lichess_puzzle_missing_scope" if e.status_code == 403
                                     else "toast.lichess_invalid_token")
-            _error["return_to"] = "config_lichess"
+            _error["return_to"] = "config_lichess_puzzle"
     except LichessRateLimitError:
         logger_lichess.warning("Limite de requêtes Lichess atteinte (problèmes).")
         if _error is not None:
             _error["occurred"] = True
             _error["toast_key"] = "toast.lichess_rate_limited"
-            _error["return_to"] = "config_lichess"
+            _error["return_to"] = "config_lichess_puzzle"
     except (LichessNetworkError, LichessApiError) as e:
         logger_lichess.error(f"Erreur Lichess pendant les problèmes : {e}")
         if _error is not None:
             _error["occurred"] = True
             _error["toast_key"] = "toast.lichess_network_error"
-            _error["return_to"] = "config_lichess"
+            _error["return_to"] = "config_lichess_puzzle"
     except SystemExit as e:
         if "board connection error" in str(e):
             logger.error("Erreur problèmes Lichess : échiquier non détecté.")
             if _error is not None:
                 _error["occurred"] = True
                 _error["toast_key"] = "toast.board_not_found"
-                _error["return_to"] = "config_lichess"
+                _error["return_to"] = "config_lichess_puzzle"
             send_event("board_error", {"message": "Échiquier non détecté — vérifiez l'USB et allumez le plateau."})
     except ConnectionError as e:
         logger.error(f"Erreur de connexion échiquier (problèmes Lichess) : {e}")
         if _error is not None:
             _error["occurred"] = True
             _error["toast_key"] = "toast.board_not_found"
-            _error["return_to"] = "config_lichess"
+            _error["return_to"] = "config_lichess_puzzle"
         send_event("board_error", {"message": str(e)})
     except Exception as e:
         logger.error(f"Erreur inattendue — problèmes Lichess : {e}")
@@ -3151,7 +3153,7 @@ def _run_lichess_puzzle(token, player_name, account="", _error=None):
         if _error is not None:
             _error["occurred"] = True
             _error["toast_key"] = "toast.lichess_error"
-            _error["return_to"] = "config_lichess"
+            _error["return_to"] = "config_lichess_puzzle"
         send_event("popup", {"message": f"Erreur : {e}"})
     finally:
         if nl_inst:
@@ -3164,10 +3166,10 @@ def _run_lichess_puzzle(token, player_name, account="", _error=None):
                 logger_lichess.info("Lichess (problèmes) : échiquier physique libéré.")
             except Exception as e:
                 logger.warning(f"Déconnexion échiquier échouée (problèmes Lichess) : {e}")
-        # Issue #389 : ne jamais écraser "config_lichess" (retour aux
+        # Issue #389 : ne jamais écraser "config_lichess_puzzle" (retour aux
         # réglages demandé par l'utilisateur, voir on_action::back_config_lichess)
         # — seul un état imprévu doit retomber sur le menu principal.
-        if web_server._app_state not in ("menu", "config_lichess"):
+        if web_server._app_state not in ("menu", "config_lichess_puzzle"):
             web_server._app_state = "menu"
         if game_log is not None:
             game_log.close()
@@ -3206,7 +3208,7 @@ def _run_lichess_puzzle_virtual(token, player_name, account="", _error=None):
                 if _error is not None:
                     _error["occurred"] = True
                     _error["toast_key"] = _LICHESS_TOKEN_STATUS_TOAST_KEYS.get(status, "toast.lichess_error")
-                    _error["return_to"] = "config_lichess"
+                    _error["return_to"] = "config_lichess_puzzle"
                 return
             game_log.state_change(
                 "Problème reçu (virtuel) — id=%s, cote=%s, nb_coups_solution=%d, "
@@ -3269,19 +3271,19 @@ def _run_lichess_puzzle_virtual(token, player_name, account="", _error=None):
             _error["occurred"] = True
             _error["toast_key"] = ("toast.lichess_puzzle_missing_scope" if e.status_code == 403
                                     else "toast.lichess_invalid_token")
-            _error["return_to"] = "config_lichess"
+            _error["return_to"] = "config_lichess_puzzle"
     except LichessRateLimitError:
         logger_lichess.warning("Limite de requêtes Lichess atteinte (problèmes, virtuel).")
         if _error is not None:
             _error["occurred"] = True
             _error["toast_key"] = "toast.lichess_rate_limited"
-            _error["return_to"] = "config_lichess"
+            _error["return_to"] = "config_lichess_puzzle"
     except (LichessNetworkError, LichessApiError) as e:
         logger_lichess.error(f"Erreur Lichess pendant les problèmes (virtuel) : {e}")
         if _error is not None:
             _error["occurred"] = True
             _error["toast_key"] = "toast.lichess_network_error"
-            _error["return_to"] = "config_lichess"
+            _error["return_to"] = "config_lichess_puzzle"
     except Exception as e:
         logger.error(f"Erreur inattendue — problèmes Lichess (virtuel) : {e}")
         import traceback
@@ -3291,13 +3293,13 @@ def _run_lichess_puzzle_virtual(token, player_name, account="", _error=None):
         if _error is not None:
             _error["occurred"] = True
             _error["toast_key"] = "toast.lichess_error"
-            _error["return_to"] = "config_lichess"
+            _error["return_to"] = "config_lichess_puzzle"
         send_event("popup", {"message": f"Erreur : {e}"})
     finally:
-        # Issue #389 : ne jamais écraser "config_lichess" (retour aux
+        # Issue #389 : ne jamais écraser "config_lichess_puzzle" (retour aux
         # réglages demandé par l'utilisateur, voir on_action::back_config_lichess)
         # — seul un état imprévu doit retomber sur le menu principal.
-        if web_server._app_state not in ("menu", "config_lichess"):
+        if web_server._app_state not in ("menu", "config_lichess_puzzle"):
             web_server._app_state = "menu"
         if game_log is not None:
             game_log.close()

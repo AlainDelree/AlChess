@@ -62,7 +62,8 @@ function _applyLichessNetworkState() {
 let _lichessNetworkAvailable = true;  // supposé disponible jusqu'à preuve du contraire
 let _lichessNetworkCheckPending = false;
 let _lichessNetworkCheckTimer = null;
-let _onLichessConfigScreen = false;  // vrai tant que l'écran config_lichess est affiché
+let _onLichessConfigScreen = false;  // vrai tant que l'écran config_lichess OU config_lichess_puzzle est affiché (minuterie réseau partagée, issue #543)
+let _onLichessPuzzleConfigScreen = false;  // vrai tant que l'écran config_lichess_puzzle précisément est affiché (issue #543 — sert à redemander le tableau de bord à la reconnexion réseau)
 const LICHESS_NETWORK_CHECK_INTERVAL_MS = 20000;
 // Issue #416, point 3 : intervalle RAPPROCHÉ tant que la dernière mesure
 // connue est "lente" ou pire — pour que l'état de stabilité (fenêtre de
@@ -604,6 +605,7 @@ function _lichessRenderRatedInfo() {
 
 socket.on("lichess_network_status", (data) => {
   _lichessNetworkCheckPending = false;
+  const _lichessWasNetworkAvailable = _lichessNetworkAvailable;
   _lichessNetworkAvailable = !!(data && data.available);
   _applyLichessNetworkState();
   // Issue #412 : même évènement, champs supplémentaires pour l'indicateur
@@ -631,6 +633,22 @@ socket.on("lichess_network_status", (data) => {
   // réseau supplémentaire : get_lichess_network_indicator_snapshot() ne
   // fait que relire l'historique déjà en mémoire côté serveur.
   if (_lichessNetModalOpen) socket.emit("lichess_network_indicator_details", {});
+  // Issue #543 : même mécanisme réseau réutilisé pour l'écran Puzzles (sans
+  // effet si cet écran n'est pas affiché, scopé par id) — voir
+  // _lichessPuzzleApplyNetworkState() (app_lichess_puzzles.js).
+  _lichessPuzzleApplyNetworkState();
+  // Issue #543 : dès que la connexion revient (transition indisponible ->
+  // disponible) pendant que l'écran Puzzles est affiché, si le tableau de
+  // bord n'avait pas pu être chargé jusque-là, on le redemande — c'est ce
+  // qui permet aux statistiques par thème restées non chargées de l'être
+  // sans quitter l'écran (demande explicite de l'issue). _lichessPuzzleDashboard
+  // est déclarée dans app_lichess_puzzles.js, chargé après ce fichier mais
+  // déjà disponible au moment où cet évènement arrive (même motif que
+  // _applyLichessPuzzleBoardState() ci-dessous).
+  if (!_lichessWasNetworkAvailable && _lichessNetworkAvailable && _onLichessPuzzleConfigScreen &&
+      !(_lichessPuzzleDashboard && _lichessPuzzleDashboard.available)) {
+    sendAction({ type: "lichess_puzzle_dashboard_refresh" });
+  }
 });
 
 socket.on("lichess_network_indicator_snapshot", (data) => {

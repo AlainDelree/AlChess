@@ -1019,6 +1019,7 @@ function _applyBoardBadge() {
   if (btnStartLichess) btnStartLichess.disabled = !_boardOk || !_lichessHasToken || !_lichessNetworkAvailable;
 
   _applyLichessCardState();
+  _applyLichessPuzzleCardState();
   _lichessPuzzleSyncDisplayMode();
   _applyLichessPuzzleBoardState();
 }
@@ -1657,6 +1658,9 @@ socket.on("app_state", (data) => {
   if (cfgHH) cfgHH.style.display = data.state === "config_humain" ? "flex" : "none";
   const cfgLichess = document.getElementById("screen-config-lichess");
   if (cfgLichess) cfgLichess.style.display = data.state === "config_lichess" ? "flex" : "none";
+  // Issue #543 : écran Puzzles Lichess, séparé de l'écran ci-dessus.
+  const cfgLichessPuzzle = document.getElementById("screen-config-lichess-puzzle");
+  if (cfgLichessPuzzle) cfgLichessPuzzle.style.display = data.state === "config_lichess_puzzle" ? "flex" : "none";
   // Recherche d'un adversaire humain (issue #327, point 3).
   const seekingEl = document.getElementById("screen-lichess-seeking");
   if (seekingEl) seekingEl.style.display = data.state === "lichess_seeking" ? "flex" : "none";
@@ -2007,36 +2011,52 @@ socket.on("app_state", (data) => {
   if (data.state === "config_humain" && _testMode) {
     _randomizeConfigHH();
   }
-  if (data.state === "config_lichess") {
+  // Issue #543 : écran Puzzles Lichess (config_lichess_puzzle) séparé de
+  // l'écran Parties en ligne (config_lichess) — même minuterie réseau
+  // PARTAGÉE (une seule primitive setInterval dans app_lichess.js, voir
+  // test_issue412_lichess_net_indicator_e2e.py), un seul point d'entrée/
+  // sortie ci-dessous ; ce qui est spécifique à chaque écran reste séparé
+  // (adversaire/cadence pour les parties, tableau de bord/thèmes pour les
+  // problèmes, déjà gérés par leurs fonctions dédiées plus haut/bas).
+  _onLichessPuzzleConfigScreen = (data.state === "config_lichess_puzzle");
+  if (data.state === "config_lichess" || data.state === "config_lichess_puzzle") {
     socket.emit("config_get", {});
     // Issue #504, point 3 : la recherche de thème est toujours vide à une
     // vraie ouverture de cet écran — jamais à une simple reconstruction de
     // la liste (tableau de bord tardif, changement de langue, favori
     // cliqué), voir _lichessPuzzleResetThemeSearch (app_lichess_puzzles.js).
     _lichessPuzzleResetThemeSearch();
-    // Issue #344, point 1 : « Contre un humain » présélectionné et
-    // « Partie classée » cochée par défaut à CHAQUE ouverture de cet écran
-    // (pas seulement au premier chargement de la page).
-    selectOpponentTypeLichess("human");
     // Issue #366, partie 2 : sans échiquier connecté, « Sur l'écran » est
     // sélectionné dès l'affichage pour que « Jouer un problème » soit
     // utilisable tout de suite (sans écraser la préférence mémorisée).
     _lichessPuzzleSyncDisplayMode();
     _applyLichessPuzzleBoardState();
+    if (data.state === "config_lichess") {
+      // Issue #344, point 1 : « Contre un humain » présélectionné et
+      // « Partie classée » cochée par défaut à CHAQUE ouverture de cet écran
+      // (pas seulement au premier chargement de la page) — sans objet sur
+      // l'écran Puzzles (aucun adversaire à choisir).
+      selectOpponentTypeLichess("human");
+    }
     // Retour à l'écran de configuration forcé par un échec de création de
-    // partie après le premier coup physique (issue #311, point 1) — les
-    // réglages déjà saisis restent dans les champs (SPA, rien à restaurer).
+    // partie, ou de lancement d'un problème (issue #311, point 1 ; #543) —
+    // les réglages déjà saisis restent dans les champs (SPA, rien à restaurer).
     if (data.toast_message_key || data.toast_message) {
       const msg = data.toast_message_key ? t(data.toast_message_key, data.toast_vars || {}) : data.toast_message;
       afficherToast(msg, data.toast_type || "warning", !!data.toast_persistent);
     }
-    // Réseau (issue #368, partie 1) : revérifié à CHAQUE arrivée réelle sur
-    // cet écran (pas seulement la toute première, contrairement au bandeau
-    // du menu principal) — une minuterie raisonnable tourne tant qu'il
+    // Réseau (issue #368, partie 1 ; étendu à l'écran Puzzles par #543) :
+    // revérifié à CHAQUE arrivée réelle sur l'un de ces deux écrans (pas
+    // seulement la toute première, contrairement au bandeau du menu
+    // principal) — une minuterie raisonnable tourne tant que l'un des deux
     // reste ouvert ; état déjà connu appliqué immédiatement en attendant la
     // réponse de la vérification.
-    _applyLichessNetworkState();
-    _lichessUpdateCadenceMention();
+    if (data.state === "config_lichess") {
+      _applyLichessNetworkState();
+      _lichessUpdateCadenceMention();
+    } else {
+      _lichessPuzzleApplyNetworkState();
+    }
     if (!_onLichessConfigScreen) {
       _onLichessConfigScreen = true;
       _lichessNetworkCheckNow();
@@ -2199,6 +2219,7 @@ socket.on("app_state", (data) => {
     // config_data n'est sinon connu qu'après une visite de l'écran Paramètres.
     socket.emit("config_get", {});
     _applyLichessCardState();
+    _applyLichessPuzzleCardState();
     // Retour menu forcé par une erreur (plateau perdu, moteur KO, timeout...) → toast explicatif
     if (data.toast_message_key || data.toast_message) {
       const msg = data.toast_message_key ? t(data.toast_message_key, data.toast_vars || {}) : data.toast_message;
@@ -4393,11 +4414,16 @@ socket.on("config_data", (data) => {
   if (lichessTestGameBtn) lichessTestGameBtn.disabled = !_lichessHasToken || _lichessTestGameEnCours;
   if (lichessTestGameHint) lichessTestGameHint.style.display = _lichessHasToken ? "none" : "";
   _applyLichessCardState();
+  _applyLichessPuzzleCardState();
   const banner = document.getElementById("board-warning-banner-config-lichess");
   if (banner) banner.classList.toggle("hidden", _boardOk);
+  // Issue #543 : même bandeau échiquier absent, scopé au nouvel écran Puzzles.
+  const bannerPuzzle = document.getElementById("board-warning-banner-config-lichess-puzzle");
+  if (bannerPuzzle) bannerPuzzle.classList.toggle("hidden", _boardOk);
   const btnStartLichess = document.getElementById("btn-start-lichess");
   if (btnStartLichess) btnStartLichess.disabled = !_boardOk || !_lichessHasToken || !_lichessNetworkAvailable;
   _applyLichessNetworkState();
+  _lichessPuzzleApplyNetworkState();
 
   // Case « Bip quand l'adversaire joue » (issue #331, point 1) — mémorisée
   // dans config.json ; valeur par défaut décochée (config_manager.py).

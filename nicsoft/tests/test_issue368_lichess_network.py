@@ -60,7 +60,7 @@ def test_launch_lichess_puzzle_reseau_indisponible_ne_dit_jamais_jeton_refuse(mo
     sent_states = []
     monkeypatch.setattr(lichess_launcher, "set_app_state", lambda state, data=None: sent_states.append((state, data)))
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": "lip_test_token_12345"})
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
 
     monkeypatch.setattr(lichess_client, "test_token", lambda token: {"status": "network_error"})
 
@@ -71,7 +71,7 @@ def test_launch_lichess_puzzle_reseau_indisponible_ne_dit_jamais_jeton_refuse(mo
 
     assert sent_states
     state, data = sent_states[-1]
-    assert state == "config_lichess"
+    assert state == "config_lichess_puzzle"
     assert data["toast_message_key"] == "toast.lichess_network_error"
     assert data["toast_message_key"] != "toast.lichess_invalid_token"
 
@@ -82,7 +82,7 @@ def test_launch_lichess_puzzle_jeton_vraiment_refuse_dit_bien_jeton_refuse(monke
     sent_states = []
     monkeypatch.setattr(lichess_launcher, "set_app_state", lambda state, data=None: sent_states.append((state, data)))
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": "lip_test_token_12345"})
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
 
     monkeypatch.setattr(lichess_client, "test_token", lambda token: {"status": "invalid"})
 
@@ -93,7 +93,7 @@ def test_launch_lichess_puzzle_jeton_vraiment_refuse_dit_bien_jeton_refuse(monke
 
     assert sent_states
     state, data = sent_states[-1]
-    assert state == "config_lichess"
+    assert state == "config_lichess_puzzle"
     assert data["toast_message_key"] == "toast.lichess_invalid_token"
 
 
@@ -103,7 +103,7 @@ def test_launch_lichess_puzzle_autre_erreur_lichess_message_dedie(monkeypatch):
     sent_states = []
     monkeypatch.setattr(lichess_launcher, "set_app_state", lambda state, data=None: sent_states.append((state, data)))
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": "lip_test_token_12345"})
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
 
     monkeypatch.setattr(lichess_client, "test_token", lambda token: {"status": "lichess_error"})
 
@@ -114,7 +114,7 @@ def test_launch_lichess_puzzle_autre_erreur_lichess_message_dedie(monkeypatch):
 
     assert sent_states
     state, data = sent_states[-1]
-    assert state == "config_lichess"
+    assert state == "config_lichess_puzzle"
     assert data["toast_message_key"] == "toast.lichess_error"
 
 
@@ -123,7 +123,7 @@ def test_launch_lichess_puzzle_rate_limited_inchange(monkeypatch):
     sent_states = []
     monkeypatch.setattr(lichess_launcher, "set_app_state", lambda state, data=None: sent_states.append((state, data)))
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": "lip_test_token_12345"})
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
 
     monkeypatch.setattr(lichess_client, "test_token", lambda token: {"status": "rate_limited"})
 
@@ -134,7 +134,7 @@ def test_launch_lichess_puzzle_rate_limited_inchange(monkeypatch):
 
     assert sent_states
     state, data = sent_states[-1]
-    assert state == "config_lichess"
+    assert state == "config_lichess_puzzle"
     assert data["toast_message_key"] == "toast.lichess_rate_limited"
 
 

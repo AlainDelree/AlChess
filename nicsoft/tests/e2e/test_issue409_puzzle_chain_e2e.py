@@ -84,8 +84,10 @@ def at_config_lichess(at_menu):
         "() => { window.__real409_config_data = socket.listeners('config_data').slice(); "
         "socket.off('config_data'); }"
     )
-    page.evaluate("sendAction({type: 'mode', value: 'lichess'})")
-    page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
+    # Issue #543 : ouvre désormais l'écran « Puzzles », séparé de l'écran
+    # « Parties en ligne » — nom de fixture conservé par simplicité.
+    page.evaluate("sendAction({type: 'mode', value: 'lichess_puzzle'})")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
     yield page
     page.evaluate(
         "() => { (window.__real409_config_data || []).forEach((cb) => socket.on('config_data', cb)); "

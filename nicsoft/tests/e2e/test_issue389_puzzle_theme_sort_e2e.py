@@ -71,9 +71,13 @@ def go_menu(page):
 
 @pytest.fixture
 def at_config_lichess(at_menu):
+    """Issue #543 : ouvre désormais l'écran « Puzzles », séparé de l'écran
+    « Parties en ligne » — nom de fixture conservé pour ne pas toucher au
+    reste du fichier (fonction pure/rendu, sans rapport avec cette
+    séparation)."""
     page = at_menu
-    page.evaluate("sendAction({type: 'mode', value: 'lichess'})")
-    page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
+    page.evaluate("sendAction({type: 'mode', value: 'lichess_puzzle'})")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
     # config_data réel détaché (voir _detacher_dashboard_et_config_data_reels
     # ci-dessus) — réponse simulée déterministe à la place, comme à une
     # ouverture normale de l'écran sans réglage mémorisé.

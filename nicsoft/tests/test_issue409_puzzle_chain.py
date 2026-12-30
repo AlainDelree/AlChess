@@ -340,7 +340,7 @@ def _setup_chain_launch(monkeypatch, sent_states, events, actions, theme_count=1
     import nicsoft.modes.lichess.game_log as game_log_mod
     monkeypatch.setattr(game_log_mod, "GameLog", _FakeGameLog)
 
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
     return served
 
 
@@ -487,7 +487,7 @@ def test_serie_insuffisamment_fournie_signale_clairement_sans_echec_silencieux(m
         time.sleep(0.1)
         actions.put({"type": "lichess_puzzle_next"})
 
-    _error = {"occurred": False, "toast_key": None, "return_to": "config_lichess"}
+    _error = {"occurred": False, "toast_key": None, "return_to": "config_lichess_puzzle"}
 
     def _run_virtual_directly():
         lichess_launcher._run_lichess_puzzle_virtual("lip_test_token", "Alain", "alain", _error)

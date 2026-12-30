@@ -348,7 +348,7 @@ def test_launch_lichess_puzzle_virtuel_ne_requiert_aucun_echiquier(monkeypatch):
     import nicsoft.modes.lichess.game_log as game_log_mod
     monkeypatch.setattr(game_log_mod, "GameLog", _FakeGameLog)
 
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
 
     def _drive():
         assert _wait_until(lambda: lichess_launcher.web_server._app_state == "lichess_puzzle_playing")
@@ -394,7 +394,7 @@ def test_launch_lichess_puzzle_mode_echiquier_par_defaut_sans_puzzle_mode(monkey
         "status": "ok", "has_puzzle_read": True, "has_puzzle_write": True,
     })
 
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
     try:
         lichess_launcher.launch_lichess_puzzle({"player": "Alain"})
     finally:

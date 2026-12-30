@@ -28,6 +28,37 @@ function _applyLichessPuzzleBoardState() {
   if (hint) hint.classList.toggle("hidden", !needsBoard);
 }
 
+// Carte menu Puzzles (issue #543) — même règle que _applyLichessCardState()
+// (app_lichess.js) pour la carte Lichess : sans jeton Lichess enregistré, le
+// bouton se comporte exactement comme le bouton Parties en ligne (désactivé
+// + même infobulle, jamais dupliquée).
+function _applyLichessPuzzleCardState() {
+  const btn = document.querySelector('.menu-btn-secondary[data-mode="lichess_puzzle"]');
+  if (!btn) return;
+  btn.disabled = !_lichessHasToken;
+  btn.title = _lichessHasToken ? "" : t("menu.lichess.requiert_jeton");
+}
+
+// Réseau indisponible sur l'écran Puzzles (issue #543) — même mécanisme que
+// _applyLichessNetworkState() (app_lichess.js) pour l'écran Parties en
+// ligne, scopé à #screen-config-lichess-puzzle : bandeau fixe, liste des
+// thèmes et commandes de lancement grisées, « Retour » toujours actif (pas
+// de data-needs-network sur ce bouton).
+function _lichessPuzzleApplyNetworkState() {
+  const banner = document.getElementById("lichess-puzzle-network-banner");
+  if (banner) banner.classList.toggle("hidden", _lichessNetworkAvailable);
+  document.querySelectorAll("#screen-config-lichess-puzzle [data-needs-network]").forEach(el => {
+    el.disabled = !_lichessNetworkAvailable;
+  });
+  // La liste des thèmes est reconstruite dynamiquement (_lichessPuzzleRenderThemeOptions)
+  // — ses boutons (étoile + sélection de chaque ligne) ne portent donc pas
+  // data-needs-network en HTML statique, grisés ici directement.
+  document.querySelectorAll("#cfg-lichess-puzzle-theme-list button").forEach(el => {
+    el.disabled = !_lichessNetworkAvailable;
+  });
+  _applyLichessPuzzleBoardState();
+}
+
 // Tableau de bord des problèmes par thème (issue #388, point 2) — poussé
 // une seule fois par ouverture de l'écran Lichess (voir
 // check_lichess_puzzle_dashboard, game_manager_modes/lichess.py) ; jamais

@@ -54,9 +54,12 @@ def go_menu(page):
 
 @pytest.fixture
 def at_config_lichess(at_menu):
+    """Issue #543 : ouvre désormais l'écran « Puzzles », séparé de l'écran
+    « Parties en ligne » — nom de fixture conservé par simplicité (seul écran
+    utilisé par ce fichier)."""
     page = at_menu
-    page.evaluate("sendAction({type: 'mode', value: 'lichess'})")
-    page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
+    page.evaluate("sendAction({type: 'mode', value: 'lichess_puzzle'})")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
     _declencher_evenement_socket_client(page, "config_data", {
         "lichess_puzzle_series_mode": "mix", "lichess_puzzle_theme": "", "lichess_puzzle_phase": "middlegame",
     })

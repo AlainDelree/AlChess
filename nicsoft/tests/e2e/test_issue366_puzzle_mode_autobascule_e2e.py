@@ -122,12 +122,15 @@ def _reset_base(page):
 
 @pytest.fixture
 def at_config_lichess_sans_board(at_menu):
+    """Issue #543 : ouvre désormais l'écran « Puzzles », séparé de l'écran
+    « Parties en ligne » — seul écran concerné par ce fichier (mode
+    Échiquier/Sur l'écran des problèmes)."""
     page = at_menu
     go_menu(page)
     _declencher_evenement_socket_client(page, "board_error", {})
     _declencher_config_data(page, {"has_lichess_token": True})
-    page.evaluate("sendAction({type: 'mode', value: 'lichess'})")
-    page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
+    page.evaluate("sendAction({type: 'mode', value: 'lichess_puzzle'})")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
     # "lichess_resumable" est déjà détaché pour tout le module par
     # `_detacher_lichess_resumable_reel` ci-dessus.
     yield page

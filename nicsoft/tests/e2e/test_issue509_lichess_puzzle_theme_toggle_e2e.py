@@ -104,8 +104,8 @@ def at_config_lichess(at_menu):
         "lichess_puzzle_theme": "", "lichess_puzzle_series_mode": "theme",
         "lichess_puzzle_chain_enabled": False,
     })
-    page.evaluate("() => { sendAction({type: 'mode', value: 'lichess'}); }")
-    page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
+    page.evaluate("() => { sendAction({type: 'mode', value: 'lichess_puzzle'}); }")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
     page.wait_for_function("() => _lichessPuzzleDashboard !== null", timeout=5000)
     page.wait_for_selector("#cfg-lichess-puzzle-theme-row", state="visible", timeout=5000)
     yield page
@@ -149,8 +149,8 @@ def test_annulation_persiste_a_une_nouvelle_ouverture_decran(at_config_lichess):
     _click_theme_row(page, "fork")  # annule
     _go_menu(page)
 
-    page.evaluate("() => { sendAction({type: 'mode', value: 'lichess'}); }")
-    page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
+    page.evaluate("() => { sendAction({type: 'mode', value: 'lichess_puzzle'}); }")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
     page.wait_for_function("() => _lichessPuzzleDashboard !== null", timeout=5000)
     # Même thème par défaut que précédemment (rejoué tardivement, comme au
     # premier appel) — la coche doit retomber dessus, jamais sur "fork".

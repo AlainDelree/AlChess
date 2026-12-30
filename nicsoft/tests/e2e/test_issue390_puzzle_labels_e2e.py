@@ -5,9 +5,10 @@ Issue #390, point 8 : libellés des boutons selon la taille de séance
 réglée (écran de réglages) et selon la position dans la séance (panneau
 de problème, "Voir le bilan" seulement au dernier problème d'une séance
 bornée). Même procédé que les autres tests e2e Lichess : pas de vrai
-jeton, pas de vraie partie/problème — seul le vrai écran de réglages est
-atteint par navigation réelle (`sendAction({type:'mode', value:'lichess'})`,
-comme test_issue365_lichess_sans_echiquier_e2e.py) ; le panneau de
+jeton, pas de vraie partie/problème — seul le vrai écran de réglages (écran
+« Puzzles » depuis l'issue #543) est atteint par navigation réelle
+(`sendAction({type:'mode', value:'lichess_puzzle'})`, comme
+test_issue365_lichess_sans_echiquier_e2e.py) ; le panneau de
 problème est simulé par invocation directe des callbacks `socket.on(...)`
 (comme test_issue390_puzzle_fairplay_e2e.py).
 
@@ -72,8 +73,11 @@ def _retour_menu(page):
 
 
 def _aller_a_config_lichess(page):
-    page.evaluate("sendAction({type: 'mode', value: 'lichess'})")
-    page.wait_for_selector("#screen-config-lichess", state="visible", timeout=5000)
+    """Issue #543 : ouvre désormais l'écran « Puzzles », séparé de l'écran
+    « Parties en ligne » — nom de fonction conservé par simplicité (seul
+    écran utilisé par ce fichier)."""
+    page.evaluate("sendAction({type: 'mode', value: 'lichess_puzzle'})")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
     # "config_data" déterministe (voir le gestionnaire détaché ci-dessus) —
     # taille de séance de départ connue, jamais la vraie réponse racée du
     # serveur de test.

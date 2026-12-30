@@ -340,7 +340,7 @@ def test_session_de_deux_problemes_affiche_le_bilan_a_la_fin(monkeypatch):
     import nicsoft.modes.lichess.game_log as game_log_mod
     monkeypatch.setattr(game_log_mod, "GameLog", _FakeGameLog)
 
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
 
     def _drive():
         # Problème 1 : coup correct, puis "Problème suivant".
@@ -441,7 +441,7 @@ def test_retour_menu_en_cours_de_seance_ne_montre_jamais_le_bilan(monkeypatch):
     import nicsoft.modes.lichess.game_log as game_log_mod
     monkeypatch.setattr(game_log_mod, "GameLog", _FakeGameLog)
 
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
 
     def _drive():
         assert _wait_until(lambda: lichess_launcher.web_server._app_state == "lichess_puzzle_playing")

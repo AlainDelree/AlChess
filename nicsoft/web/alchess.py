@@ -559,6 +559,8 @@ def _handle_menu_action(action):
     elif atype == "mode" and action.get("value") == "humain":
         set_app_state("config_humain")
     elif atype == "mode" and action.get("value") == "lichess":
+        # Issue #543 : écran "Parties en ligne" — ne contient plus les
+        # problèmes (voir "lichess_puzzle" ci-dessous).
         set_app_state("config_lichess")
         # Détection de partie en cours (issue #323, point 1) — une
         # seule fois à l'ouverture de ce menu, jamais en boucle ;
@@ -569,14 +571,25 @@ def _handle_menu_action(action):
         # (minuterie, évènements de connexion du navigateur) passent
         # par "lichess_network_check" ci-dessous.
         threading.Thread(target=gm.check_lichess_network_status, daemon=True).start()
+    elif atype == "mode" and action.get("value") == "lichess_puzzle":
+        # Issue #543 : nouvel écran "Puzzles", séparé des parties — reprend
+        # la vérification réseau (même mécanisme que l'écran ci-dessus) et
+        # les deux chargements propres aux problèmes.
+        set_app_state("config_lichess_puzzle")
+        threading.Thread(target=gm.check_lichess_network_status, daemon=True).start()
         # Tableau de bord des problèmes par thème (issue #388, point 2)
-        # — une seule fois à l'ouverture de cet écran, comme
-        # check_lichess_resumable ci-dessus, jamais en boucle.
+        # — une seule fois à l'ouverture de cet écran, jamais en boucle.
         threading.Thread(target=gm.check_lichess_puzzle_dashboard, daemon=True).start()
         # Compteur du jour par type de série (issue #390, point 2) —
         # purement local (historique local, aucun réseau) mais lancé
         # de la même façon (fil dédié, une seule fois à l'ouverture).
         threading.Thread(target=gm.check_lichess_puzzle_daily_counts, daemon=True).start()
+    elif atype == "lichess_puzzle_dashboard_refresh":
+        # Issue #543 : demandé par app_lichess.js quand le réseau redevient
+        # disponible sur l'écran Puzzles alors que le tableau de bord
+        # n'avait pas pu être chargé — mêmes données, jamais un second
+        # mécanisme.
+        threading.Thread(target=gm.check_lichess_puzzle_dashboard, daemon=True).start()
     elif atype == "lichess_menu_check":
         # Bandeau du menu principal (issue #333, point 3) — même
         # détection que ci-dessus, déclenchée une seule fois par le

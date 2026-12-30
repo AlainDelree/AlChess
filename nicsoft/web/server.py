@@ -817,26 +817,28 @@ def on_action(data):
         if prev_state in _ACTIVE_GAME_STATES:
             action_queue.put(data)
         return
-    # Retour aux réglages des problèmes Lichess (issue #389) — bouton
-    # "Retour aux réglages" du panneau de problème (fin de problème ET en
-    # cours de séance) et de l'écran de bilan : même geste de sortie que
-    # "back_menu" (reconnu partout dans la boucle de problèmes — PuzzleGame,
-    # _show_puzzle_session_summary_and_wait — via action_queue), mais l'état
-    # cible affiché est "config_lichess" plutôt que le menu principal
-    # (launch_lichess_puzzle tolère désormais ce repos comme "menu", voir
-    # game_manager_modes/lichess.py). Tableau de bord/résumabilité/réseau
-    # rechargés immédiatement, comme à toute ouverture de l'écran Lichess
-    # (alchess.py, "mode"->"lichess").
+    # Retour aux réglages des problèmes Lichess (issue #389 ; cible
+    # "config_lichess_puzzle" depuis l'issue #543, écran "Puzzles" séparé de
+    # l'écran "Parties en ligne") — bouton "Retour aux réglages" du panneau
+    # de problème (fin de problème ET en cours de séance) et de l'écran de
+    # bilan : même geste de sortie que "back_menu" (reconnu partout dans la
+    # boucle de problèmes — PuzzleGame, _show_puzzle_session_summary_and_wait
+    # — via action_queue), mais l'état cible affiché est "config_lichess_puzzle"
+    # plutôt que le menu principal (launch_lichess_puzzle tolère désormais ce
+    # repos comme "menu", voir game_manager_modes/lichess.py). Tableau de
+    # bord/compteurs/réseau rechargés immédiatement, comme à toute ouverture
+    # de l'écran Puzzles (alchess.py, "mode"->"lichess_puzzle") — jamais
+    # check_lichess_resumable ici (concept partie, sans objet pour un
+    # problème).
     if atype == "back_config_lichess":
         prev_state = _app_state  # sauvegarder AVANT de changer
-        set_app_state("config_lichess")
+        set_app_state("config_lichess_puzzle")
         if prev_state in _ACTIVE_GAME_STATES:
             action_queue.put({"type": "back_menu"})
         from nicsoft.core.game_manager import (
-            check_lichess_resumable, check_lichess_network_status, check_lichess_puzzle_dashboard,
+            check_lichess_network_status, check_lichess_puzzle_dashboard,
             check_lichess_puzzle_daily_counts,
         )
-        threading.Thread(target=check_lichess_resumable, daemon=True).start()
         threading.Thread(target=check_lichess_network_status, daemon=True).start()
         threading.Thread(target=check_lichess_puzzle_dashboard, daemon=True).start()
         threading.Thread(target=check_lichess_puzzle_daily_counts, daemon=True).start()

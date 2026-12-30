@@ -649,7 +649,7 @@ def test_launch_lichess_puzzle_refuse_sans_jeton(monkeypatch):
     sent_states = []
     monkeypatch.setattr(lichess_launcher, "set_app_state", lambda state, data=None: sent_states.append((state, data)))
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {})
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
     try:
         lichess_launcher.launch_lichess_puzzle({"player": "Alain"})
     finally:
@@ -665,7 +665,7 @@ def test_launch_lichess_puzzle_message_clair_si_droit_manquant(monkeypatch):
     sent_states = []
     monkeypatch.setattr(lichess_launcher, "set_app_state", lambda state, data=None: sent_states.append((state, data)))
     monkeypatch.setattr(lichess_launcher, "load_config", lambda: {"lichess_token": "lip_test_token_12345"})
-    lichess_launcher.web_server._app_state = "config_lichess"
+    lichess_launcher.web_server._app_state = "config_lichess_puzzle"
 
     import nicsoft.modes.lichess.client as lichess_client
 
@@ -684,7 +684,7 @@ def test_launch_lichess_puzzle_message_clair_si_droit_manquant(monkeypatch):
 
     assert sent_states
     state, data = sent_states[-1]
-    assert state == "config_lichess"
+    assert state == "config_lichess_puzzle"
     assert data["toast_message_key"] == "toast.lichess_puzzle_missing_scope"
     assert data["toast_vars"] == {"scopes": "puzzle:write"}
     assert data["toast_persistent"] is True

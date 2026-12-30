@@ -324,6 +324,7 @@
       z-index: 50;
     }
     #screen-menu, #screen-config, #screen-config-humain, #screen-config-lichess,
+    #screen-config-lichess-puzzle,
     #screen-retranscription, #screen-retrans-game, #screen-retrans-end {
       flex: 1;
       display: none;
@@ -344,7 +345,7 @@
       height: calc(100vh - 3.25rem); /* 3.25rem ≈ hauteur header */
       max-height: calc(100vh - 3.25rem);
     }
-    #screen-config-humain, #screen-config-lichess {
+    #screen-config-humain, #screen-config-lichess, #screen-config-lichess-puzzle {
       justify-content: flex-start;
       padding: 0;
       overflow: hidden;
