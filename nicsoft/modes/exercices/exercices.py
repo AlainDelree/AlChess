@@ -742,6 +742,13 @@ class ExerciceSession:
         no-op hors Drill (issue #529). Voir DrillSession._on_real_line_end
         pour le 1er tour qui joue toutes les lignes avant d'en répéter."""
 
+    def _on_drill_line_result(self, flawless: bool, total_moves: int, wrong_moves: int) -> None:
+        """Hook appelé par _finalize_line_stats ci-dessous à CHAQUE vraie fin
+        de ligne COMPTÉE (même filtre que _on_real_line_end ci-dessus), avec
+        le nombre de coups du passage et combien ont été ratés (attempts > 1,
+        "bon coup aussi" exclu) : no-op hors Drill (issue #541, courbe des
+        erreurs de la séance). Voir DrillSession._on_drill_line_result."""
+
     def _record_stats_wrong(self, move: chess.Move) -> None:
         """Un coup hors théorie complet (jamais un simple survol/repose de
         pièce) — mémorisé pour le passage en cours sur cette position."""
@@ -884,6 +891,12 @@ class ExerciceSession:
             # ligne sans "source" ou dont les coups ne correspondent à aucune
             # entrée de _lignes_for_stats (voir DrillSession._on_real_line_end).
             self._on_real_line_end(played_ucis)
+            # Issue #541 : courbe des erreurs de la séance de Drill — même
+            # gate que _on_real_line_end ci-dessus (inconditionnel, jamais
+            # filtré sur completed_keys), avec le compte de coups ratés
+            # (attempts > 1) de CE passage, jamais la ligne en cours.
+            wrong_moves = sum(1 for b in self._this_line_bilan if b["attempts"] > 1)
+            self._on_drill_line_result(flawless, len(self._this_line_bilan), wrong_moves)
         bilan = {
             "flawless":     flawless,
             "errors":       [b for b in self._this_line_bilan if b["attempts"] > 1],
@@ -1771,7 +1784,8 @@ class DrillSession(ExerciceSession):
                  human_color: str = "white",
                  engine=None,
                  prioritize_missed: bool = False,
-                 prioritize_new: bool = False) -> None:
+                 prioritize_new: bool = False,
+                 on_curve_point=None) -> None:
         # Construire une ouverture synthétique pour ExerciceSession
         init = common_init_moves(lignes)
         camp = lignes[0].get("camp_suggere", human_color) if lignes else human_color
@@ -1847,6 +1861,12 @@ class DrillSession(ExerciceSession):
         # l'issue), que _on_real_line_end ci-dessous ne pourrait pas
         # retrouver autrement.
         self._current_line_index: int | None = None
+        # Courbe des erreurs de la séance (issue #541) — callback optionnel
+        # fourni par _run_drill (nicsoft/core/game_manager_modes/exercices.py),
+        # appelé à CHAQUE fin de ligne comptée via _on_drill_line_result
+        # ci-dessous ; jamais stocké ici (aucune donnée persistée par cette
+        # session elle-même, voir ce module pour l'accumulation en mémoire).
+        self._on_curve_point = on_curve_point
 
     def _apply_current_camp(self) -> None:
         """Pose self.human_color d'après `_current_line_ligne` (issue #499)
@@ -2059,6 +2079,17 @@ class DrillSession(ExerciceSession):
             full = l.get("line", l.get("init", []))
             if full == played_ucis:
                 remaining.discard(i)
+
+    def _on_drill_line_result(self, flawless: bool, total_moves: int, wrong_moves: int) -> None:
+        """Courbe des erreurs de la séance (issue #541) — transmet un point
+        {flawless, total, wrong} au callback `_on_curve_point` (posé par
+        _run_drill), s'il y en a un : rien n'est stocké dans cette instance
+        elle-même, pour que la courbe reste accessible après la fin de la
+        session (voir nicsoft/core/game_manager_modes/exercices.py). No-op
+        si aucun callback n'a été fourni (ex. DrillSession créée directement
+        par un test)."""
+        if self._on_curve_point is not None:
+            self._on_curve_point({"total": total_moves, "wrong": wrong_moves, "flawless": flawless})
 
     def _drill_progress(self) -> dict:
         """Snapshot des compteurs du Drill en cours, envoyé au client dès le

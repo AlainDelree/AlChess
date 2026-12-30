@@ -227,3 +227,18 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes statisti
   Jamais sur abandon ni passage « non compté » (même garde que
   `_on_line_completed`, dans le même bloc `if not uncounted:`). Le compteur
   « Lignes vues » ci-dessus n'est pas concerné.
+- **Courbe des erreurs de la séance de Drill** (bouton « 📈 Courbe des
+  erreurs », écran Drill en cours ET « Mes statistiques », issue #541) :
+  UNIQUEMENT en mémoire, jamais écrite sur disque — `DrillSession
+  ._on_drill_line_result(flawless, total_moves, wrong_moves)` (même garde
+  `if not uncounted:` que `_on_real_line_end` ci-dessus, donc jamais pour
+  un abandon/passage non compté/la ligne en cours) appelle le callback
+  `on_curve_point` optionnel, posé par `_run_drill`
+  (`nicsoft/core/game_manager_modes/exercices.py`) sur le module-global
+  `_drill_curve` — remis à `[]` à CHAQUE lancement de Drill, jamais avant,
+  donc consultable jusqu'au Drill suivant ou à la fermeture d'AlChess.
+  `server.py::on_exercice_drill_curve_get` le relit tel quel
+  (`get_drill_curve()`), sans toucher aux statistiques persistées
+  (`stats.py`). Rendu en SVG pur côté client (`_exRenderCourbeErreurs`,
+  app_exercices.js) : part de coups ratés par ligne + tendance lissée
+  (moyenne mobile).

@@ -24,6 +24,22 @@ _ex_thread        = None
 _exercice_session = 0
 _exercice_lock    = threading.Lock()
 
+# Courbe des erreurs de la séance de Drill en cours (ou de la dernière
+# terminée, issue #541) — UNIQUEMENT en mémoire, jamais écrite sur disque :
+# remise à zéro au lancement du Drill suivant (_run_drill ci-dessous),
+# alimentée en direct par DrillSession via le callback on_curve_point (suit
+# donc la séance en cours sans relecture), lue par server.py (on_exercice_
+# drill_curve_get) pour l'écran Drill en cours ET « Mes statistiques ».
+_drill_curve: list[dict] = []
+
+
+def _record_drill_curve_point(point: dict) -> None:
+    _drill_curve.append(point)
+
+
+def get_drill_curve() -> list[dict]:
+    return list(_drill_curve)
+
 
 # ── Mode exercices ─────────────────────────────────────────────────────────────
 def _exercices_menu_payload() -> dict:
@@ -180,7 +196,7 @@ def _run_exercice(config: dict) -> None:
 
 
 def _run_drill(config: dict) -> None:
-    global _exercice_running, _exercice_session
+    global _exercice_running, _exercice_session, _drill_curve
     with _exercice_lock:
         if _exercice_running:
             return
@@ -229,8 +245,12 @@ def _run_drill(config: dict) -> None:
         )
         init = common_init_moves(lignes)
 
+        # Issue #541 : nouvelle séance de Drill → la courbe des erreurs
+        # précédente (consultable jusqu'ici) est remplacée, jamais fusionnée.
+        _drill_curve = []
         session = DrillSession(nl_inst, lignes, human_color,
-                                prioritize_missed=prioritize_missed, prioritize_new=prioritize_new)
+                                prioritize_missed=prioritize_missed, prioritize_new=prioritize_new,
+                                on_curve_point=_record_drill_curve_point)
         # Issue #499 : tire la toute première ligne et pose son camp
         # MAINTENANT, AVANT "exercice_init" — sinon cet évènement annoncerait
         # le camp par défaut, corrigé une fraction de seconde plus tard par

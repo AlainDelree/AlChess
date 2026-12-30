@@ -251,6 +251,16 @@ SAFE_IDENTIFIERS = {
     # Coordonnées/tailles numériques (SVG mini-échiquier, flèches LLM, etc.)
     "x", "y", "sq", "SQ", "SQ*8", "SQ-6", "sq*0.82", "x + sq/2", "y + sq*0.78",
     "bar", "i", "i+1", "moveNum",
+    # Courbe des erreurs de la séance de Drill (issue #541, SVG construit à
+    # la main dans _exRenderCourbeErreurs) : uniquement des constantes de
+    # mise en page (W, H, padL/padR) et des coordonnées/comptes calculés
+    # (xAt/yAt, moyenne mobile) à partir de "points" déjà tout numérique
+    # (total/wrong/flawless venus du serveur, voir server.py::
+    # on_exercice_drill_curve_get) — jamais de texte libre.
+    "W", "H", "padL", "W - padR", "padL - 4", "Math.round(f * 100)",
+    "gy.toFixed(1)", "(gy + 3).toFixed(1)", "rawPath", "trendPath",
+    "xAt(i).toFixed(1)", "yAt(f).toFixed(1)", "xAt(n - 1).toFixed(1)",
+    "H - 6", "i + 1", "n",
     # Couleurs/traits calculés à partir de tables internes (jamais de texte)
     "fill", "color", "stroke", "col", "bg",
     # Glyphes/flags internes (toujours une valeur d'un ensemble fixe)

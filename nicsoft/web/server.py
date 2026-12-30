@@ -1808,6 +1808,19 @@ def on_exercice_sousgroupe_set(data):
         set_app_state("exercices", _exercices_menu_payload())
 
 
+@socketio.on("exercice_drill_curve_get")
+def on_exercice_drill_curve_get(data=None):
+    """Courbe des erreurs de la séance de Drill (issue #541) — la séance en
+    cours si un Drill tourne, sinon la dernière terminée ; vide si aucun
+    Drill n'a encore été lancé depuis le démarrage d'AlChess. Purement en
+    mémoire (DrillSession via le callback on_curve_point, voir
+    game_manager_modes.exercices), jamais écrite dans les statistiques
+    persistées ni relue depuis elles — remise à zéro au lancement du Drill
+    suivant, jamais avant."""
+    from nicsoft.core.game_manager_modes.exercices import get_drill_curve
+    emit("exercice_drill_curve_data", {"points": get_drill_curve()})
+
+
 @socketio.on("exercice_bilan_get")
 def on_exercice_bilan_get(data):
     """Bilan « Mes statistiques » (issue #442, condensé par ligne depuis

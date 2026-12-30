@@ -1583,6 +1583,97 @@ function _exUpdateDrillProgress(progress) {
   }
 }
 
+// ── Courbe des erreurs de la séance de Drill (issue #541) ──────────────────
+// Ouverte à la demande (jamais automatiquement) depuis l'écran Drill en
+// cours (séance EN COURS) ou depuis "Mes statistiques" (DERNIÈRE séance
+// terminée) — même panneau, mêmes données, demandées à chaque ouverture
+// (exercice_drill_curve_get/_data, jamais mises en cache côté client : le
+// serveur reste la seule source, voir game_manager_modes.exercices).
+function exCourbeErreursOuvrir() {
+  document.getElementById("ex-drill-curve-overlay").classList.add("open");
+  socket.emit("exercice_drill_curve_get", {});
+}
+
+function exCourbeErreursFermer() {
+  document.getElementById("ex-drill-curve-overlay").classList.remove("open");
+}
+
+socket.on("exercice_drill_curve_data", (data) => {
+  _exRenderCourbeErreurs((data && data.points) || []);
+});
+
+// SVG construit à la main (pas de bibliothèque de graphique) — un point par
+// ligne TERMINÉE de la séance (jamais la ligne en cours, qui n'a pas encore
+// de point, voir DrillSession._on_drill_line_result) : abscisse = numéro de
+// la ligne dans la séance, ordonnée = part de coups ratés sur cette ligne
+// (wrong/total, 0 si la ligne n'a aucun coup humain). Tendance lissée =
+// moyenne mobile sur une fenêtre adaptée au nombre de lignes (3 à 15), pour
+// rester lisible aussi bien à 10 qu'à 200 lignes.
+function _exRenderCourbeErreurs(points) {
+  const chartEl = document.getElementById("ex-drill-curve-chart");
+  const emptyEl = document.getElementById("ex-drill-curve-empty");
+  const legEl   = document.getElementById("ex-drill-curve-legende");
+  if (!chartEl) return;
+  const n = points.length;
+  if (!n) {
+    chartEl.innerHTML = "";
+    if (legEl) legEl.textContent = "";
+    if (emptyEl) emptyEl.style.display = "block";
+    return;
+  }
+  if (emptyEl) emptyEl.style.display = "none";
+
+  const fractions = points.map(p => (p.total > 0 ? p.wrong / p.total : 0));
+  const windowSize = Math.min(15, Math.max(3, Math.round(n / 10)));
+  const trend = fractions.map((_, i) => {
+    const start = Math.max(0, i - windowSize + 1);
+    const slice = fractions.slice(start, i + 1);
+    return slice.reduce((a, b) => a + b, 0) / slice.length;
+  });
+
+  const W = 600, H = 220, padL = 32, padR = 10, padT = 10, padB = 22;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const xAt = (i) => padL + (n === 1 ? plotW / 2 : (plotW * i) / (n - 1));
+  const yAt = (frac) => padT + plotH * (1 - Math.min(1, Math.max(0, frac)));
+
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" `
+    + `style="width:100%; height:auto; display:block; background:#0f1f33; border-radius:6px;">`;
+  [0, 0.5, 1].forEach((f) => {
+    const gy = yAt(f);
+    svg += `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${W - padR}" y2="${gy.toFixed(1)}" stroke="#2a3a4a" stroke-width="0.5"/>`;
+    svg += `<text x="${padL - 4}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="#8aa">${Math.round(f * 100)}%</text>`;
+  });
+  // Lien fin entre les points réels, sous la tendance et les marqueurs.
+  const rawPath = fractions.map((f, i) => `${i === 0 ? "M" : "L"} ${xAt(i).toFixed(1)} ${yAt(f).toFixed(1)}`).join(" ");
+  svg += `<path d="${rawPath}" fill="none" stroke="#556" stroke-width="1" opacity="0.6"/>`;
+  // Tendance lissée, bien visible, au-dessus du lien fin.
+  const trendPath = trend.map((f, i) => `${i === 0 ? "M" : "L"} ${xAt(i).toFixed(1)} ${yAt(f).toFixed(1)}`).join(" ");
+  svg += `<path d="${trendPath}" fill="none" stroke="#2196f3" stroke-width="2.2" opacity="0.9"/>`;
+  // Marqueurs : vert = ligne sans faute, rouge = au moins un coup raté.
+  fractions.forEach((f, i) => {
+    const color = points[i].flawless ? "#4caf50" : "#e94560";
+    svg += `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(f).toFixed(1)}" r="2.6" fill="${color}"/>`;
+  });
+  // Graduations de l'axe des lignes — espacées pour rester lisibles même à
+  // 200 lignes (une sur ~10, plus toujours la dernière).
+  const tickEvery = Math.max(1, Math.ceil(n / 10));
+  for (let i = 0; i < n; i += tickEvery) {
+    svg += `<text x="${xAt(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="7" fill="#8aa">${i + 1}</text>`;
+  }
+  if ((n - 1) % tickEvery !== 0) {
+    svg += `<text x="${xAt(n - 1).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="7" fill="#8aa">${n}</text>`;
+  }
+  svg += `</svg>`;
+  chartEl.innerHTML = svg;
+
+  if (legEl) {
+    const flawlessCount = points.filter(p => p.flawless).length;
+    legEl.textContent = n === 1
+      ? t("exercices.courbe.legende_une", {flawless: flawlessCount})
+      : t("exercices.courbe.legende", {n, flawless: flawlessCount});
+  }
+}
+
 socket.on("exercice_init", (data) => {
   _exLaunching = false;
   // Efface le feedback résiduel d'un exercice précédent (ex. erreur "livre
