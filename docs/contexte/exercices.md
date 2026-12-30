@@ -242,3 +242,14 @@ de `ExerciceSession`/`DrillSession` (essais/erreurs) ou l'écran « Mes statisti
   (`stats.py`). Rendu en SVG pur côté client (`_exRenderCourbeErreurs`,
   app_exercices.js) : part de coups ratés par ligne + tendance lissée
   (moyenne mobile).
+- **Détail par ligne de la même séance** (sous la courbe ci-dessus, issue
+  #542) : callback distinct `on_line_point`/`_drill_line_points`
+  (`{"key", "flawless"}`, même gate et même remise à zéro que la courbe,
+  jamais fusionné dans son point) — `get_drill_line_points()`. Rendu
+  client (`_exRenderCourbeDetailLignes`) regroupe par clé, résout le nom
+  via `_exMesLignes`/`_exLigneLabel` (repli sur la clé brute si la ligne a
+  été supprimée depuis). Texte copiable (« Copier le bilan ») :
+  `stats._drill_session_lines()` + section `exercices.bilan.section_drill`
+  dans `_render_clipboard_text` — résolution du nom via `_line_label()`,
+  filtrée par le même `mes_lignes` (donc le même groupe) que le reste du
+  bilan, absente si aucune ligne du filtre n'a de point dans la séance.

@@ -41,6 +41,24 @@ def get_drill_curve() -> list[dict]:
     return list(_drill_curve)
 
 
+# Détail par ligne de la même séance (issue #542) — même durée de vie et
+# même remise à zéro que _drill_curve ci-dessus (à CHAQUE lancement de
+# Drill, voir _run_drill), mais accumulée à part : un point par ligne
+# COMPTÉE terminée, {"key": source de la ligne, "flawless": bool}, dans
+# l'ordre réel des passages de la séance — jamais la ligne en cours. Permet
+# de reconstituer, par ligne, à quels passages (numérotés DANS cette ligne)
+# elle a été ratée, sans changer la courbe elle-même.
+_drill_line_points: list[dict] = []
+
+
+def _record_drill_line_point(point: dict) -> None:
+    _drill_line_points.append(point)
+
+
+def get_drill_line_points() -> list[dict]:
+    return list(_drill_line_points)
+
+
 # ── Mode exercices ─────────────────────────────────────────────────────────────
 def _exercices_menu_payload() -> dict:
     """Payload envoyé à chaque (ré)affichage de l'écran de sélection
@@ -196,7 +214,7 @@ def _run_exercice(config: dict) -> None:
 
 
 def _run_drill(config: dict) -> None:
-    global _exercice_running, _exercice_session, _drill_curve
+    global _exercice_running, _exercice_session, _drill_curve, _drill_line_points
     with _exercice_lock:
         if _exercice_running:
             return
@@ -247,10 +265,13 @@ def _run_drill(config: dict) -> None:
 
         # Issue #541 : nouvelle séance de Drill → la courbe des erreurs
         # précédente (consultable jusqu'ici) est remplacée, jamais fusionnée.
+        # Issue #542 : le détail par ligne suit la même règle.
         _drill_curve = []
+        _drill_line_points = []
         session = DrillSession(nl_inst, lignes, human_color,
                                 prioritize_missed=prioritize_missed, prioritize_new=prioritize_new,
-                                on_curve_point=_record_drill_curve_point)
+                                on_curve_point=_record_drill_curve_point,
+                                on_line_point=_record_drill_line_point)
         # Issue #499 : tire la toute première ligne et pose son camp
         # MAINTENANT, AVANT "exercice_init" — sinon cet évènement annoncerait
         # le camp par défaut, corrigé une fraction de seconde plus tard par

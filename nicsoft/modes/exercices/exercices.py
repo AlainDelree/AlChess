@@ -1785,7 +1785,8 @@ class DrillSession(ExerciceSession):
                  engine=None,
                  prioritize_missed: bool = False,
                  prioritize_new: bool = False,
-                 on_curve_point=None) -> None:
+                 on_curve_point=None,
+                 on_line_point=None) -> None:
         # Construire une ouverture synthétique pour ExerciceSession
         init = common_init_moves(lignes)
         camp = lignes[0].get("camp_suggere", human_color) if lignes else human_color
@@ -1867,6 +1868,13 @@ class DrillSession(ExerciceSession):
         # ci-dessous ; jamais stocké ici (aucune donnée persistée par cette
         # session elle-même, voir ce module pour l'accumulation en mémoire).
         self._on_curve_point = on_curve_point
+        # Détail par ligne de la séance (issue #542) — callback optionnel
+        # distinct du précédent (jamais fusionné dans le même point, pour ne
+        # rien changer à la forme de _on_curve_point/la courbe elle-même),
+        # appelé au même moment avec la clé "source" de la ligne tirée pour
+        # ce passage : permet de reconstituer, par ligne, la liste ordonnée
+        # de ses passages réussis/ratés dans la séance.
+        self._on_line_point = on_line_point
 
     def _apply_current_camp(self) -> None:
         """Pose self.human_color d'après `_current_line_ligne` (issue #499)
@@ -2087,9 +2095,22 @@ class DrillSession(ExerciceSession):
         elle-même, pour que la courbe reste accessible après la fin de la
         session (voir nicsoft/core/game_manager_modes/exercices.py). No-op
         si aucun callback n'a été fourni (ex. DrillSession créée directement
-        par un test)."""
+        par un test).
+
+        Issue #542 : transmet EN PLUS, au callback distinct `_on_line_point`
+        s'il y en a un, la clé "source" de la ligne tirée pour CE passage —
+        jamais ajouté au point ci-dessus, pour ne rien changer à la forme de
+        la courbe. Rien n'est transmis si la ligne tirée n'a pas de clé
+        "source" (cas normalement jamais rencontré pour une ligne
+        personnelle réelle) : un tel passage ne peut pas être rattaché de
+        façon fiable à une ligne précise dans le détail."""
         if self._on_curve_point is not None:
             self._on_curve_point({"total": total_moves, "wrong": wrong_moves, "flawless": flawless})
+        if self._on_line_point is not None:
+            ligne = self._current_line_ligne
+            key = ligne.get("source") if ligne else None
+            if key:
+                self._on_line_point({"key": key, "flawless": flawless})
 
     def _drill_progress(self) -> dict:
         """Snapshot des compteurs du Drill en cours, envoyé au client dès le

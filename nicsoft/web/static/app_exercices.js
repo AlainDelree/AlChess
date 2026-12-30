@@ -1600,6 +1600,7 @@ function exCourbeErreursFermer() {
 
 socket.on("exercice_drill_curve_data", (data) => {
   _exRenderCourbeErreurs((data && data.points) || []);
+  _exRenderCourbeDetailLignes((data && data.line_points) || []);
 });
 
 // SVG construit à la main (pas de bibliothèque de graphique) — un point par
@@ -1672,6 +1673,71 @@ function _exRenderCourbeErreurs(points) {
       ? t("exercices.courbe.legende_une", {flawless: flawlessCount})
       : t("exercices.courbe.legende", {n, flawless: flawlessCount});
   }
+}
+
+// Détail par ligne, sous la courbe (issue #542) — `linePoints` = un point
+// {key, flawless} par ligne COMPTÉE terminée, dans l'ordre réel de la
+// séance (même source que les points de la courbe ci-dessus, voir
+// DrillSession._on_drill_line_result/_record_drill_line_point) : regroupés
+// ici par clé "source", dans l'ordre de 1re apparition de chaque ligne —
+// ses passages restent numérotés DANS CETTE LIGNE (1, 2, 3…), jamais le
+// numéro global de la séance. Nom résolu via _exMesLignes/_exLigneLabel,
+// même calcul unique que la révélation de fin de ligne (issue #491) —
+// repli sur la clé brute si la ligne a été supprimée de "Mes lignes"
+// depuis (cas rare, choix le plus simple). Lignes ratées au moins une
+// fois en premier (tri stable : ordre de 1re apparition conservé au sein
+// de chaque sous-groupe).
+function _exRenderCourbeDetailLignes(linePoints) {
+  const wrapEl   = document.getElementById("ex-drill-curve-detail-wrap");
+  const detailEl = document.getElementById("ex-drill-curve-detail");
+  if (!detailEl) return;
+  if (!linePoints.length) {
+    detailEl.innerHTML = "";
+    if (wrapEl) wrapEl.style.display = "none";
+    return;
+  }
+  if (wrapEl) wrapEl.style.display = "";
+
+  const order = [];
+  const byKey = {};
+  linePoints.forEach((p) => {
+    const key = p.key;
+    if (!key) return;
+    if (!byKey[key]) { byKey[key] = []; order.push(key); }
+    byKey[key].push(!!p.flawless);
+  });
+
+  const rows = order.map((key) => {
+    const passages = byKey[key];
+    const ligne = _exMesLignes.find(l => l.source === key);
+    return {
+      label:  ligne ? _exLigneLabel(ligne) : key,
+      passages,
+      missed: passages.some(ok => !ok),
+    };
+  });
+  // Tri stable : conserve l'ordre de 1re apparition au sein de chaque
+  // sous-groupe (ratées d'abord, puis sans faute).
+  rows.sort((a, b) => (a.missed === b.missed) ? 0 : (a.missed ? -1 : 1));
+
+  let html = "";
+  rows.forEach((row) => {
+    html += `<div style="margin:0.4rem 0; padding:0.3rem 0; border-top:1px solid #9ab;">`;
+    html += `<div style="font-size:0.82rem; margin-bottom:0.25rem;"><b>${esc(row.label)}</b></div>`;
+    html += `<div style="display:flex; flex-wrap:wrap; gap:3px;">`;
+    row.passages.forEach((ok, i) => {
+      const bg    = ok ? "#2e7d32" : "#5a2a2a";
+      const sym   = ok ? "✓" : "✗";
+      const title = ok
+        ? t("exercices.courbe.detail_passage_ok", {n: i + 1})
+        : t("exercices.courbe.detail_passage_rate", {n: i + 1});
+      html += `<span title="${esc(title)}" style="display:inline-flex; align-items:center; `
+        + `justify-content:center; min-width:1.7em; height:1.4em; padding:0 2px; border-radius:3px; `
+        + `font-size:0.62rem; font-weight:bold; background:${bg}; color:#fff;">${esc(String(i + 1))}${sym}</span>`;
+    });
+    html += `</div></div>`;
+  });
+  detailEl.innerHTML = html;
 }
 
 socket.on("exercice_init", (data) => {

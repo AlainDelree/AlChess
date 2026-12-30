@@ -1816,9 +1816,13 @@ def on_exercice_drill_curve_get(data=None):
     mémoire (DrillSession via le callback on_curve_point, voir
     game_manager_modes.exercices), jamais écrite dans les statistiques
     persistées ni relue depuis elles — remise à zéro au lancement du Drill
-    suivant, jamais avant."""
-    from nicsoft.core.game_manager_modes.exercices import get_drill_curve
-    emit("exercice_drill_curve_data", {"points": get_drill_curve()})
+    suivant, jamais avant.
+
+    Issue #542 : "line_points" (même durée de vie, même remise à zéro) —
+    un point {"key", "flawless"} par ligne comptée, dans l'ordre réel de la
+    séance, pour le détail par ligne affiché sous la courbe côté client."""
+    from nicsoft.core.game_manager_modes.exercices import get_drill_curve, get_drill_line_points
+    emit("exercice_drill_curve_data", {"points": get_drill_curve(), "line_points": get_drill_line_points()})
 
 
 @socketio.on("exercice_bilan_get")
@@ -1829,16 +1833,24 @@ def on_exercice_bilan_get(data):
     "groupe" (envoyé par le bouton 📋 d'un groupe précis, exCopyGroupBilan
     côté JS) limite le rapport — donc son texte copiable — à ce seul groupe
     (issue #448 : auparavant ignoré, le bouton par groupe copiait le bilan
-    GLOBAL comme le bouton "Copier le bilan" général)."""
+    GLOBAL comme le bouton "Copier le bilan" général).
+
+    Issue #542 : le texte copié inclut aussi le détail par ligne de la
+    dernière séance de Drill (encore en mémoire, voir get_drill_line_points)
+    — relu à chaque appel pour refléter l'état à jour de la séance, même si
+    l'écran est resté ouvert depuis avant ses derniers passages ; filtré au
+    même groupe que "mes_lignes" ci-dessus."""
     from nicsoft.modes.exercices import stats as ex_stats
     from nicsoft.modes.exercices.exercices import get_mes_lignes
+    from nicsoft.core.game_manager_modes.exercices import get_drill_line_points
     data       = data or {}
     locale     = data.get("locale", "fr")
     mes_lignes = get_mes_lignes()
     groupe     = data.get("groupe")
     if groupe is not None:
         mes_lignes = [l for l in mes_lignes if (l.get("nom") or "?") == groupe]
-    report = ex_stats.build_report(ex_stats.ExerciceStats.load(), mes_lignes, locale)
+    report = ex_stats.build_report(ex_stats.ExerciceStats.load(), mes_lignes, locale,
+                                    drill_line_points=get_drill_line_points())
     emit("exercice_bilan_data", report)
 
 
@@ -1847,10 +1859,12 @@ def on_exercice_stats_reset(data):
     """Remise à zéro des statistiques — totale (scope="all"), d'un seul
     groupe (scope="group", groupe=<nom>, issue #442) ou d'une seule ligne
     (scope="line", source=<clé "source" de la ligne>, issue #449). Renvoie
-    le bilan à jour (même payload que exercice_bilan_get) pour rafraîchir
+    le bilan à jour (même payload que exercice_bilan_get, détail de la
+    dernière séance de Drill compris — issue #542) pour rafraîchir
     l'écran."""
     from nicsoft.modes.exercices import stats as ex_stats
     from nicsoft.modes.exercices.exercices import get_mes_lignes
+    from nicsoft.core.game_manager_modes.exercices import get_drill_line_points
     data        = data or {}
     locale      = data.get("locale", "fr")
     mes_lignes  = get_mes_lignes()
@@ -1867,7 +1881,8 @@ def on_exercice_stats_reset(data):
             exstats.reset({source})
     else:
         exstats.reset(None)
-    report = ex_stats.build_report(exstats, mes_lignes, locale)
+    report = ex_stats.build_report(exstats, mes_lignes, locale,
+                                    drill_line_points=get_drill_line_points())
     emit("exercice_bilan_data", report)
     # Rafraîchit aussi la liste "Mes lignes" derrière l'écran du bilan
     # (issue #497) — même source unique que l'arrivée sur l'écran

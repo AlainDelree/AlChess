@@ -3232,6 +3232,15 @@
       data-i18n="exercices.courbe.vide">Aucune ligne terminée pour l'instant dans cette séance de Drill.</div>
     <div id="ex-drill-curve-chart" style="width:100%;"></div>
     <div id="ex-drill-curve-legende" style="font-size:0.75rem; color:#1a2a3a; margin-top:0.5rem; text-align:center;"></div>
+    <!-- Détail par ligne (issue #542) — sous la courbe, jamais affiché
+         si celle-ci est vide (voir _exRenderCourbeDetailLignes, même
+         source de données que le graphique ci-dessus). La boîte parente
+         (.pe-box) défile déjà seule (max-height:90vh; overflow-y:auto),
+         pas besoin d'un 2e défilement ici. -->
+    <div id="ex-drill-curve-detail-wrap" style="margin-top:0.75rem; border-top:1px solid #0f3460; padding-top:0.5rem;">
+      <h3 style="color:#e94560; font-size:0.85rem; margin:0 0 0.4rem 0;" data-i18n="exercices.courbe.detail_titre">Détail par ligne</h3>
+      <div id="ex-drill-curve-detail"></div>
+    </div>
     <div style="display:flex; justify-content:center; margin-top:0.75rem;">
       <button class="btn btn-continuer" style="flex:0 0 auto; width:auto; margin:0;"
         onclick="exCourbeErreursFermer()" data-i18n="common.fermer">Fermer</button>

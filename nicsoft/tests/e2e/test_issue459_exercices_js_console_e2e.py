@@ -234,12 +234,25 @@ def _open_exercices_onglets(page):
     retour réel socket "exercice_bilan_get"/"exercice_bilan_data"), issue
     #519 : défilement de la page puis remontée (flèche "↑" fixe,
     #ex-scroll-top-btn — purement client, aucun échange socket), puis remet
-    l'onglet Blancs par défaut avant de rendre la main (état de base)."""
+    l'onglet Blancs par défaut avant de rendre la main (état de base).
+
+    Issue #542 : overlay 📈 Courbe de la dernière séance de Drill (aller-
+    retour réel socket "exercice_drill_curve_get"/"_data"), ouvert depuis
+    "Mes statistiques" — aucun Drill réel lancé dans cette session de test,
+    donc état vide (détail par ligne masqué, voir
+    test_issue541_drill_courbe_erreurs_e2e.py pour le rendu avec des
+    points simulés) : ce scénario ne garantit ici que l'absence d'erreur JS."""
     page.locator("#ex-tab-mes-lignes").click()
     page.wait_for_selector("#ex-drill-bar", state="visible", timeout=5000)
 
     page.evaluate("() => exOpenWeakpoints()")
     page.wait_for_selector("#screen-ex-weakpoints", state="visible", timeout=5000)
+    page.evaluate("() => exCourbeErreursOuvrir()")
+    page.wait_for_function(
+        "() => document.getElementById('ex-drill-curve-overlay').classList.contains('open')",
+        timeout=5000,
+    )
+    page.evaluate("() => exCourbeErreursFermer()")
     page.evaluate("() => exCloseWeakpoints()")
     page.wait_for_selector("#screen-ex-weakpoints", state="hidden", timeout=5000)
 

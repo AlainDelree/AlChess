@@ -536,11 +536,56 @@ def _line_reports(exstats: "ExerciceStats", lignes: list, locale: str) -> list:
     return reports
 
 
-def build_report(exstats: "ExerciceStats", mes_lignes: list, locale: str = "fr") -> dict:
+def _drill_session_lines(mes_lignes: list, drill_line_points: list) -> list:
+    """Détail par ligne de la dernière séance de Drill (issue #542), pour le
+    texte copiable UNIQUEMENT — regroupe `drill_line_points` (voir
+    nicsoft.core.game_manager_modes.exercices.get_drill_line_points, points
+    {"key", "flawless"} dans l'ordre réel de la séance) par clé "source",
+    dans l'ordre de 1re apparition de chaque ligne. Un point dont la clé ne
+    correspond à aucune ligne de `mes_lignes` (ligne supprimée depuis, ou
+    groupe filtré — voir build_report) est ignoré, comme une ligne de
+    `mes_lignes` qui n'a aucun point (jamais jouée dans CETTE séance) :
+    seules les lignes réellement jouées dans la séance ET présentes dans
+    `mes_lignes` apparaissent. Lignes ratées au moins une fois en premier
+    (tri stable : ordre de 1re apparition conservé au sein de chaque
+    sous-groupe)."""
+    ligne_by_key = {l["source"]: l for l in mes_lignes if l.get("source")}
+    order: list[str] = []
+    passages_by_key: dict[str, list[bool]] = {}
+    for p in drill_line_points:
+        key = p.get("key")
+        if not key or key not in ligne_by_key:
+            continue
+        if key not in passages_by_key:
+            passages_by_key[key] = []
+            order.append(key)
+        passages_by_key[key].append(bool(p.get("flawless")))
+
+    result = []
+    for key in order:
+        passages = passages_by_key[key]
+        missed = [i + 1 for i, ok in enumerate(passages) if not ok]
+        result.append({
+            "key":     key,
+            "label":   _line_label(ligne_by_key[key]),
+            "played":  len(passages),
+            "missed":  missed,
+        })
+    result.sort(key=lambda l: 0 if l["missed"] else 1)
+    return result
+
+
+def build_report(exstats: "ExerciceStats", mes_lignes: list, locale: str = "fr",
+                  drill_line_points: list | None = None) -> dict:
     """Construit les données structurées du bilan (« Mes statistiques »)
     et le texte brut prêt à copier (issue #448 — condensé PAR LIGNE,
     remplace l'ancien affichage par position de l'issue #442), dans la
-    locale demandée."""
+    locale demandée.
+
+    `drill_line_points` (issue #542, optionnel) : détail par ligne de la
+    séance de Drill encore en mémoire (voir get_drill_line_points), pour la
+    seule partie « Dernière séance de Drill » du texte copiable — n'affecte
+    jamais "groups" ci-dessous (inchangé)."""
     groups: dict = {}
     for ligne in mes_lignes:
         nom = ligne.get("nom") or "?"
@@ -556,7 +601,8 @@ def build_report(exstats: "ExerciceStats", mes_lignes: list, locale: str = "fr")
         group_reports.append({"nom": nom, "line_keys": keys, "lines": lines_report, **summary})
     group_reports.sort(key=lambda g: g["nom"].lower())
 
-    text = _render_clipboard_text(exstats.data.get("reset_at"), group_reports, locale)
+    drill_lines = _drill_session_lines(mes_lignes, drill_line_points or [])
+    text = _render_clipboard_text(exstats.data.get("reset_at"), group_reports, locale, drill_lines)
     return {
         "reset_at":       exstats.data.get("reset_at"),
         "groups":         group_reports,
@@ -564,7 +610,7 @@ def build_report(exstats: "ExerciceStats", mes_lignes: list, locale: str = "fr")
     }
 
 
-def _render_clipboard_text(reset_at, group_reports: list, locale: str) -> str:
+def _render_clipboard_text(reset_at, group_reports: list, locale: str, drill_lines: list | None = None) -> str:
     now = _now_iso()
     lines = [_t("exercices.bilan.titre", locale)]
     if reset_at:
@@ -600,5 +646,24 @@ def _render_clipboard_text(reset_at, group_reports: list, locale: str) -> str:
                 lines.append(_t(
                     "exercices.bilan.ligne_bon_coup_aussi", locale,
                     move_no=g["move_no"], attendu=g["expected_san"], joue=joue,
+                ))
+    # Issue #542 : détail par ligne de la dernière séance de Drill encore en
+    # mémoire — absente si aucune séance en mémoire, ou si aucune de ses
+    # lignes n'appartient au groupe copié (voir _drill_session_lines) ;
+    # n'affecte jamais la section ci-dessus.
+    if drill_lines:
+        lines.append("")
+        lines.append(_t("exercices.bilan.section_drill", locale))
+        for l in drill_lines:
+            if l["missed"]:
+                nums = ", ".join(str(n) for n in l["missed"])
+                lines.append(_t(
+                    "exercices.bilan.drill_ligne_ratee", locale,
+                    label=l["label"], played=l["played"], nums=nums,
+                ))
+            else:
+                lines.append(_t(
+                    "exercices.bilan.drill_ligne_ok", locale,
+                    label=l["label"], played=l["played"],
                 ))
     return "\n".join(lines)
