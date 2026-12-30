@@ -61,6 +61,7 @@ function _applyLichessNetworkState() {
 // online/offline en déclenchera une autre.
 let _lichessNetworkAvailable = true;  // supposé disponible jusqu'à preuve du contraire
 let _lichessNetworkCheckPending = false;
+let _lichessNetworkCheckPendingTimeout = null;
 let _lichessNetworkCheckTimer = null;
 let _onLichessConfigScreen = false;  // vrai tant que l'écran config_lichess OU config_lichess_puzzle est affiché (minuterie réseau partagée, issue #543)
 let _onLichessPuzzleConfigScreen = false;  // vrai tant que l'écran config_lichess_puzzle précisément est affiché (issue #543 — sert à redemander le tableau de bord à la reconnexion réseau)
@@ -75,10 +76,30 @@ const LICHESS_NETWORK_CHECK_INTERVAL_FAST_MS = 10000;
 const _LICHESS_NET_SLOW_STATES_FOR_INTERVAL = new Set(["lente", "tres_lente", "execrable", "pas_de_connexion"]);
 let _lichessNetworkCheckIntervalMs = LICHESS_NETWORK_CHECK_INTERVAL_MS;
 
+// Issue #545 : garde-fou générique — la réponse "lichess_network_status"
+// d'une vérification peut se perdre (quelle qu'en soit la raison ; cause
+// réelle reproduite : socket.io-client ferme lui-même la liaison dès que le
+// navigateur passe hors ligne, SAUF si l'adresse est "localhost" — Alain
+// utilise 127.0.0.1 — la réponse du serveur, même très rapide, part alors
+// vers une liaison déjà fermée et n'arrive jamais, voir
+// docs/contexte/lichess.md). Sans ce garde-fou, _lichessNetworkCheckPending
+// reste vrai pour toujours et `if (_lichessNetworkCheckPending) return;`
+// ci-dessous bloque alors TOUTES les vérifications suivantes, y compris
+// après reconnexion. Délai au-dessus de _INDICATOR_CHECK_TIMEOUT_S (8s,
+// borne serveur, game_manager_modes/lichess.py) avec marge réseau, mais
+// nettement sous l'intervalle de la minuterie pour ne pas entamer le délai
+// de réactivation attendu.
+const LICHESS_NETWORK_CHECK_PENDING_TIMEOUT_MS = 10000;
+
 function _lichessNetworkCheckNow() {
   if (_lichessNetworkCheckPending) return;
   _lichessNetworkCheckPending = true;
   sendAction({ type: "lichess_network_check" });
+  if (_lichessNetworkCheckPendingTimeout) clearTimeout(_lichessNetworkCheckPendingTimeout);
+  _lichessNetworkCheckPendingTimeout = setTimeout(() => {
+    _lichessNetworkCheckPendingTimeout = null;
+    _lichessNetworkCheckPending = false;
+  }, LICHESS_NETWORK_CHECK_PENDING_TIMEOUT_MS);
 }
 
 // Point d'entrée UNIQUE pour (re)démarrer la minuterie (voir
@@ -634,6 +655,9 @@ socket.on("lichess_network_status", (data) => {
     _lichessCadenceFit = data.cadence_fit;
   }
   _lichessUpdateCadenceMention();
+  // Issue #545 : réponse réellement arrivée — annule le garde-fou de
+  // minuterie posé par _lichessNetworkCheckNow() (plus rien à abandonner).
+  clearTimeout(_lichessNetworkCheckPendingTimeout);
   // Issue #416, point 3 : intervalle rapproché tant que la connexion reste
   // dégradée, normal sinon — jamais de requêtes en rafale (voir
   // _lichessNetworkMaybeAdjustInterval ci-dessus).
