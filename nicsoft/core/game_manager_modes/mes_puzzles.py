@@ -52,6 +52,7 @@ def voir_etat_ecran() -> dict:
         "adversaire": entree.get("adversaire", ""),
         "fen": entree.get("fen", ""),
         "camp_alain": entree.get("camp_alain", "blancs"),
+        "dernier_coup_uci": entree.get("dernier_coup_uci"),
     }
 
 

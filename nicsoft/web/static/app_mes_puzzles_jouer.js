@@ -45,7 +45,13 @@ function mesPuzzlesJouerRender(data) {
   _virtLegalDests = [];
 
   _mpjBuildBoard();
-  _mpjRenderBoard(undefined, _mpjData.last_move_uci);
+  // Issue #556 : tant qu'aucun coup n'a encore été joué cette fois-ci
+  // (last_move_uci vide — juste après le lancement, ou après "Recommencer"),
+  // c'est le dernier coup qui a mené à la position de DÉPART qui est
+  // surligné, et SEULEMENT sa case d'arrivée (onlyTo) ; dès qu'un coup est
+  // joué, le surlignage habituel (deux cases) reprend.
+  const uciSurligne = _mpjData.last_move_uci || _mpjData.dernier_coup_avant_uci;
+  _mpjRenderBoard(undefined, uciSurligne, !_mpjData.last_move_uci);
 
   const termine = !!_mpjData.termine;
   // Une fois terminé, plus aucun coup n'a de sens (la navigation dans la
@@ -60,6 +66,12 @@ function mesPuzzlesJouerRender(data) {
   } else {
     _virtActivateVirtBoard("mp_play");
   }
+
+  // Camp joué par Alain (issue #556), en grand, juste sous le titre "Mes
+  // puzzles" du panneau.
+  document.getElementById("mpj-camp-alain").textContent = t("mes_puzzles.jouer.camp_alain", {
+    camp: t(_mpjData.camp_alain === "noirs" ? "config.color.noirs" : "config.color.blancs"),
+  });
 
   document.getElementById("mpj-counter").textContent = t("mes_puzzles.jouer.compteur", {
     index: _mpjData.puzzle_index, total: _mpjData.puzzle_total,
@@ -131,7 +143,11 @@ function _mpjBuildBoard() {
 // mes_puzzles_jouer.py::etat_ecran, champ "last_move_uci") — surligné
 // comme sur l'écran des puzzles Lichess (classes "last-move-from"/
 // "last-move-to", jamais ".finale-dernier-coup", propre aux Finales).
-function _mpjRenderBoard(fenOverride, uciOverride) {
+// `onlyTo` (issue #556) : la case de DÉPART n'est jamais surlignée pour le
+// coup qui a mené à la position de départ du puzzle, seulement son
+// arrivée (voir docs/contexte/mes_puzzles.md) — faux pour tout autre appel
+// (coup appliqué pendant la résolution, navigation dans la solution).
+function _mpjRenderBoard(fenOverride, uciOverride, onlyTo) {
   _mpjBuildBoard();
   const fen = fenOverride || _chessInstance.fen();
   const grid = fenToBoard(fen);
@@ -144,8 +160,8 @@ function _mpjRenderBoard(fenOverride, uciOverride) {
       const piece = grid[id];
       sq.innerHTML = piece ? (PIECES[piece] || esc(piece)) : "";
       sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
-      if (from && id === from) sq.classList.add("last-move-from");
-      if (to   && id === to)   sq.classList.add("last-move-to");
+      if (!onlyTo && from && id === from) sq.classList.add("last-move-from");
+      if (to && id === to) sq.classList.add("last-move-to");
     }
   }
 }
@@ -427,10 +443,22 @@ function mesPuzzlesJouerRenderBilan(data) {
     if (failedTitle) failedTitle.style.display = rates.length ? "" : "none";
     rates.forEach((r) => {
       const li = document.createElement("li");
-      li.textContent = t("mes_puzzles.jouer.bilan_rate_item", { nom: r.nom || "", adversaire: r.adversaire || "" });
+      li.textContent = _mpjBuildBilanRateItemTexte(r);
       failedList.appendChild(li);
     });
   }
+}
+
+// Issue #556 : auquel des coups d'Alain l'erreur a eu lieu (ou, pour "Voir
+// la solution" sans coup faux, celui où il s'est arrêté), sur combien — et
+// le coup fautif s'il y en a un (mes_puzzles_jouer.py::_numero_coup_alain).
+function _mpjBuildBilanRateItemTexte(r) {
+  let texte = t("mes_puzzles.jouer.bilan_rate_item", { nom: r.nom || "", adversaire: r.adversaire || "" });
+  if (r.numero_coup && r.total_coups) {
+    texte += " — " + t("mes_puzzles.jouer.quel_coup", { numero: r.numero_coup, total: r.total_coups });
+    if (r.coup) texte += ` (${r.coup})`;
+  }
+  return texte;
 }
 
 function mesPuzzlesJouerBilanRetour() {
@@ -462,6 +490,9 @@ function _mpjBuildBilanText(data) {
       if (r.fen) lines.push(t("mes_puzzles.jouer.copie_position", { fen: r.fen }));
       if (Array.isArray(r.solution_sans) && r.solution_sans.length) {
         lines.push(t("mes_puzzles.jouer.copie_solution", { solution: r.solution_sans.join(" ") }));
+      }
+      if (r.numero_coup && r.total_coups) {
+        lines.push(t("mes_puzzles.jouer.quel_coup", { numero: r.numero_coup, total: r.total_coups }));
       }
       if (r.coup) lines.push(t("mes_puzzles.jouer.copie_coup_fautif", { coup: r.coup }));
     });

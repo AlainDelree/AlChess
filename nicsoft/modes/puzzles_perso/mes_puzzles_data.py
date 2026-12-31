@@ -30,6 +30,16 @@ Chaque entrée :
                 séance de jeu (issue #552), ajouté par ajouter_essai()
                 ci-dessous : {date, reussi, coup} (coup = None si réussi ou
                 si "Voir la solution" sans coup fautif identifié)
+  dernier_coup_uci  facultatif (None si inconnu) — coup UCI (case départ +
+                case arrivée, roque noté par le déplacement du roi) qui a
+                mené à `fen` ; jamais mémorisé à part de la solution,
+                seulement affiché (case d'arrivée en jaune) par la séance
+                "Jouer"/l'écran "Voir" (issue #556). Import en lot : lu
+                depuis l'en-tête facultatif `DernierCoup`, revalidé contre
+                `fen` (nicsoft.modes.puzzles_perso.puzzles_import) ; ajout/
+                modification à la main : mémorisé par mes_puzzles_edit.py
+                quand la position vient de la navigation ply par ply d'un
+                PGN importé, absent sinon ("Placer les pièces")
 
 Écriture atomique (fichier temporaire du même dossier + os.replace, même
 convention que nicsoft.modes.finales.finales._save) précédée d'une copie de
@@ -67,6 +77,7 @@ TYPES = ("fautes", "craintes")
 CHAMPS_MODIFIABLES = (
     "nom", "adversaire", "type", "fen", "camp_alain", "solution_sans",
     "solution_uci", "contexte", "indice", "explication", "lien",
+    "dernier_coup_uci",
 )
 
 
@@ -218,6 +229,7 @@ def ajouter(
     nom: str, adversaire: str, type_: str, fen: str, camp_alain: str,
     solution_sans: list[str], solution_uci: list[str] | None = None,
     contexte: str = "", indice: str = "", explication: str = "", lien: str = "",
+    dernier_coup_uci: str | None = None,
 ) -> dict | None:
     """Ajoute un nouveau puzzle et le persiste tout de suite. None si un
     champ obligatoire est invalide, ou si le fichier est actuellement
@@ -243,6 +255,7 @@ def ajouter(
         "indice": (indice or "").strip(),
         "explication": (explication or "").strip(),
         "lien": (lien or "").strip(),
+        "dernier_coup_uci": (dernier_coup_uci or None),
         "date_creation": datetime.now().isoformat(timespec="seconds"),
         "essais": [],
     }

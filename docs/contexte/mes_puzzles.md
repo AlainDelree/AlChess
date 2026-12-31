@@ -146,7 +146,30 @@ s'il termine le puzzle, sinon la réponse jouée automatiquement — celle-ci
 n'était auparavant marquée nulle part) transmis par `etat_ecran()`,
 affiché par `_mpjRenderBoard()` avec les classes `last-move-from`/
 `last-move-to` (même convention que l'écran des puzzles Lichess, jamais
-`.finale-dernier-coup`, propre aux Finales).
+`.finale-dernier-coup`, propre aux Finales). Tant qu'aucun coup n'a encore
+été joué cette fois-ci (lancement, ou après « Recommencer ») : coup qui a
+mené à la position de DÉPART (`entree["dernier_coup_uci"]`, facultatif,
+voir ci-dessous), case d'ARRIVÉE SEULE (`onlyTo`) — jamais la case de
+départ ; `#screen-mes-puzzles-voir` applique la même règle. Bilan (issue
+#556) : chaque raté mémorise aussi `numero_coup`/`total_coups`
+(`_numero_coup_alain()`, coups d'Alain = index pairs de `solution_uci`,
+toujours impair en longueur totale) — affiché dans la liste des ratés et
+« Copier le bilan », jamais sur l'écran de résultat d'un puzzle seul.
+« Jouer » d'UN SEUL puzzle depuis la liste (`mes_puzzles_jouer_lancer_un`,
+bouton par ligne) : même machine de séance qu'une file filtrée, juste une
+file à un seul élément — jamais une copie du code de déroulement/comptage.
+
+`entree["dernier_coup_uci"]` (facultatif, None si inconnu) : coup UCI qui a
+mené à `fen` — import en lot, en-tête facultatif `DernierCoup` (case départ
++ arrivée, roque = déplacement du roi), revalidé SEULEMENT par cohérence
+structurelle contre `fen` (case départ vide, case arrivée occupée par le
+camp qui vient de jouer — `puzzles_import._lire_dernier_coup`), jamais par
+rejeu complet ; absent/incohérent → None, jamais un rejet de la partie.
+Doublon déjà en bibliothèque sans ce champ, réimporté avec : complété seul
+(`mes_puzzles_data.modifier`), signalé par `ignores[i]["coup_complete"]`.
+Ajout/modification à la main : mémorisé par `mes_puzzles_edit.py` quand la
+position vient de la navigation ply par ply d'un PGN importé (`ucis[ply-1]`,
+déjà validé par cette navigation) — absent pour « Placer les pièces ».
 
 ## Import en lot (`nicsoft.modes.puzzles_perso.puzzles_import`)
 

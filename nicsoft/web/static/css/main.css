@@ -2108,6 +2108,19 @@
   border: 1px solid #a0b8d0;
   border-radius: 0.375rem;
 }
+/* FEN de départ sous le nom de chaque puzzle (issue #556) — flex-basis:100%
+   force le retour à la ligne dans .mp-liste-row (display:flex; flex-wrap),
+   juste après le nom (premier enfant) : le reste de la ligne (adversaire,
+   badges, actions) passe donc à la ligne suivante, sous ce texte. Texte
+   tronqué (overflow caché) plutôt que d'élargir la ligne : la FEN complète
+   reste copiable via le bouton, jamais affichée en entier ici. */
+.mp-fen-row { flex: 1 0 100%; display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.mp-fen-text {
+  font-family: monospace; font-size: 0.72rem; color: #5a7a9a;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 auto; min-width: 0;
+}
+.mp-fen-copy-btn { flex: 0 0 auto; width: auto; padding: 0.1rem 0.4rem; font-size: 0.75rem; }
 
 /* Panneau latéral du formulaire d'édition (issue #550) : beaucoup plus de
    champs que les autres panneaux .pos-init-panel/.finale-np-save-panel
@@ -2822,6 +2835,10 @@
 /* Compteur de séance (issue #387, point 2) : "Problème X / N" */
 .lichess-puzzle-counter { font-size: 0.85rem; font-weight: 600; color: #3a5a7a; margin-bottom: 0.25rem; }
 .lichess-puzzle-rating { font-size: 0.9rem; color: #5a6b7a; margin-bottom: 0.375rem; }
+/* Camp joué par Alain (issue #556) — juste sous le titre "Mes puzzles" du
+   panneau, en grand (plus gros que #mpj-counter/.lichess-puzzle-rating
+   juste en dessous). */
+.mpj-camp-alain { font-size: 1.15rem; font-weight: 700; color: #1a2a3a; margin-bottom: 0.375rem; }
 #lichess-puzzle-turn-text { font-weight: 700; color: #1a2a3a; }
 #lichess-puzzle-result { margin-top: 0.875rem; padding-top: 0.625rem; border-top:1px solid #dde3ea; }
 #lichess-puzzle-result-title { margin: 0 0 0.375rem; }

@@ -47,6 +47,9 @@ def _etat_initial() -> dict:
         "edit_id": None,
         "source": None,        # None / "placee" / "importee"
         "fen": None,
+        "dernier_coup_uci": None,  # coup qui a mené à "fen" (issue #556) — mémorisé
+                                    # seulement en provenance d'un PGN importé naviguée
+                                    # ply par ply, jamais pour "Placer les pièces"
         "pgn_texte": None,
         "parties": [],          # résumés (PartieImportee.resume())
         "partie_index": None,
@@ -105,6 +108,7 @@ def etat_ecran() -> dict:
         "fen":            fen,
         "trait":          trait,            # = camp_alain, voir docstring de module
         "camp_alain":     trait,
+        "dernier_coup_uci": snapshot["dernier_coup_uci"],
         "parties":        snapshot["parties"],
         "partie_index":   snapshot["partie_index"],
         "ply":            snapshot["ply"],
@@ -149,6 +153,7 @@ def mes_puzzles_editer(action: dict) -> None:
             _mp["edit_id"]    = entree["id"]
             _mp["source"]     = "placee"
             _mp["fen"]        = entree["fen"]
+            _mp["dernier_coup_uci"] = entree.get("dernier_coup_uci")
             _mp["solution_sans"] = list(entree.get("solution_sans", []))
             _mp["solution_uci"]  = list(entree.get("solution_uci", []))
             _mp["nom"]         = entree.get("nom", "")
@@ -185,6 +190,7 @@ def mes_puzzles_edit_poser_fen(action: dict) -> None:
     with _mp_lock:
         _mp["source"]       = "placee"
         _mp["fen"]          = fen
+        _mp["dernier_coup_uci"] = None  # aucun contexte PGN ici (issue #556)
         _mp["pgn_texte"]    = None
         _mp["parties"]      = []
         _mp["partie_index"] = None
@@ -208,6 +214,7 @@ def mes_puzzles_edit_import_texte(action: dict) -> None:
     with _mp_lock:
         _mp["source"]       = None
         _mp["fen"]          = None
+        _mp["dernier_coup_uci"] = None
         _mp["pgn_texte"]    = texte
         _mp["parties"]      = [p.resume() for p in parties]
         _mp["partie_index"] = None
@@ -241,6 +248,10 @@ def mes_puzzles_edit_choisir_partie(action: dict) -> None:
         _mp["source"]       = "importee"
         _mp["ply"]          = 0 if depart_propre else len(partie.ucis)
         _mp["fen"]          = partie.fens[_mp["ply"]]
+        # Issue #556 : le coup qui précède la position choisie, mémorisé ici
+        # (coup par coup déjà connu, aucune revalidation nécessaire) — None
+        # au tout début de la partie (aucun coup avant).
+        _mp["dernier_coup_uci"] = partie.ucis[_mp["ply"] - 1] if _mp["ply"] > 0 else None
     _apres_changement_position()
 
 
@@ -278,6 +289,7 @@ def mes_puzzles_edit_naviguer(action: dict) -> None:
         ply = max(0, min(nb, ply))
         _mp["ply"] = ply
         _mp["fen"] = partie.fens[ply]
+        _mp["dernier_coup_uci"] = partie.ucis[ply - 1] if ply > 0 else None
     _apres_changement_position()
 
 
@@ -342,6 +354,7 @@ def mes_puzzles_edit_enregistrer(action: dict) -> None:
         solution_sans = list(_mp.get("solution_sans") or [])
         solution_uci  = list(_mp.get("solution_uci") or [])
         edit_id       = _mp.get("edit_id")
+        dernier_coup_uci = _mp.get("dernier_coup_uci")
 
     if not fen:
         send_event("mes_puzzles_edit_erreur", {"message_key": "mes_puzzles.edit.erreur.aucune_position"})
@@ -376,12 +389,14 @@ def mes_puzzles_edit_enregistrer(action: dict) -> None:
             edit_id, nom=nom, adversaire=adversaire, type=type_, fen=fen, camp_alain=camp_alain,
             solution_sans=solution_sans, solution_uci=solution_uci,
             contexte=contexte, indice=indice, explication=explication, lien=lien,
+            dernier_coup_uci=dernier_coup_uci,
         )
     else:
         entree = mes_puzzles_data.ajouter(
             nom=nom, adversaire=adversaire, type_=type_, fen=fen, camp_alain=camp_alain,
             solution_sans=solution_sans, solution_uci=solution_uci,
             contexte=contexte, indice=indice, explication=explication, lien=lien,
+            dernier_coup_uci=dernier_coup_uci,
         )
     if entree is None:
         send_event("mes_puzzles_edit_erreur", {"message_key": "mes_puzzles.edit.erreur.enregistrement_echec"})

@@ -102,6 +102,23 @@ function mesPuzzlesRenderListe() {
     nom.textContent = p.nom;
     row.appendChild(nom);
 
+    // FEN de départ, sous le nom (issue #556) — flex-basis:100% (.mp-fen-row)
+    // force le retour à la ligne juste après "nom" ci-dessus.
+    const fenRow = document.createElement("span");
+    fenRow.className = "mp-fen-row";
+    const fenText = document.createElement("span");
+    fenText.className = "mp-fen-text";
+    fenText.textContent = p.fen;
+    fenRow.appendChild(fenText);
+    const fenCopyBtn = document.createElement("button");
+    fenCopyBtn.className = "btn mp-fen-copy-btn";
+    fenCopyBtn.textContent = "📋";
+    fenCopyBtn.title = t("mes_puzzles.liste.copier_fen_titre");
+    fenCopyBtn.setAttribute("aria-label", t("mes_puzzles.liste.copier_fen_titre"));
+    fenCopyBtn.onclick = () => mesPuzzlesCopierFen(p.fen);
+    fenRow.appendChild(fenCopyBtn);
+    row.appendChild(fenRow);
+
     const adversaire = document.createElement("span");
     adversaire.style.cssText = "color:#3a5a7a; font-size:0.85rem;";
     adversaire.textContent = p.adversaire;
@@ -129,6 +146,13 @@ function mesPuzzlesRenderListe() {
 
     const actions = document.createElement("span");
     actions.style.cssText = "margin-left:auto; display:flex; gap:0.4rem; flex-wrap:wrap;";
+
+    const jouerUnBtn = document.createElement("button");
+    jouerUnBtn.className = "btn btn-reprendre";
+    jouerUnBtn.style.cssText = "flex:0 0 auto; width:auto; padding:0.3rem 0.6rem; font-size:0.8rem;";
+    jouerUnBtn.textContent = t("mes_puzzles.liste.btn.jouer");
+    jouerUnBtn.onclick = () => mesPuzzlesJouerUnLancer(p.id);
+    actions.appendChild(jouerUnBtn);
 
     const voirBtn = document.createElement("button");
     voirBtn.className = "btn btn-continuer";
@@ -164,6 +188,25 @@ function mesPuzzlesJouerLancer() {
   const puzzleType = (document.getElementById("mes-puzzles-filtre-type") || {}).value || "";
   const couleur = (document.getElementById("mes-puzzles-filtre-couleur") || {}).value || "";
   sendAction({ type: "mes_puzzles_jouer_lancer", adversaire, puzzle_type: puzzleType, couleur });
+}
+
+// « Jouer » d'UN SEUL puzzle (issue #556) — même déroulement/comptage que
+// la séance filtrée ci-dessus ; les filtres de la liste (<select>, purement
+// client) ne sont jamais touchés ici, donc retrouvés tels quels au retour.
+function mesPuzzlesJouerUnLancer(id) {
+  sendAction({ type: "mes_puzzles_jouer_lancer_un", id });
+}
+
+// Copier la FEN de départ d'un puzzle (issue #556) — même mécanisme que
+// peCopyFen (app_position_editor.js) : clipboard puis repli _copyFenFallback.
+function mesPuzzlesCopierFen(fen) {
+  const onOk = () => afficherToast(t("toast.copie"), "success");
+  const onFail = () => afficherToast(t("mes_puzzles.jouer.copie_echec"), "warning");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(fen).then(onOk, () => _copyFenFallback(fen, onOk, onFail));
+  } else {
+    _copyFenFallback(fen, onOk, onFail);
+  }
 }
 
 // Remet à zéro tout l'état LOCAL (jamais transmis au serveur) d'une
@@ -216,6 +259,10 @@ function mesPuzzlesVoirRender(data) {
     );
   }
   const grid = fenToBoard(data.fen);
+  // Case d'arrivée du dernier coup qui a mené à cette position, en jaune
+  // (issue #556) — seule la case d'arrivée, jamais celle de départ (voir
+  // mes_puzzles.md) ; .last-move-to déjà utilisée par l'écran "Jouer".
+  const [, derniereCase] = uciToCoords(data.dernier_coup_uci || "");
   for (let rank = 7; rank >= 0; rank--) {
     for (let file = 0; file < 8; file++) {
       const id = `${file}-${rank}`;
@@ -223,6 +270,7 @@ function mesPuzzlesVoirRender(data) {
       if (!sq) continue;
       const piece = grid[id];
       sq.innerHTML = piece ? (PIECES[piece] || esc(piece)) : "";
+      sq.classList.toggle("last-move-to", id === derniereCase);
     }
   }
   document.getElementById("mpv-nom").textContent = data.nom || "";
@@ -354,6 +402,16 @@ socket.on("mes_puzzles_import_resultat", (data) => {
     refuses: (data.refuses || []).length,
   });
   el.appendChild(resume);
+
+  // Issue #556 : doublons déjà en bibliothèque complétés avec le dernier
+  // coup (en-tête "DernierCoup") par ce réimport — nom/textes/essais
+  // inchangés, seulement signalé ici.
+  const coupsCompletes = (data.ignores || []).filter(i => i.coup_complete).length;
+  if (coupsCompletes) {
+    const ligneCompletes = document.createElement("div");
+    ligneCompletes.textContent = t("mes_puzzles.import.coups_completes", { n: coupsCompletes });
+    el.appendChild(ligneCompletes);
+  }
 
   if ((data.refuses || []).length) {
     const titre = document.createElement("div");

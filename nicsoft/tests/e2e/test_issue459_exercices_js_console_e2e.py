@@ -3112,6 +3112,19 @@ def _open_mes_puzzles_onglets(page):
     page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
     assert "Test e2e #550" in page.locator("#mes-puzzles-liste").inner_text()
 
+    # 2bis. FEN de départ sous le nom + copie (issue #556) — la partie
+    # importée ("1. e4 e5 2. Nf3 Nc6") positionnée à la fin (#mp-edit-parties
+    # -liste ci-dessus) mémorise aussi son dernier coup (Nc6 = "b8c6"),
+    # revérifié par la case jaune de "Voir" juste en dessous.
+    fen_affichee = page.locator("#mes-puzzles-liste .mp-fen-text").first.inner_text()
+    assert len(fen_affichee) > 10 and " " in fen_affichee
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.evaluate("() => navigator.clipboard.writeText('')")
+    page.locator("#mes-puzzles-liste .mp-fen-copy-btn").first.click()
+    page.wait_for_function(
+        "async () => (await navigator.clipboard.readText()).length > 10", timeout=5000,
+    )
+
     # 3. Voir (remplace tout le reste de l'écran, issue #551) / Modifier
     # (préremplissage) / Retour (sans enregistrer). Issue #554 : « Voir »
     # est désormais un écran séparé (#screen-mes-puzzles-voir), jamais un
@@ -3119,11 +3132,28 @@ def _open_mes_puzzles_onglets(page):
     page.locator("#mes-puzzles-liste button.btn-continuer").first.click()
     page.wait_for_selector("#screen-mes-puzzles-voir", state="visible", timeout=5000)
     assert not page.locator("#screen-mes-puzzles").is_visible()
+    # Issue #556 : case d'arrivée du dernier coup (Nc6) en jaune — SEULE la
+    # case d'arrivée, jamais celle de départ.
+    assert page.evaluate(
+        "() => { const [, to] = uciToCoords('b8c6'); "
+        "return document.getElementById('mpv-' + to).classList.contains('last-move-to'); }",
+    )
+    assert not page.evaluate(
+        "() => { const [from] = uciToCoords('b8c6'); "
+        "return document.getElementById('mpv-' + from).classList.contains('last-move-from'); }",
+    )
     page.locator("#screen-mes-puzzles-voir button.btn-continuer").click()
     page.wait_for_selector("#screen-mes-puzzles-voir", state="hidden", timeout=5000)
     assert page.locator("#screen-mes-puzzles").is_visible()
 
-    page.locator("#mes-puzzles-liste button:not(.btn-continuer):not(.btn-warning)").first.click()
+    # Issue #556 : exclut aussi ".btn-reprendre" (nouveau bouton "Jouer" par
+    # puzzle, jamais le bouton "Jouer" global hors de .mp-liste-row) et
+    # ".mp-fen-copy-btn" (bouton de copie de la FEN, lui aussi dans la
+    # ligne) — tous deux précèdent "Modifier" dans le DOM (app_mes_puzzles.js).
+    page.locator(
+        "#mes-puzzles-liste button:not(.btn-continuer):not(.btn-warning)"
+        ":not(.btn-reprendre):not(.mp-fen-copy-btn)",
+    ).first.click()
     page.wait_for_selector("#screen-mes-puzzles-edit", state="visible", timeout=5000)
     page.wait_for_function(
         "() => document.getElementById('mp-edit-nom').value === 'Test e2e #550'", timeout=5000,
@@ -3275,6 +3305,134 @@ def _open_mes_puzzles_jouer_onglets(page):
     finally:
         page.remove_listener("dialog", _accepter_dialogue)
     page.select_option("#mes-puzzles-filtre-adversaire", "")
+
+    _open_mes_puzzles_jouer_un_puzzle(page)
+
+
+# PGN d'un puzzle à 3 coups d'Alain (Nf3/Bb5/Ba4, séparés par les réponses
+# automatiques Nc6/a6) avec un dernier coup connu (en-tête "DernierCoup",
+# issue #556) — position de départ après 1. e4 e5 (Blancs au trait, Alain
+# joue les Blancs), jamais réutilisée par _MPJ_PGN ci-dessus (adversaire
+# distinct, pour ne jamais mélanger les deux bibliothèques de test).
+_MPJ_PGN_B = (
+    '[Event "Puzzle459B"]\n[White "Joueur459B"]\n[Black "Adversaire459B"]\n[SetUp "1"]\n'
+    '[FEN "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"]\n'
+    '[DernierCoup "e7e5"]\n\n2. Nf3 Nc6 3. Bb5 a6 4. Ba4 *\n'
+)
+
+
+def _open_mes_puzzles_jouer_un_puzzle(page):
+    """Complète le scénario "mes_puzzles_jouer" (issue #556) : bouton
+    « Jouer » propre à UN SEUL puzzle (jamais le bouton global, déjà
+    couvert par `_open_mes_puzzles_jouer_onglets` ci-dessus), camp joué par
+    Alain affiché en grand, case d'arrivée du dernier coup surlignée en
+    jaune avant tout coup joué — y compris après « Recommencer » — et quel
+    coup d'Alain a été fautif (sur combien) dans le bilan de séance.
+    Bibliothèque vidée avant (déjà le cas, suite du scénario ci-dessus) et
+    après (aucun résidu)."""
+    assert page.evaluate("() => (_mpData.puzzles || []).length") == 0
+
+    # Panneau d'import laissé OUVERT par `_open_mes_puzzles_jouer_onglets`
+    # ci-dessus (jamais refermé, _mpImportOuvert est un état JS local qui
+    # survit à la navigation entre écrans) : ne l'ouvre que s'il est encore
+    # fermé, pour ne jamais le refermer par erreur par ce même bouton.
+    if not page.locator("#mes-puzzles-import-panel").is_visible():
+        page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
+        page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
+    page.fill("#mes-puzzles-import-textarea", _MPJ_PGN_B)
+    page.fill("#mes-puzzles-import-adversaire", "Adversaire459B")
+    page.locator('[data-action="mes_puzzles_importer"]').click()
+    page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
+    assert "Adversaire459B" in page.locator("#mes-puzzles-liste").inner_text()
+    page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
+    page.wait_for_selector("#mes-puzzles-import-panel", state="hidden", timeout=5000)
+
+    # Bouton « Jouer » DE CE PUZZLE (".btn-reprendre" DANS sa ligne — jamais
+    # "#mes-puzzles-jouer-btn", le bouton global des filtres ; le bouton de
+    # copie de la FEN précède celui-ci dans le DOM, d'où ce ciblage par
+    # classe plutôt que par position).
+    page.locator("#mes-puzzles-liste .mp-liste-row button.btn-reprendre").first.click()
+    page.wait_for_selector("#screen-mes-puzzles-jouer", state="visible", timeout=5000)
+    assert page.evaluate("() => _mpjData.puzzle_total") == 1
+
+    # Camp joué par Alain, en grand, sous le titre "Mes puzzles" (issue #556).
+    camp_blancs = page.evaluate("() => t('config.color.blancs')")
+    attendu = page.evaluate(
+        "([camp]) => t('mes_puzzles.jouer.camp_alain', {camp})", [camp_blancs],
+    )
+    assert page.locator("#mpj-camp-alain").inner_text() == attendu
+
+    # Case d'arrivée du dernier coup (e5) en jaune AVANT tout coup joué —
+    # seule la case d'arrivée, jamais celle de départ (e7).
+    def _surlignage_dernier_coup_avant():
+        return page.evaluate(
+            "() => { const [from, to] = uciToCoords('e7e5'); const sq = id => "
+            "document.getElementById('mpj-sq-' + id); "
+            "return [sq(from).classList.contains('last-move-from'), "
+            "sq(to).classList.contains('last-move-to')]; }",
+        )
+    assert _surlignage_dernier_coup_avant() == [False, True]
+
+    # 1er coup d'Alain, correct (Nf3) — réponse adverse (Nc6) auto-jouée,
+    # le surlignage à 2 cases habituel reprend (#554, hors périmètre #556
+    # de revérifier ici en détail).
+    page.locator("#mpj-sq-6-0").click()  # g1
+    page.locator("#mpj-sq-5-2").click()  # f3
+    page.wait_for_function("() => _mpjData.last_move_uci === 'b8c6'", timeout=5000)
+
+    # « Recommencer » — le surlignage du dernier coup AVANT la position de
+    # départ réapparaît (issue #556, explicitement demandé).
+    page.locator("#mpj-btn-recommencer").click()
+    page.wait_for_function("() => _mpjData.last_move_uci === null", timeout=5000)
+    assert _surlignage_dernier_coup_avant() == [False, True]
+
+    # Rejoue le 1er coup (Nf3, correct), puis échoue sur le 2e coup d'Alain
+    # (joue d4 au lieu de Bb5) — raté compté, mais pas encore "termine"
+    # (Alain peut continuer à chercher, voir mes_puzzles_jouer.py).
+    page.locator("#mpj-sq-6-0").click()  # g1
+    page.locator("#mpj-sq-5-2").click()  # f3
+    page.wait_for_function("() => _mpjData.last_move_uci === 'b8c6'", timeout=5000)
+    page.locator("#mpj-sq-3-1").click()  # d2
+    page.locator("#mpj-sq-3-3").click()  # d4
+    page.wait_for_function(
+        "() => document.getElementById('toast').classList.contains('show')", timeout=5000,
+    )
+    assert not page.locator("#mpj-result").is_visible()
+
+    page.locator("#mpj-btn-voir-solution").click()
+    page.wait_for_selector("#mpj-result", state="visible", timeout=5000)
+    page.locator("#mpj-btn-suivant").click()
+    page.wait_for_selector("#screen-mes-puzzles-jouer-bilan", state="visible", timeout=5000)
+
+    # Bilan : auquel des coups d'Alain l'erreur a eu lieu, sur combien (2e
+    # coup sur 3 — Nf3 réussi, Bb5 fautif, Ba4 jamais atteint), avec le coup
+    # fautif (d4) — issue #556.
+    attendu_quel_coup = page.evaluate(
+        "() => t('mes_puzzles.jouer.quel_coup', {numero: 2, total: 3})",
+    )
+    texte_bilan = page.locator("#mpj-bilan-failed-list").inner_text()
+    assert attendu_quel_coup in texte_bilan
+    assert "d4" in texte_bilan
+
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.evaluate("() => navigator.clipboard.writeText('')")
+    page.locator('[onclick="mesPuzzlesJouerCopierBilan()"]').click()
+    page.wait_for_function(
+        "async ([attendu]) => (await navigator.clipboard.readText()).includes(attendu)",
+        arg=[attendu_quel_coup], timeout=5000,
+    )
+
+    page.locator('[onclick="mesPuzzlesJouerBilanRetour()"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+
+    def _accepter_dialogue(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter_dialogue)
+    try:
+        page.locator("#mes-puzzles-liste button.btn-warning").first.click()
+        page.wait_for_function("() => (_mpData.puzzles || []).length === 0", timeout=5000)
+    finally:
+        page.remove_listener("dialog", _accepter_dialogue)
 
 
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque

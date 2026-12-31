@@ -49,7 +49,7 @@ from nicsoft.core.game_manager_modes.mes_puzzles_edit import (
     mes_puzzles_edit_solution_valider, mes_puzzles_edit_solution_effacer, mes_puzzles_edit_enregistrer,
 )
 from nicsoft.core.game_manager_modes.mes_puzzles_jouer import (
-    mes_puzzles_jouer_lancer, mes_puzzles_jouer_coup, mes_puzzles_jouer_indice,
+    mes_puzzles_jouer_lancer, mes_puzzles_jouer_lancer_un, mes_puzzles_jouer_coup, mes_puzzles_jouer_indice,
     mes_puzzles_jouer_voir_solution, mes_puzzles_jouer_recommencer, mes_puzzles_jouer_suivant,
     mes_puzzles_jouer_retour, mes_puzzles_jouer_bilan_retour,
 )
@@ -75,7 +75,7 @@ __all__ = [
     "mes_puzzles_editer", "mes_puzzles_edit_retour", "mes_puzzles_edit_poser_fen",
     "mes_puzzles_edit_import_texte", "mes_puzzles_edit_choisir_partie", "mes_puzzles_edit_naviguer",
     "mes_puzzles_edit_solution_valider", "mes_puzzles_edit_solution_effacer", "mes_puzzles_edit_enregistrer",
-    "mes_puzzles_jouer_lancer", "mes_puzzles_jouer_coup", "mes_puzzles_jouer_indice",
+    "mes_puzzles_jouer_lancer", "mes_puzzles_jouer_lancer_un", "mes_puzzles_jouer_coup", "mes_puzzles_jouer_indice",
     "mes_puzzles_jouer_voir_solution", "mes_puzzles_jouer_recommencer", "mes_puzzles_jouer_suivant",
     "mes_puzzles_jouer_retour", "mes_puzzles_jouer_bilan_retour",
 ]

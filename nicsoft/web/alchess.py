@@ -741,6 +741,8 @@ def _handle_menu_action(action):
         gm.mes_puzzles_edit_enregistrer(action)
     elif atype == "mes_puzzles_jouer_lancer":
         gm.mes_puzzles_jouer_lancer(action)
+    elif atype == "mes_puzzles_jouer_lancer_un":
+        gm.mes_puzzles_jouer_lancer_un(action)
     elif atype == "mes_puzzles_jouer_coup":
         gm.mes_puzzles_jouer_coup(action)
     elif atype == "mes_puzzles_jouer_indice":

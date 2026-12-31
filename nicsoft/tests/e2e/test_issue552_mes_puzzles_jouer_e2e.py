@@ -447,7 +447,10 @@ def test_mesure_ecran_puzzle_termine(_viewport_restaure, width, height, langue):
         f"Défilement vertical de la page requis (puzzle terminé) à {width}x{height} en {langue}"
     )
     _dans_la_fenetre(page, "#mpj-board", width, height)
-    for sel in ("#mpj-btn-recommencer", "#mpj-btn-suivant",
+    # Issue #556 : camp joué par Alain, en grand, sous le titre "Mes
+    # puzzles" — jamais vide, jamais hors de la fenêtre à aucune résolution.
+    assert page.locator("#mpj-camp-alain").inner_text() != ""
+    for sel in ("#mpj-camp-alain", "#mpj-btn-recommencer", "#mpj-btn-suivant",
                 '[onclick="mesPuzzlesJouerCopierPourClaude()"]',
                 '[onclick="mesPuzzlesJouerRetour()"]'):
         _atteignable(page, sel)

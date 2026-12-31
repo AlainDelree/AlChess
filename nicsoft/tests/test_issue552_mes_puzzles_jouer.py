@@ -81,7 +81,8 @@ def _ajouter(nom="P1", adversaire="Dupont", type_="fautes", fen=FEN_DEPART,
 # ── Façade core/game_manager.py (piège #518) ────────────────────────────────
 
 @pytest.mark.parametrize("nom", [
-    "mes_puzzles_jouer_lancer", "mes_puzzles_jouer_coup", "mes_puzzles_jouer_indice",
+    "mes_puzzles_jouer_lancer", "mes_puzzles_jouer_lancer_un", "mes_puzzles_jouer_coup",
+    "mes_puzzles_jouer_indice",
     "mes_puzzles_jouer_voir_solution", "mes_puzzles_jouer_recommencer", "mes_puzzles_jouer_suivant",
     "mes_puzzles_jouer_retour", "mes_puzzles_jouer_bilan_retour",
 ])

@@ -526,6 +526,11 @@ def test_mesure_ecran_liste(_viewport_restaure, width, height, langue):
         _atteignable(page, '[data-action="mes_puzzles_ajouter"]')
         _atteignable(page, "#mes-puzzles-filtre-couleur")
         _atteignable(page, "#mes-puzzles-jouer-btn")
+        # Issue #556 : FEN de départ (+ bouton de copie) sous le nom, et
+        # bouton "Jouer" propre à ce seul puzzle, dans la ligne de la liste.
+        assert page.locator("#mes-puzzles-liste .mp-fen-text").first.inner_text() != ""
+        _atteignable(page, "#mes-puzzles-liste .mp-fen-copy-btn")
+        _atteignable(page, "#mes-puzzles-liste .mp-liste-row button.btn-reprendre")
     finally:
         _supprimer_puzzle_mesure(page)
 

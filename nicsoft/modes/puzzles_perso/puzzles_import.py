@@ -51,6 +51,21 @@ impossible est refusée avec la raison, sans empêcher l'import des autres
 (mêmes principes que finale_pgn_import.lister_parties/
 finale_demo_add.ajouter_recettes, mais module volontairement indépendant :
 « Mes puzzles » n'a pas besoin du reste du mode Finales, et inversement).
+
+Issue #556 : en-tête facultatif `DernierCoup` (ex. `[DernierCoup "g2g4"]`,
+case de départ puis case d'arrivée, roque noté par le déplacement du roi) —
+le coup qui a mené à la position de départ, affiché (case d'arrivée en
+jaune) par la séance « Jouer »/l'écran « Voir ». Revalidé contre `fen_depart`
+SEULEMENT par cohérence structurelle (case de départ déjà vide, case
+d'arrivée occupée par une pièce du camp qui vient de jouer) — jamais par un
+rejeu complet, ce coup n'étant pas de la solution. En-tête absent, illisible
+ou incohérent : `dernier_coup_uci` reste None, le puzzle est importé
+normalement, sans case jaune (jamais refusé pour cette seule raison).
+Puzzle déjà en bibliothèque (doublon) : si l'entrée existante n'a pas encore
+de `dernier_coup_uci` et que la partie réimportée en fournit un valide, ce
+seul champ est complété dessus (`mes_puzzles_data.modifier`) — nom/textes/
+essais inchangés, toujours compté comme un doublon ignoré, mais signalé
+(`ignores[i]["coup_complete"]`).
 """
 
 import io
@@ -142,9 +157,37 @@ class PuzzleImporte:
     indice: str | None = None
     explication: str | None = None
     lien: str | None = None
+    dernier_coup_uci: str | None = None
 
 
 _INDICE_RE = re.compile(r"Indice\s*:\s*", re.IGNORECASE)
+_DERNIER_COUP_RE = re.compile(r"^[a-h][1-8][a-h][1-8][qrbn]?$")
+
+
+def _lire_dernier_coup(board: "chess.Board", brut: str | None) -> str | None:
+    """`board` = position de départ (AVANT tout coup de la solution). None
+    si l'en-tête est absent, mal formé, ou incohérent avec cette position
+    (case de départ encore occupée, ou case d'arrivée sans pièce du camp qui
+    vient de jouer — voir docstring de module) : jamais une raison de rejeter
+    la partie elle-même."""
+    if not brut:
+        return None
+    coup = brut.strip().lower()
+    if not _DERNIER_COUP_RE.match(coup):
+        return None
+    try:
+        de = chess.parse_square(coup[0:2])
+        vers = chess.parse_square(coup[2:4])
+    except ValueError:
+        return None
+    if board.piece_at(de) is not None:
+        return None  # case de départ encore occupée
+    piece_arrivee = board.piece_at(vers)
+    # Le camp qui vient de jouer est l'OPPOSÉ du trait courant (board.turn =
+    # celui qui va jouer maintenant, depuis cette position de départ).
+    if piece_arrivee is None or piece_arrivee.color == board.turn:
+        return None  # case d'arrivée sans pièce du camp qui vient de jouer
+    return coup
 
 
 def _decouper_contexte_indice(intro: str | None) -> tuple[str | None, str | None]:
@@ -237,11 +280,14 @@ def analyser_partie(game: "chess.pgn.Game", index: int, noms_adversaire_norm: se
     if lien and not lien.startswith("https://"):
         lien = None
 
+    dernier_coup_uci = _lire_dernier_coup(board, _champ_ou_none(headers, "DernierCoup"))
+
     return PuzzleImporte(
         index=index, titre=titre, valide=True, fen_depart=fen_depart,
         camp_alain="blancs" if camp_alain_blancs else "noirs", type_=type_,
         solution_sans=sans, solution_uci=ucis,
         contexte=contexte, indice=indice, explication=explication, lien=lien,
+        dernier_coup_uci=dernier_coup_uci,
     )
 
 
@@ -262,13 +308,16 @@ def importer_puzzles(texte: str, adversaire: str, noms_adversaire: list[str] | N
 
     parties, tronque = lister_parties_brutes(texte)
 
-    cles_existantes = set()
+    # cle -> entrée existante (jamais seulement un set : issue #556, une
+    # entrée déjà en bibliothèque sans dernier_coup_uci peut être complétée
+    # par un réimport du même fichier, voir docstring de module).
+    cles_existantes: dict[tuple[str, tuple[str, bool]], dict] = {}
     for e in mes_puzzles_data.lister():
         try:
             cle_e = mes_puzzles_data.position_cle(chess.Board(e.get("fen", "")))
         except Exception:
             continue
-        cles_existantes.add((mes_puzzles_data.normaliser_nom(e.get("adversaire", "")), cle_e))
+        cles_existantes[(mes_puzzles_data.normaliser_nom(e.get("adversaire", "")), cle_e)] = e
     cles_du_lot: set[tuple[str, tuple[str, bool]]] = set()
 
     ajoutes: list[dict] = []
@@ -282,8 +331,15 @@ def importer_puzzles(texte: str, adversaire: str, noms_adversaire: list[str] | N
             continue
 
         cle = (mes_puzzles_data.normaliser_nom(adversaire), mes_puzzles_data.position_cle(chess.Board(p.fen_depart)))
-        if cle in cles_existantes or cle in cles_du_lot:
-            ignores.append({"titre": p.titre})
+        existante = cles_existantes.get(cle)
+        if existante is not None or cle in cles_du_lot:
+            ignore = {"titre": p.titre}
+            if (
+                existante is not None and p.dernier_coup_uci and not existante.get("dernier_coup_uci")
+                and mes_puzzles_data.modifier(existante["id"], dernier_coup_uci=p.dernier_coup_uci)
+            ):
+                ignore["coup_complete"] = True
+            ignores.append(ignore)
             continue
         cles_du_lot.add(cle)
 
@@ -291,6 +347,7 @@ def importer_puzzles(texte: str, adversaire: str, noms_adversaire: list[str] | N
             nom=p.titre, adversaire=adversaire, type_=p.type_, fen=p.fen_depart, camp_alain=p.camp_alain,
             solution_sans=p.solution_sans, solution_uci=p.solution_uci,
             contexte=p.contexte or "", indice=p.indice or "", explication=p.explication or "", lien=p.lien or "",
+            dernier_coup_uci=p.dernier_coup_uci,
         )
         if entree is None:
             refuses.append({"titre": p.titre, "raison": "échec d'enregistrement (bibliothèque abîmée ?)"})

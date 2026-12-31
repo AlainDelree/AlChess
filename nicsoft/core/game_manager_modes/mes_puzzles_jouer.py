@@ -118,15 +118,34 @@ def _init_puzzle_etat_locked(puzzle: dict, *, reset_essai: bool) -> None:
         _mpj["essai_enregistre"] = False
 
 
+def _numero_coup_alain(puzzle: dict) -> tuple[int, int]:
+    """(numéro du coup d'Alain où il s'est arrêté, total de coups d'Alain
+    demandés par ce puzzle) — issue #556. La solution commence TOUJOURS par
+    un coup d'Alain et alterne ensuite avec la réponse jouée automatiquement
+    (voir mes_puzzles_jouer_coup) : ses propres coups sont donc aux index
+    pairs de solution_uci, ce qui donne une longueur totale TOUJOURS impaire
+    (le dernier coup de la solution est toujours celui d'Alain, voir
+    puzzles_import.py). `_mpj["solved_index"]` compte les DEMI-coups déjà
+    appliqués (Alain + réponse) au moment de l'appel — jamais remis à jour
+    pour l'essai déjà raté par la suite (appelant déjà sous _mpj_lock)."""
+    total = (len(puzzle.get("solution_sans") or []) + 1) // 2
+    numero = min(total, _mpj["solved_index"] // 2 + 1)
+    return numero, total
+
+
 def _enregistrer_essai_locked(puzzle: dict, reussi: bool, coup_san: str | None) -> None:
     """Un seul essai par puzzle et par passage dans la séance (appelant déjà
     sous _mpj_lock) — persisté tout de suite (mes_puzzles_data.ajouter_essai,
     sans sauvegarde datée) et mémorisé pour le bilan/« Copier le bilan »
-    (détail complet, même principe que le bilan des puzzles Lichess, #520)."""
+    (détail complet, même principe que le bilan des puzzles Lichess, #520).
+    Issue #556 : numéro du coup d'Alain où l'erreur a eu lieu (ou, pour
+    "Voir la solution" sans coup faux, celui où il s'est arrêté), sur
+    combien — jamais recalculé pour une réussite (sans objet)."""
     if _mpj["essai_enregistre"]:
         return
     _mpj["essai_enregistre"] = True
     mes_puzzles_data.ajouter_essai(puzzle["id"], reussi, coup_san)
+    numero_coup, total_coups = (None, None) if reussi else _numero_coup_alain(puzzle)
     _mpj["resultats_session"].append({
         "reussi": reussi,
         "nom": puzzle["nom"],
@@ -135,6 +154,8 @@ def _enregistrer_essai_locked(puzzle: dict, reussi: bool, coup_san: str | None) 
         "contexte": puzzle.get("contexte") or "",
         "fen": _mpj["fen_depart"],
         "coup": coup_san,
+        "numero_coup": numero_coup,
+        "total_coups": total_coups,
         "solution_sans": list(puzzle.get("solution_sans") or []),
         "explication": puzzle.get("explication") or "",
         "lien": puzzle.get("lien") or "",
@@ -163,6 +184,11 @@ def etat_ecran() -> dict:
             "camp_alain": puzzle["camp_alain"],
             "fen": _mpj["fen"],
             "last_move_uci": _mpj["last_move_uci"],
+            # Issue #556 : coup qui a mené à la position de DÉPART du puzzle
+            # (case d'arrivée seulement, surlignée tant qu'aucun coup n'a
+            # encore été joué cette fois-ci — "last_move_uci" ci-dessus, une
+            # fois non vide, reprend le surlignage habituel des deux cases).
+            "dernier_coup_avant_uci": puzzle.get("dernier_coup_uci"),
             "has_indice": bool(puzzle.get("indice")),
             "indice": puzzle.get("indice") if _mpj["indice_affiche"] else None,
             "termine": termine,
@@ -252,6 +278,28 @@ def mes_puzzles_jouer_lancer(action: dict) -> None:
         _mpj["index"] = 0
         _init_puzzle_etat_locked(ordre[0], reset_essai=True)
     logger.info("[MES-PUZZLES-JOUER] Séance lancée : %d puzzle(s).", len(ordre))
+    set_app_state("mes_puzzles_jouer", etat_ecran())
+
+
+def mes_puzzles_jouer_lancer_un(action: dict) -> None:
+    """« Jouer » d'UN SEUL puzzle depuis la liste (issue #556) — même
+    déroulement, comptage et retour que mes_puzzles_jouer_lancer ci-dessus
+    (une file à un seul élément y suffit, aucune autre règle à dupliquer) ;
+    les filtres de la liste, purement côté client, ne sont jamais touchés
+    ici, donc toujours conservés au retour."""
+    puzzle_id = (action or {}).get("id") or ""
+    puzzle = mes_puzzles_data.get_by_id(puzzle_id)
+    if puzzle is None:
+        send_event("mes_puzzles_erreur", {"message_key": "mes_puzzles.jouer.erreur.aucun_puzzle"})
+        return
+    with _mpj_lock:
+        _mpj.clear()
+        _mpj.update(_etat_session_initial())
+        _mpj["actif"] = True
+        _mpj["queue"] = [puzzle]
+        _mpj["index"] = 0
+        _init_puzzle_etat_locked(puzzle, reset_essai=True)
+    logger.info("[MES-PUZZLES-JOUER] Séance lancée (puzzle unique) : id=%s.", puzzle_id)
     set_app_state("mes_puzzles_jouer", etat_ecran())
 
 

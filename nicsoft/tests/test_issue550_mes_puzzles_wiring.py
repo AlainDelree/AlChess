@@ -127,6 +127,7 @@ def test_mes_puzzles_voir_puzzle_connu(_mes_puzzles_isolee):
     etat = _dernier_etat(backend, "mes_puzzles_voir")
     assert etat == {
         "nom": "P1", "adversaire": "Dupont", "fen": FEN_DEPART, "camp_alain": "blancs",
+        "dernier_coup_uci": None,  # issue #556 — absent de cet ajout manuel
     }
 
 
