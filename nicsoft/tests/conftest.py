@@ -359,7 +359,7 @@ def _isolate_finale_demos_dir(tmp_path, monkeypatch):
 _FINALE_BG_THREAD_NAMES = {
     "finale_session", "finale_actions_watcher", "finale_indice_worker",
     "finale_erreur_worker", "finale_repetition_verdict_worker", "finale_hasard_worker",
-    "finale_tirage_worker", "finale_resultat_depart_worker",
+    "finale_tirage_worker", "finale_resultat_depart_worker", "finale_resultat_actuel_worker",
 }
 
 

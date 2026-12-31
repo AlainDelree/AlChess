@@ -51,6 +51,16 @@ let _finaleSignalerErreurs    = false;
 let _finaleAidesResultatDispo = false;
 let _finaleTitreBase          = "";    // titre SANS le résultat (nom/"Position posée"/etc.) — jamais réécrit après le lancement
 let _finaleResultatDepart     = null;  // {type, resultat, cp, source} reçu via "finale_resultat_depart", ou null tant qu'il n'est pas prêt/pas pertinent
+// Issue #558 : verdict de la position ACTUELLE — {type, resultat, cp,
+// source} reçu via "finale_resultat_actuel", ou null tant qu'il n'est pas
+// prêt/pas pertinent/périmé (position changée depuis, voir socket.on
+// "finale_etat" ci-dessous). _finaleAidesLibres : même condition que côté
+// serveur (_etape_libre_active) — "Maintenant : …" n'est affiché qu'en
+// partie libre (ou répétition sans filet après écart), jamais pendant une
+// démonstration/répétition encore sur sa recette, mise à jour à CHAQUE
+// "finale_etat" reçu.
+let _finaleResultatActuel     = null;
+let _finaleAidesLibres        = false;
 // Issue #522 : retournement MANUEL de l'affichage (bouton « ⇅ ») — signifie
 // littéralement « mon camp est en haut », jamais envoyé au serveur (le camp
 // d'Alain/le trait/la partie/« Camps inversés » ne changent pas). Persiste
@@ -127,6 +137,53 @@ function _finaleRebuildTitre(tirageResultatCourant) {
   }
 }
 
+// Issue #558 : libellé du verdict de la position ACTUELLE, en nommant le
+// camp qui gagne (jamais "pour Alain", contrairement à _finaleResultatLabel
+// ci-dessus) — "resultatActuel.resultat" reste du point de vue d'Alain
+// (même fonction serveur que la position de départ, finale_verdict_estime.
+// verdict_estime_pour_alain) : "gagnant"/"perdant" sont donc traduits ici
+// vers le camp réel, "nulle" (sûr, tables)/"equilibre" (estimation,
+// Stockfish — jamais "nulle") restent neutres. null si inconnu (moteur
+// indisponible) ou pas encore calculé — jamais de message d'erreur.
+function _finaleResultatActuelLabel(resultatActuel) {
+  if (!resultatActuel || !resultatActuel.resultat) return null;
+  const r = resultatActuel.resultat;
+  let base;
+  if (r === "nulle") {
+    base = t("finales.resultat_actuel.nulle");
+  } else if (r === "equilibre") {
+    base = t("finales.resultat_actuel.equilibre");
+  } else {
+    const campAlainBlancs = _finaleCampAlain === "w";
+    const blancsGagnent = campAlainBlancs === (r === "gagnant");
+    base = t(blancsGagnent ? "finales.resultat_actuel.blancs_gagnent" : "finales.resultat_actuel.noirs_gagnent");
+  }
+  return resultatActuel.type === "estime" ? t("finales.resultat_actuel.estime_suffixe", { verdict: base }) : base;
+}
+
+// Affiche/masque "Maintenant : …" — jamais "display" (réservé par
+// finaleInitPlaying selon _finaleAidesResultatDispo, main.css), seuls le
+// texte et "visibility" changent, pour qu'une apparition/disparition/un
+// changement à chaque coup ne déplace jamais ce qui suit (même principe que
+// finaleMarkReflexion). Masqué si l'aide n'existe pas pour cette session,
+// si la case est décochée, hors partie libre (démonstration/répétition
+// encore sur sa recette, _finaleAidesLibres), ou si le verdict est encore
+// inconnu/périmé (_finaleResultatActuel déjà remis à null par socket.on
+// "finale_etat" dès que la position change, voir plus bas).
+function _finaleRenderResultatActuel() {
+  const el = document.getElementById("finale-resultat-actuel");
+  if (!el) return;
+  const label = (_finaleAidesResultatDispo && _finaleAidesLibres && _finaleMontrerResultat)
+    ? _finaleResultatActuelLabel(_finaleResultatActuel) : null;
+  if (!label) {
+    el.style.visibility = "hidden";
+    el.textContent = "";
+    return;
+  }
+  el.textContent = t("finales.resultat_actuel.ligne", { verdict: label });
+  el.style.visibility = "visible";
+}
+
 // ── Réglage « Hachures » (config.json, jamais localStorage — #478/#481/#484) ─
 // Case désormais dans l'écran de la partie seulement (#finale-playing-hachures,
 // issue #484) : active à tout moment, partie terminée comprise, effet
@@ -193,6 +250,12 @@ function finaleToggleMontrerResultat(checked) {
   _finaleRebuildTitre(_finaleLastEtat ? _finaleLastEtat.tirage_resultat : null);
   const titre = document.getElementById("finale-playing-titre");
   if (titre) titre.textContent = _finaleNomOrigine;
+  // Issue #558 : masque tout de suite "Maintenant : …" si affiché, sans
+  // attendre le serveur — et, décochée, annule un calcul "actuel" encore
+  // en vol (action dédiée, même principe que finale_signaler_erreurs_toggle
+  // ci-dessous) pour qu'un résultat tardif ne soit jamais envoyé/affiché.
+  _finaleRenderResultatActuel();
+  sendAction({ type: "finale_montrer_resultat_toggle", value: _finaleMontrerResultat });
 }
 
 // Case décochée : aucun calcul côté serveur (relu FRAIS à chaque coup
@@ -265,6 +328,18 @@ socket.on("finale_resultat_depart", (data) => {
   _finaleRebuildTitre(_finaleLastEtat ? _finaleLastEtat.tirage_resultat : null);
   const titre = document.getElementById("finale-playing-titre");
   if (titre) titre.textContent = _finaleNomOrigine;
+});
+
+// Verdict de la position ACTUELLE (issue #558), calculé en arrière-plan par
+// le serveur après chaque coup/action qui change la position — un calcul
+// pour une position déjà dépassée n'arrive jamais ici (jeton de génération
+// serveur, voir _ResultatActuelCoordinator) ; _finaleRenderResultatActuel()
+// revérifie en plus l'étape/la case courantes (un résultat arrivé juste
+// après un changement d'étape, ex. passage à la démonstration, ne doit
+// jamais s'afficher).
+socket.on("finale_resultat_actuel", (data) => {
+  _finaleResultatActuel = (data && data.resultat_actuel) || null;
+  _finaleRenderResultatActuel();
 });
 
 // ── Écran de choix (deux listes) ─────────────────────────────────────────────
@@ -1355,6 +1430,20 @@ function finaleInitPlaying(data) {
   if (typeof data.signaler_erreurs_pref === "boolean") _finaleSignalerErreurs = data.signaler_erreurs_pref;
   _finaleAidesResultatDispo = !!data.aides_resultat_dispo;
   _finaleResultatDepart = null;
+  // Issue #558 : même principe — le verdict ACTUEL arrive lui aussi plus
+  // tard (calcul en arrière-plan après le premier "finale_etat"/coup
+  // d'ouverture de l'adversaire), jamais ici. "display" posé UNE SEULE
+  // FOIS pour toute la session (jamais pour une finale de la
+  // BIBLIOTHÈQUE) — main.css réserve la ligne (min-height) tant qu'elle
+  // est affichée, pour qu'aucun changement ultérieur ne déplace ce qui suit.
+  _finaleResultatActuel = null;
+  _finaleAidesLibres = false;
+  const resultatActuelEl = document.getElementById("finale-resultat-actuel");
+  if (resultatActuelEl) {
+    resultatActuelEl.style.display = _finaleAidesResultatDispo ? "block" : "none";
+    resultatActuelEl.style.visibility = "hidden";
+    resultatActuelEl.textContent = "";
+  }
   const aideResultatEl = document.getElementById("finale-aide-montrer-resultat");
   if (aideResultatEl) aideResultatEl.style.display = _finaleAidesResultatDispo ? "" : "none";
   const aideErreursEl = document.getElementById("finale-aide-signaler-erreurs");
@@ -2076,6 +2165,13 @@ socket.on("finale_etat", (data) => {
   // « Camps inversés », qui reste grisé même alors — voir ci-dessous) —
   // même règle que _etape_libre_active côté serveur.
   const aidesLibres = enPartieLibre || enHasard || (data.etape === "repetition_sans_filet" && !!data.rep_diverged);
+  _finaleAidesLibres = aidesLibres;
+  // Issue #558 : position changée -> le verdict ACTUEL affiché concernait
+  // la position d'avant, désormais périmé — effacé tout de suite (même
+  // principe que finaleMarkIndice(null) un peu plus bas), jamais affiché
+  // en attendant le prochain "finale_resultat_actuel" (qui peut prendre
+  // jusqu'à ~1s, calcul Stockfish en arrière-plan).
+  if (_finalePositionChangee) _finaleResultatActuel = null;
   // L'échiquier accepte un coup d'Alain dans toutes les étapes SAUF la
   // démonstration (issue #496, point 11 ; étendu #500 aux deux
   // répétitions, qui sont justement là pour que ce soit Alain qui joue).
@@ -2208,6 +2304,10 @@ socket.on("finale_etat", (data) => {
   finaleRenderFin(data.fin, data.camp_alain);
   finaleRenderCinquanteCoups(data.cinquante_coups);
   if (_virtualMode) _virtSyncChess(data.fen);
+  // Issue #558 : reflète _finaleAidesLibres/la position déjà périmée
+  // ci-dessus — jamais la toute dernière chose rendue, pour ne jamais
+  // afficher un "Maintenant : …" obsolète ne serait-ce qu'un instant.
+  _finaleRenderResultatActuel();
 
   // Issue #522 : noms + petit pion suivent désormais le retournement ET le
   // camp d'Alain (voir _finaleRenderPlayerLabels) — jamais plus figés

@@ -1545,6 +1545,13 @@
    jamais les boutons sous elle (jamais display:none, piloté par JS via
    finaleMarkReflexion dans app_finales.js). */
 .finale-reflexion { font-size: 0.82rem; font-style: italic; color: #3a5a7a; margin: 0.2rem 0; min-height: 1.2em; visibility: hidden; }
+/* Verdict de la position ACTUELLE (issue #558) — même principe que
+   .finale-reflexion ci-dessus (place réservée, visibility plutôt que
+   display, pour qu'un changement à chaque coup ne déplace jamais ce qui
+   suit) ; "display" n'est posé QU'UNE FOIS, à l'ouverture de la session
+   (finaleInitPlaying, selon data.aides_resultat_dispo — jamais pour une
+   finale de la bibliothèque). */
+.finale-resultat-actuel { font-size: 0.82rem; font-style: italic; color: #3a5a7a; margin: 0.2rem 0; min-height: 1.2em; visibility: hidden; }
 /* Zone de messages de l'écran Finales (issue #496, étape 4a, point 3 ;
    hauteur FIXE depuis #498, point 4) : un min-height/max-height laissait
    la zone grandir entre les deux bornes selon le message réellement

@@ -63,7 +63,7 @@ from nicsoft.modes.finales.finales import (
     est_fournie, renommer_finale, supprimer_finale, nom_deja_utilise,
 )
 from nicsoft.modes.finales.finale_partie import (
-    PartieFinale, etat_fin_partie, nouvelle_partie,
+    PartieFinale, etat_fin_partie, nouvelle_partie, camp_vers_str,
     RAISON_ECHEC_ET_MAT, RAISON_PAT, RAISON_MATERIEL_INSUFFISANT,
     RAISON_TRIPLE_REPETITION, RAISON_75_COUPS, RAISON_PROMOTION,
 )
@@ -932,6 +932,70 @@ class _ErreurCoordinator:
         threading.Thread(target=_calculer, daemon=True, name="finale_erreur_worker").start()
 
 
+class _ResultatActuelCoordinator:
+    """Calcule en arrière-plan le verdict de la position ACTUELLE (issue
+    #558) — jamais dans le fil appelant, pour ne jamais retarder un coup ni
+    perturber l'adversaire/les autres aides (même principe que les
+    coordinateurs ci-dessus). Réutilise TEL QUEL `finale_verdict_estime.
+    verdict_estime_pour_alain` — la MÊME fonction que le verdict de la
+    position de DÉPART (#518) et l'écran « Nouvelle position » (#505) —
+    jamais une seconde logique de verdict.
+
+    Jamais pour une finale de la BIBLIOTHÈQUE ("id" in entree, où ce
+    verdict n'a aucun sens pédagogique — même garde que la position de
+    départ) ; jamais si « Montrer le résultat » est décochée (config.json,
+    relu FRAIS à CHAQUE appel, jamais mémorisé) — AUCUN calcul (ni tables
+    ni moteur) dans ces deux cas, choix le plus simple pour le point 3 de
+    l'issue (« case décochée : ... et aucun calcul »). Jeton de génération
+    propre (même principe que _IndiceCoordinator) : un calcul encore en vol
+    pour une position dépassée (coup suivant, « Reprendre mon coup »,
+    « Autre position », changement d'étape, retour au menu) n'est jamais
+    envoyé, même terminé après coup."""
+
+    def __init__(self, evaluer_fn) -> None:
+        self._evaluer_fn = evaluer_fn
+        self._lock = threading.Lock()
+        self._token = 0
+
+    def invalider(self) -> None:
+        with self._lock:
+            self._token += 1
+
+    def notifier(self, partie, partie_lock: threading.Lock, entree: dict) -> None:
+        """À appeler après CHAQUE "finale_etat" envoyé pour une partie
+        libre (ou une répétition sans filet après écart) dont la position a
+        pu changer — jamais pour une démonstration/répétition encore sur sa
+        recette (`partie` vaut alors None, voir leurs appelants) : invalide
+        TOUJOURS d'abord tout calcul en cours, pour qu'un résultat tardif
+        concernant la position d'avant ne soit jamais affiché."""
+        with self._lock:
+            self._token += 1
+            token = self._token
+        if partie is None or "id" in entree:
+            return
+        from nicsoft.core.config_manager import load_config
+        if not load_config().get("finales_montrer_resultat", True):
+            return
+        with partie_lock:
+            fen = partie.board.fen()
+            camp_alain = camp_vers_str(partie.camp_alain)
+
+        def _calculer():
+            try:
+                verdict = finale_verdict_estime.verdict_estime_pour_alain(fen, camp_alain, self._evaluer_fn)
+            except Exception:
+                logger.warning(
+                    "[FINALES] Verdict de la position actuelle indisponible", exc_info=True,
+                )
+                verdict = None
+            with self._lock:
+                valide = self._token == token
+            if valide:
+                send_event("finale_resultat_actuel", {"resultat_actuel": verdict})
+
+        threading.Thread(target=_calculer, daemon=True, name="finale_resultat_actuel_worker").start()
+
+
 class _RepetitionVerdictCoordinator:
     """Calcule en arrière-plan le verdict ("aussi_valable"/"moins_bon") d'un
     coup refusé en répétition guidée (issue #500, point 10 ; comptage
@@ -1255,6 +1319,7 @@ def _traiter_coup_repetition(ctx: dict, rep: "finale_repetition.SessionRepetitio
     partie_lock   = ctx["partie_lock"]
     vb            = ctx["vb"]
     indice        = ctx["indice"]
+    resultat_coord = ctx["resultat_coord"]
     entree        = ctx["entree"]
     jouer_fn_adv  = ctx["jouer_fn_adversaire"]
     juger_coup_fn = ctx["juger_coup_fn"]
@@ -1332,6 +1397,7 @@ def _traiter_coup_repetition(ctx: dict, rep: "finale_repetition.SessionRepetitio
             vb.discard_pending_moves()
             send_event("finale_etat", {**etat, "reflexion": False})
             indice.notifier(session["partie"], partie_lock)
+            resultat_coord.notifier(session["partie"], partie_lock, entree)
             with partie_lock:
                 jugement = session["partie"].juger_dernier_coup_alain()
                 if jugement is not None:
@@ -1339,6 +1405,7 @@ def _traiter_coup_repetition(ctx: dict, rep: "finale_repetition.SessionRepetitio
             return
         send_event("finale_etat", {**etat, "reflexion": True})
         indice.notifier(session["partie"], partie_lock)
+        resultat_coord.notifier(session["partie"], partie_lock, entree)
         with partie_lock:
             session["partie"].juger_dernier_coup_alain()
             session["partie"].jouer_coup_adversaire()
@@ -1348,6 +1415,7 @@ def _traiter_coup_repetition(ctx: dict, rep: "finale_repetition.SessionRepetitio
             etat_final = _etat_unifie(session, lignes_demo, ligne_pref)
         send_event("finale_etat", {**etat_final, "reflexion": False})
         indice.notifier(session["partie"], partie_lock)
+        resultat_coord.notifier(session["partie"], partie_lock, entree)
         return
 
     # resultat == "accepte" : coup de la recette, poussé — la ligne décide
@@ -1540,6 +1608,7 @@ def _lancer_tirage_autre(ctx: dict) -> None:
     lignes_demo = ctx["lignes_demo"]
     ligne_pref = ctx["ligne_pref"]
     indice = ctx["indice"]
+    resultat_coord = ctx["resultat_coord"]
     back_requested = ctx["back_requested"]
     vb = ctx["vb"]
 
@@ -1664,6 +1733,9 @@ def _lancer_tirage_autre(ctx: dict) -> None:
             etat = _etat_unifie(session, lignes_demo, ligne_pref)
         send_event("finale_etat", {**etat, "reflexion": False, "tirage_en_cours": False})
         indice.notifier(session["partie"], partie_lock)
+        # Issue #558 : nouvelle position tirée -> nouveau verdict ACTUEL,
+        # qui vaut alors celui de la nouvelle position de DÉPART.
+        resultat_coord.notifier(session["partie"], partie_lock, entree)
         vb.discard_pending_moves()
         vb.kill_switch.set()
 
@@ -1942,6 +2014,12 @@ def _handle_finale_action(
     # écrit jamais ignoré comme périmé par _maj_enregistrement) préserve
     # leur comportement inchangé.
     generation    = ctx.get("generation", _current_finale_generation())
+    # Issue #558 : même garde que "generation" ci-dessus — ABSENTE des
+    # `ctx` construits à la main par les tests de câblage existants
+    # (test_issue522_finales_erreurs_wiring.py et consorts), jamais une
+    # KeyError ici ; None se comporte comme "rien à notifier/invalider"
+    # (voir les sites d'appel ci-dessous).
+    resultat_coord = ctx.get("resultat_coord")
 
     atype = action.get("type", "")
     if atype == "back_menu":
@@ -1994,6 +2072,8 @@ def _handle_finale_action(
                 send_event("finale_etat", {**etat, "reflexion": False})
                 if session.get("partie") is not None:
                     indice.notifier(session["partie"], partie_lock)
+                    if resultat_coord is not None:
+                        resultat_coord.notifier(session["partie"], partie_lock, entree)
     elif atype == "finale_indice_toggle":
         # Case « Indice : coup à jouer » (issue #487, étendu #500 point 15
         # à la répétition sans filet APRÈS un écart) : sans effet hors
@@ -2025,6 +2105,18 @@ def _handle_finale_action(
                     session["erreur_signalee"] = None
                     etat = _etat_unifie(session, lignes_demo, ligne_pref)
                 send_event("finale_etat", {**etat, "reflexion": en_reflexion.is_set()})
+    elif atype == "finale_montrer_resultat_toggle":
+        # « Montrer le résultat » décochée (issue #558) : annule tout de
+        # suite un calcul "actuel" encore en vol (même principe que
+        # finale_signaler_erreurs_toggle ci-dessus) — jamais affiché après
+        # coup. Rien à écrire/effacer côté session (ce verdict n'y est
+        # jamais mémorisé, contrairement à "erreur_signalee" — un évènement
+        # "finale_resultat_actuel" tardif resterait sans effet, le client
+        # ayant déjà masqué la ligne de son côté, voir app_finales.js::
+        # finaleToggleMontrerResultat). Cochée : rien à faire, le prochain
+        # coup relit config.json FRAIS (_ResultatActuelCoordinator.notifier).
+        if not bool(action.get("value")) and resultat_coord is not None:
+            resultat_coord.invalider()
     elif atype == "finale_accepter_nulle":
         if not en_reflexion.is_set() and _etape_libre_active(session):
             with partie_lock:
@@ -2045,6 +2137,8 @@ def _handle_finale_action(
             if accepte:
                 send_event("finale_etat", {**etat, "reflexion": False})
                 indice.notifier(session["partie"], partie_lock)
+                if resultat_coord is not None:
+                    resultat_coord.notifier(session["partie"], partie_lock, entree)
     elif atype == "finale_repetition_voir_coup":
         # « Voir le coup » (issue #500, point 12) : répétition GUIDÉE
         # seulement, tant qu'on suit encore la recette (jamais en sans
@@ -2146,8 +2240,12 @@ def _handle_finale_action(
             send_event("finale_etat", {**etat, "reflexion": False})
             if etape_cible == ETAPE_PARTIE_LIBRE:
                 indice.notifier(session["partie"], partie_lock)
+                if resultat_coord is not None:
+                    resultat_coord.notifier(session["partie"], partie_lock, entree)
             else:
                 indice.invalider()
+                if resultat_coord is not None:
+                    resultat_coord.invalider()
             verdict_coord.nouveau_jeton()
             vb.discard_pending_moves()
             if etape_cible in ETAPES_REPETITION:
@@ -2269,6 +2367,8 @@ def _handle_finale_action(
             send_event("finale_etat", {**etat, "reflexion": False})
             if session["etape"] == "partie_libre":
                 indice.notifier(session["partie"], partie_lock)
+                if resultat_coord is not None:
+                    resultat_coord.notifier(session["partie"], partie_lock, entree)
                 # Aucun clic n'est censé avoir pu atteindre l'échiquier
                 # pendant la démonstration (point 11) — vidage défensif
                 # seulement, avant que la boucle principale ne reprenne
@@ -2390,6 +2490,17 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
 
     erreur_coord = _ErreurCoordinator(_erreur_evaluer_fn)
 
+    def _resultat_evaluer_fn(board: chess.Board):
+        """Issue #558 — même moteur pleine force que l'adversaire/l'indice
+        (jamais un second moteur), même signature que `_evaluer_fn` de
+        `_calculer_resultat_depart` ci-dessous (clés "cp"/"mate", voir
+        finale_verdict_estime.verdict_estime_pour_alain)."""
+        if engine is None or not hasattr(engine, "evaluate"):
+            return None
+        return engine.evaluate(board)
+
+    resultat_coord = _ResultatActuelCoordinator(_resultat_evaluer_fn)
+
     # Issue #496, étape 4a : lignes de démonstration de la position de
     # DÉPART — calculées UNE SEULE FOIS par session (jamais recalculées à
     # chaque coup/changement d'étape, point 14), incluses dans CHAQUE
@@ -2461,13 +2572,15 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
     # SANS calcul supplémentaire (entree["tirage_resultat"], voir
     # app_finales.js::_finaleTirageTitre, elle-même déjà gouvernée par
     # « Montrer le résultat »).
-    if "id" not in entree and entree.get("origine") != "tirage":
+    # Issue #558, point 3 : « Montrer le résultat » décochée -> AUCUN calcul,
+    # ni pour la position de départ ni pour la position actuelle (relu
+    # FRAIS, jamais mémorisé — même garde que _ResultatActuelCoordinator).
+    from nicsoft.core.config_manager import load_config as _load_config_resultat
+    if (
+        "id" not in entree and entree.get("origine") != "tirage"
+        and _load_config_resultat().get("finales_montrer_resultat", True)
+    ):
         def _calculer_resultat_depart():
-            def _evaluer_fn(board: chess.Board):
-                if engine is None or not hasattr(engine, "evaluate"):
-                    return None
-                return engine.evaluate(board)
-
             # Jamais laissé crasher ce fil (même principe que
             # _NpVerdictCoordinator._calculer, finale_np.py) : un échec
             # imprévu (réseau, tables, moteur) doit se traduire par "aucun
@@ -2475,7 +2588,7 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
             # mort qui n'enverrait jamais "finale_resultat_depart".
             try:
                 verdict = finale_verdict_estime.verdict_estime_pour_alain(
-                    entree["fen"], entree["camp_alain"], _evaluer_fn,
+                    entree["fen"], entree["camp_alain"], _resultat_evaluer_fn,
                 )
             except Exception:
                 logger.warning(
@@ -2517,6 +2630,7 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
     send_event("finale_etat", {**_etat_unifie(session, lignes_demo, ligne_pref), "reflexion": False})
     if session["etape"] == "partie_libre":
         indice.notifier(session["partie"], partie_lock)
+        resultat_coord.notifier(session["partie"], partie_lock, entree)
 
     back_requested = threading.Event()
     # Posé entre l'acceptation du coup d'Alain et le retour du trait (coup
@@ -2540,6 +2654,7 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         "entree": entree, "jouer_fn": jouer_fn, "jouer_fn_adversaire": jouer_fn_adversaire,
         "juger_coup_fn": juger_coup_fn, "lignes_demo": lignes_demo, "ligne_pref": ligne_pref,
         "verdict_coord": verdict_coord, "evaluer_apres_fn": evaluer_apres_fn, "erreur_coord": erreur_coord,
+        "resultat_coord": resultat_coord,
         "dtm_fn": finale_tablebase.distances_dtm_coups, "en_reflexion": en_reflexion,
         # Issue #507, point 16 : "engine" (même instance pleine force que
         # l'adversaire/l'indice, jamais un second moteur) et
@@ -2680,6 +2795,7 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
             vb.discard_pending_moves()
             send_event("finale_etat", {**etat_alain_complet, "reflexion": False})
             indice.notifier(partie, partie_lock)
+            resultat_coord.notifier(partie, partie_lock, entree)
             with partie_lock:
                 # Issue #496 (correctif E, point 17) : jugement calculé ET
                 # ENVOYÉ sous le MÊME partie_lock — jamais séparément,
@@ -2710,6 +2826,7 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         # d'avant son coup est désormais périmé — invalidé tout de suite
         # (jamais affiché), avant même la réflexion de l'ordinateur.
         indice.notifier(partie, partie_lock)
+        resultat_coord.notifier(partie, partie_lock, entree)
         with partie_lock:
             # Issue #489 : jugement du coup d'Alain calculé ICI (jamais
             # avant l'envoi de son coup ci-dessus) — reste du budget
@@ -2731,12 +2848,14 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         vb.discard_pending_moves()
         send_event("finale_etat", {**etat_final_complet, "reflexion": False})
         indice.notifier(partie, partie_lock)
+        resultat_coord.notifier(partie, partie_lock, entree)
 
     back_requested.set()
     # Session terminée — un calcul d'indice encore en vol (fil démon,
     # jamais joint : voir _IndiceCoordinator, "ni retour au menu ralenti")
     # ne doit plus jamais rien envoyer, même s'il se termine après coup.
     indice.set_enabled(False)
+    resultat_coord.invalider()
     vb.kill_switch.set()
     watcher.join(timeout=1.0)
     if watcher.is_alive():

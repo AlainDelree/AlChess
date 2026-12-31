@@ -3336,6 +3336,15 @@
       <!-- Nom de la finale (issue #487, point A) -->
       <h2 class="card-title-lg" id="finale-playing-titre"></h2>
 
+      <!-- Verdict de la position ACTUELLE (issue #558), pour une position
+           placée/importée/tirée seulement (finale-resultat-actuel.style.
+           display posé par finaleInitPlaying selon data.aides_resultat_dispo,
+           main.css) — texte/visibilité seuls posés ensuite (jamais "display"),
+           pour que son apparition/disparition/changement à chaque coup ne
+           déplace jamais ce qui suit (même principe que .finale-reflexion,
+           voir app_finales.js::_finaleRenderResultatActuel). -->
+      <div id="finale-resultat-actuel" class="finale-resultat-actuel" style="display:none;"></div>
+
       <!-- Messages : zone à hauteur réservée (finale-messages, main.css) —
            réflexion de l'ordinateur (jamais display:none, voir
            finaleMarkReflexion), règle des 50 coups, fin de partie,

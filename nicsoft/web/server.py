@@ -677,6 +677,13 @@ def on_connect():
             finale_resultat_depart = _game_state.get("finale_resultat_depart")
         if finale_resultat_depart is not None:
             emit("finale_resultat_depart", finale_resultat_depart)
+        # Issue #558 : verdict de la position ACTUELLE — même principe que
+        # "finale_resultat_depart" ci-dessus (mémorisé par send_event()) :
+        # un rechargement de page le redonne sans jamais relancer le calcul.
+        with _game_state_lock:
+            finale_resultat_actuel = _game_state.get("finale_resultat_actuel")
+        if finale_resultat_actuel is not None:
+            emit("finale_resultat_actuel", finale_resultat_actuel)
     # Rafraîchissement sur l'écran « Nouvelle position » (issue #505, point
     # 12) : position/réglages déjà en mémoire process (jamais dans
     # _game_state, voir finale_np.py). Issue #507, point 2 : le verdict,
@@ -2019,6 +2026,13 @@ def send_event(event_type: str, data: dict) -> None:
             # juste après) ne doit jamais le relancer, voir on_connect().
             # Effacé par set_app_state() dès qu'on quitte "finale_playing".
             _game_state["finale_resultat_depart"] = data
+        elif event_type == "finale_resultat_actuel":
+            # Issue #558 : verdict de la position ACTUELLE — même principe
+            # que "finale_resultat_depart" ci-dessus (mémorisé à part, pour
+            # qu'un rechargement de page en pleine partie le redonne sans
+            # jamais relancer le calcul). Effacé par set_app_state() dès
+            # qu'on quitte "finale_playing".
+            _game_state["finale_resultat_actuel"] = data
         elif event_type == "finale_np_verdict":
             # Issue #507, point 2 : mémorisé comme "finale_etat" ci-dessus —
             # un rechargement de page sur l'écran "Nouvelle position" ne
@@ -2098,6 +2112,10 @@ def set_app_state(state: str, data: dict = None) -> None:
             _game_state.pop("finale_etat", None)
             _game_state.pop("finale_init_payload", None)
             _game_state.pop("finale_resultat_depart", None)
+            # Issue #558 : verdict de la position ACTUELLE — même règle que
+            # "finale_resultat_depart" ci-dessus, jamais resservi hors
+            # "finale_playing".
+            _game_state.pop("finale_resultat_actuel", None)
     elif data:
         # Issue #507, point 6 : mémorise le payload de LANCEMENT de la
         # session ("nom"/"nom_key"/"categorie"/"camps_inverses_dispo"/
