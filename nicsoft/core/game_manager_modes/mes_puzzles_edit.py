@@ -27,9 +27,23 @@ physique — demandé explicitement par l'issue.
 
 État de la session d'édition en cours conservé en MÉMOIRE PROCESS (`_mp`,
 même principe que `_np` de finale_np.py) — jamais persisté, jamais partagé
-entre connexions (serveur mono-utilisateur)."""
+entre connexions (serveur mono-utilisateur).
+
+Issue #557 : écran d'ajout désormais point d'entrée UNIQUE pour la position
+ET l'import en lot — « Importer des puzzles » (liste, #550) a disparu, tout
+ce qu'il faisait se fait depuis « Ajouter un puzzle ». Une seule zone de
+texte/fichier PGN pour les deux usages, reconnus automatiquement CÔTÉ
+NAVIGATEUR (présence d'un en-tête `[FEN "..."]`, jamais ici) : un lot de
+puzzles préparés appelle `mes_puzzles_edit_importer_lot` ci-dessous (même
+logique d'import que l'ancienne `mes_puzzles.mes_puzzles_import_texte`,
+relocalisée) ; une partie normale appelle toujours
+`mes_puzzles_edit_import_texte` (choix de la position, inchangé). En
+modification d'un puzzle existant (`edit_id` déjà connu), le navigateur ne
+montre jamais le chemin d'import en lot — revérifié ici en défense en
+profondeur (`mes_puzzles_edit_importer_lot` refuse si `edit_id`)."""
 
 import logging
+import re
 import threading
 
 import chess
@@ -37,9 +51,11 @@ import chess
 from nicsoft.core.ihm_port import send_event, set_app_state
 from nicsoft.engine.board_utils import san_ep
 from nicsoft.modes.finales import finale_pgn_import
-from nicsoft.modes.puzzles_perso import mes_puzzles_data
+from nicsoft.modes.puzzles_perso import mes_puzzles_data, puzzles_import
 
 logger = logging.getLogger("MesPuzzlesEdit")
+
+_SEPARATEURS_NOMS = re.compile(r"[,;\n]+")
 
 
 def _etat_initial() -> dict:
@@ -223,6 +239,43 @@ def mes_puzzles_edit_import_texte(action: dict) -> None:
     set_app_state("mes_puzzles_edit", etat_ecran())
     if tronque:
         send_event("mes_puzzles_edit_erreur", {"message_key": "mes_puzzles.edit.erreur.pgn_tronque"})
+
+
+def mes_puzzles_edit_importer_lot(action: dict) -> None:
+    """« Importer » un lot de puzzles déjà préparés (issue #557) — le
+    navigateur l'a reconnu automatiquement (au moins une partie avec un
+    en-tête `FEN`) et ne propose ce bouton que pour un NOUVEAU puzzle,
+    jamais en modification (`edit_id` déjà connu) : revérifié ici en
+    défense en profondeur, sans message d'erreur (le client ne doit
+    structurellement jamais atteindre ce chemin dans ce cas).
+
+    Même logique d'import que l'ancienne `mes_puzzles.
+    mes_puzzles_import_texte` (#550, relocalisée ici) : ajoute directement
+    les puzzles à la bibliothèque et reste sur CET écran pour en afficher
+    le résultat (ajoutés/ignorés/refusés) — pas de retour automatique à la
+    liste, pour que « tout ce que faisait l'ancien panneau d'import passe
+    par l'écran d'ajout » reste vrai même pour le résultat."""
+    with _mp_lock:
+        edit_id = _mp.get("edit_id")
+    if edit_id:
+        return
+    texte = action.get("texte") or ""
+    if len(texte.encode("utf-8")) > puzzles_import.MAX_TAILLE_OCTETS:
+        send_event("mes_puzzles_edit_erreur", {"message_key": "mes_puzzles.erreur.pgn_trop_grand"})
+        return
+    adversaire = (action.get("adversaire") or "").strip()
+    if not adversaire:
+        send_event("mes_puzzles_edit_erreur", {"message_key": "mes_puzzles.erreur.adversaire_requis"})
+        return
+    noms_bruts = action.get("noms_adversaire") or ""
+    noms = [n.strip() for n in _SEPARATEURS_NOMS.split(noms_bruts) if n.strip()]
+
+    resultat = puzzles_import.importer_puzzles(texte, adversaire, noms)
+    logger.info(
+        "[MES-PUZZLES] Import (écran d'ajout) : %d ajouté(s), %d ignoré(s), %d refusé(s).",
+        len(resultat["ajoutes"]), len(resultat["ignores"]), len(resultat["refuses"]),
+    )
+    send_event("mes_puzzles_edit_import_lot_resultat", resultat)
 
 
 def mes_puzzles_edit_choisir_partie(action: dict) -> None:

@@ -98,25 +98,18 @@ def _open_mes_puzzles(page):
 
 
 def _importer_puzzle(page, pgn_texte, adversaire):
+    """Import en lot (issue #557 : désormais sur l'écran d'ajout, jamais
+    sur la liste) — un seul puzzle par appel, retour à la liste après
+    affichage du résultat."""
     _open_mes_puzzles(page)
-    if not page.locator("#mes-puzzles-import-panel").is_visible():
-        page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
-        page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
-    # Le panneau peut avoir été laissé ouvert par un scénario antérieur de
-    # cette même session partagée (_mpImportOuvert, app_mes_puzzles.js,
-    # survit à la navigation entre écrans) avec un résultat d'un import
-    # précédent encore affiché — sans ce nettoyage, le wait_for_selector
-    # ci-dessous pourrait résoudre immédiatement sur ce vieux contenu au
-    # lieu d'attendre le véritable aller-retour serveur de CET import
-    # (course observée une fois sur un run complet de la suite e2e).
-    page.evaluate(
-        "() => { const el = document.getElementById('mes-puzzles-import-resultat');"
-        " if (el) { el.style.display = 'none'; el.innerHTML = ''; } }"
-    )
-    page.fill("#mes-puzzles-import-textarea", pgn_texte)
-    page.fill("#mes-puzzles-import-adversaire", adversaire)
-    page.locator('[data-action="mes_puzzles_importer"]').click()
-    page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
+    page.locator('[data-action="mes_puzzles_ajouter"]').click()
+    page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
+    page.fill("#mp-edit-import-textarea", pgn_texte)
+    page.fill("#mp-edit-import-adversaire", adversaire)
+    page.locator("#mp-edit-import-lot-btn").click()
+    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
+    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
     assert adversaire in page.locator("#mes-puzzles-liste").inner_text()
 
 

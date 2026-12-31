@@ -40,12 +40,13 @@ from nicsoft.core.game_manager_modes.finale_np import (
     finale_np_tirage_remettre_zero, finale_np_tirage_annuler,
 )
 from nicsoft.core.game_manager_modes.mes_puzzles import (
-    launch_mes_puzzles, mes_puzzles_supprimer, mes_puzzles_import_texte,
+    launch_mes_puzzles, mes_puzzles_supprimer,
     mes_puzzles_voir, mes_puzzles_voir_retour,
 )
 from nicsoft.core.game_manager_modes.mes_puzzles_edit import (
     mes_puzzles_editer, mes_puzzles_edit_retour, mes_puzzles_edit_poser_fen,
-    mes_puzzles_edit_import_texte, mes_puzzles_edit_choisir_partie, mes_puzzles_edit_naviguer,
+    mes_puzzles_edit_import_texte, mes_puzzles_edit_importer_lot,
+    mes_puzzles_edit_choisir_partie, mes_puzzles_edit_naviguer,
     mes_puzzles_edit_solution_valider, mes_puzzles_edit_solution_effacer, mes_puzzles_edit_enregistrer,
 )
 from nicsoft.core.game_manager_modes.mes_puzzles_jouer import (
@@ -70,10 +71,11 @@ __all__ = [
     "finale_np_import_texte", "finale_np_choisir_partie", "finale_np_naviguer", "finale_np_jouer",
     "finale_np_enregistrer", "finale_np_tirage_maj", "finale_np_tirage_lancer",
     "finale_np_tirage_remettre_zero", "finale_np_tirage_annuler",
-    "launch_mes_puzzles", "mes_puzzles_supprimer", "mes_puzzles_import_texte",
+    "launch_mes_puzzles", "mes_puzzles_supprimer",
     "mes_puzzles_voir", "mes_puzzles_voir_retour",
     "mes_puzzles_editer", "mes_puzzles_edit_retour", "mes_puzzles_edit_poser_fen",
-    "mes_puzzles_edit_import_texte", "mes_puzzles_edit_choisir_partie", "mes_puzzles_edit_naviguer",
+    "mes_puzzles_edit_import_texte", "mes_puzzles_edit_importer_lot",
+    "mes_puzzles_edit_choisir_partie", "mes_puzzles_edit_naviguer",
     "mes_puzzles_edit_solution_valider", "mes_puzzles_edit_solution_effacer", "mes_puzzles_edit_enregistrer",
     "mes_puzzles_jouer_lancer", "mes_puzzles_jouer_lancer_un", "mes_puzzles_jouer_coup", "mes_puzzles_jouer_indice",
     "mes_puzzles_jouer_voir_solution", "mes_puzzles_jouer_recommencer", "mes_puzzles_jouer_suivant",

@@ -24,7 +24,6 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 let _mpData        = null;   // dernier état reçu (app_state, state === "mes_puzzles")
-let _mpImportOuvert = false; // panneau d'import en lot — local, jamais transmis au serveur
 let _mpFiltreAdversaire = ""; // filtre courant (local, perdu au rechargement — simple)
 
 function mesPuzzlesRender(data) {
@@ -33,11 +32,7 @@ function mesPuzzlesRender(data) {
   const corrompuEl = document.getElementById("mes-puzzles-corrompu");
   if (corrompuEl) corrompuEl.style.display = _mpData.corrompu ? "block" : "none";
 
-  const importEl = document.getElementById("mes-puzzles-import-panel");
-  if (importEl) importEl.style.display = _mpImportOuvert ? "block" : "none";
-
   _mpRenderFiltreOptions();
-  _mpRenderAdversairesDatalist();
   mesPuzzlesRenderListe();
 }
 
@@ -54,17 +49,6 @@ function _mpRenderFiltreOptions() {
   });
   select.value = (_mpData.adversaires || []).includes(valeurCourante) ? valeurCourante : "";
   _mpFiltreAdversaire = select.value;
-}
-
-function _mpRenderAdversairesDatalist() {
-  const list = document.getElementById("mes-puzzles-adversaires-datalist");
-  if (!list) return;
-  list.innerHTML = "";
-  (_mpData.adversaires || []).forEach(nom => {
-    const opt = document.createElement("option");
-    opt.value = nom;
-    list.appendChild(opt);
-  });
 }
 
 // Filtre + liste — purement client, aucun aller-retour serveur (les
@@ -211,14 +195,23 @@ function mesPuzzlesCopierFen(fen) {
 
 // Remet à zéro tout l'état LOCAL (jamais transmis au serveur) d'une
 // précédente session d'édition — sans ce reset, "Changer la position"
-// (_mpEditForceAccueil) ou un import laissé ouvert (_mpEditImportOuvert)
-// dans une session abandonnée resterait collé à la suivante (nouveau
-// puzzle ou puzzle différent), masquant à tort sa position derrière
-// l'accueil.
+// (_mpEditForceAccueil) ou un résultat d'import en lot laissé affiché
+// (_mpEditBatchResultat) dans une session abandonnée resterait collé à la
+// suivante (nouveau puzzle ou puzzle différent), masquant à tort sa
+// position derrière l'accueil.
 function _mpEditResetEtatLocal() {
   _mpEditDirty        = false;
   _mpEditForceAccueil = false;
-  _mpEditImportOuvert = false;
+  _mpEditBatchResultat = null;
+  _mpEditImportAdversaireAuto = true;
+  const textarea = document.getElementById("mp-edit-import-textarea");
+  if (textarea) textarea.value = "";
+  const fileInput = document.getElementById("mp-edit-import-file");
+  if (fileInput) fileInput.value = "";
+  const adversaireEl = document.getElementById("mp-edit-import-adversaire");
+  if (adversaireEl) adversaireEl.value = "";
+  const nomsEl = document.getElementById("mp-edit-import-noms");
+  if (nomsEl) nomsEl.value = "";
 }
 
 function mesPuzzlesAjouter() {
@@ -279,46 +272,16 @@ function mesPuzzlesVoirRender(data) {
 
 // ── Import en lot (texte/fichier PGN) ───────────────────────────────────
 
-function mesPuzzlesToggleImport() {
-  _mpImportOuvert = !_mpImportOuvert;
-  if (_mpImportOuvert) {
-    const resultatEl = document.getElementById("mes-puzzles-import-resultat");
-    if (resultatEl) { resultatEl.style.display = "none"; resultatEl.innerHTML = ""; }
-    // Nouvelle session d'import : l'adversaire proposé automatiquement
-    // (voir _mpProposerAdversaire) peut à nouveau remplir le champ, même
-    // si une précédente session ouverte avait été saisie à la main.
-    _mpImportAdversaireAuto = true;
-  }
-  mesPuzzlesRender(_mpData);
-}
-
-function mesPuzzlesImportFileSelected(evt) {
-  const file = evt.target.files && evt.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const textarea = document.getElementById("mes-puzzles-import-textarea");
-    if (textarea) textarea.value = reader.result || "";
-    _mpProposerAdversaire(reader.result || "");
-  };
-  reader.readAsText(file);
-}
-
-function mesPuzzlesImportTexteChange() {
-  const textarea = document.getElementById("mes-puzzles-import-textarea");
-  _mpProposerAdversaire((textarea && textarea.value) || "");
-}
-
-// ── Adversaire proposé à l'import (issue #551) ──────────────────────────
-// "Mes noms de joueur" (paramètres) alimente _knownUserNames (#451/#454,
-// app.js) dès le chargement de l'app (config_data) — réutilisé tel quel
-// plutôt que de relire data/config.json séparément ici. Comparaison
-// insensible à la casse ET aux accents (_knownUserNames ne l'est déjà
-// qu'à la casse) : normalisation locale, propre à cette fonctionnalité,
-// jamais appliquée à _knownUserNames lui-même (ne doit rien changer à
-// l'orientation d'échiquier #451, hors périmètre de cette issue).
-
-let _mpImportAdversaireAuto = true; // true tant que le champ n'a jamais été saisi à la main
+// ── Noms de joueurs lus dans un PGN (issue #551) — réutilisés par l'écran
+// d'ajout pour proposer automatiquement l'adversaire d'un lot de puzzles
+// (voir _mpEditProposerAdversaire ci-dessous). "Mes noms de joueur"
+// (paramètres) alimente _knownUserNames (#451/#454, app.js) dès le
+// chargement de l'app (config_data) — réutilisé tel quel plutôt que de
+// relire data/config.json séparément ici. Comparaison insensible à la
+// casse ET aux accents (_knownUserNames ne l'est déjà qu'à la casse) :
+// normalisation locale, propre à cette fonctionnalité, jamais appliquée à
+// _knownUserNames lui-même (ne doit rien changer à l'orientation
+// d'échiquier #451, hors périmètre de cette issue).
 
 function _mpNormalizeNom(nom) {
   return (nom || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -353,81 +316,8 @@ function _mpExtraireNomsPgn(texte) {
   return noms;
 }
 
-function mesPuzzlesImportAdversaireMarkManual() {
-  _mpImportAdversaireAuto = false;
-}
-
-// Remplit « Adversaire » s'il reste exactement un nom non reconnu comme
-// celui d'Alain — jamais si le champ contient déjà une saisie manuelle
-// (voir mesPuzzlesImportAdversaireMarkManual ci-dessus) ; un nouveau texte
-// met à jour un nom qui avait lui-même été rempli automatiquement.
-function _mpProposerAdversaire(texte) {
-  const advEl = document.getElementById("mes-puzzles-import-adversaire");
-  if (!advEl || !_mpImportAdversaireAuto) return;
-  const autres = _mpExtraireNomsPgn(texte).filter(n => !_mpNomEstAlain(n));
-  advEl.value = autres.length === 1 ? autres[0] : "";
-}
-
-function mesPuzzlesImporter() {
-  const texte = (document.getElementById("mes-puzzles-import-textarea") || {}).value || "";
-  const adversaire = (document.getElementById("mes-puzzles-import-adversaire") || {}).value || "";
-  const noms = (document.getElementById("mes-puzzles-import-noms") || {}).value || "";
-  if (!texte.trim()) {
-    afficherToast(t("mes_puzzles.edit.erreur.pgn_aucune_partie"), "warning");
-    return;
-  }
-  if (!adversaire.trim()) {
-    afficherToast(t("mes_puzzles.erreur.adversaire_requis"), "warning");
-    return;
-  }
-  sendAction({
-    type: "mes_puzzles_import_texte", texte: texte, adversaire: adversaire, noms_adversaire: noms,
-  });
-}
-
 socket.on("mes_puzzles_erreur", (data) => {
   afficherToast(t((data && data.message_key) || "toast.erreur_inattendue"), "warning");
-});
-
-socket.on("mes_puzzles_import_resultat", (data) => {
-  const el = document.getElementById("mes-puzzles-import-resultat");
-  if (!el) return;
-  el.innerHTML = "";
-  el.style.display = "block";
-
-  const resume = document.createElement("div");
-  resume.textContent = t("mes_puzzles.import.resultat", {
-    ajoutes: (data.ajoutes || []).length,
-    ignores: (data.ignores || []).length,
-    refuses: (data.refuses || []).length,
-  });
-  el.appendChild(resume);
-
-  // Issue #556 : doublons déjà en bibliothèque complétés avec le dernier
-  // coup (en-tête "DernierCoup") par ce réimport — nom/textes/essais
-  // inchangés, seulement signalé ici.
-  const coupsCompletes = (data.ignores || []).filter(i => i.coup_complete).length;
-  if (coupsCompletes) {
-    const ligneCompletes = document.createElement("div");
-    ligneCompletes.textContent = t("mes_puzzles.import.coups_completes", { n: coupsCompletes });
-    el.appendChild(ligneCompletes);
-  }
-
-  if ((data.refuses || []).length) {
-    const titre = document.createElement("div");
-    titre.style.cssText = "margin-top:0.4rem; font-weight:bold;";
-    titre.textContent = t("mes_puzzles.import.refuses_titre");
-    el.appendChild(titre);
-    data.refuses.forEach(r => {
-      // `r.raison` est un diagnostic déjà en français produit par
-      // puzzles_import.py (module indépendant) — jamais traduit, voir
-      // _npRenderPartiesListe (app_finale_np.js) pour le même principe.
-      const ligne = document.createElement("div");
-      ligne.style.cssText = "font-size:0.85rem; color:#8aa0b0;";
-      ligne.textContent = `${r.titre} : ${r.raison}`;
-      el.appendChild(ligne);
-    });
-  }
 });
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -441,8 +331,12 @@ let _mpEditDirty         = false; // un champ texte a déjà été modifié à l
                                    // "Enregistrer" — voir mes_puzzles_edit_enregistrer, qui lit
                                    // directement le payload de l'action, pas un état mémorisé).
 let _mpEditType          = "fautes";
-let _mpEditImportOuvert  = false; // panneau d'import PGN générique (choix de position) ouvert ?
-let _mpEditForceAccueil  = false; // "Changer la position" : revenir aux 2 boutons sans effacer le fen côté serveur
+let _mpEditForceAccueil  = false; // "Changer la position" : revenir à la zone d'import sans effacer le fen côté serveur
+// Issue #557 : résultat du dernier import en lot depuis cet écran — purement
+// local (jamais persisté côté serveur), affiché à la place de la zone
+// d'import tant qu'il est défini (voir mesPuzzlesEditRender).
+let _mpEditBatchResultat = null;
+let _mpEditImportAdversaireAuto = true; // true tant que "Adversaire" (lot) n'a jamais été saisi à la main
 let _mpEditBoardBuilt    = null;
 
 function mesPuzzlesEditRender(data) {
@@ -459,15 +353,20 @@ function mesPuzzlesEditRender(data) {
   const titreEl = document.getElementById("mp-edit-titre");
   if (titreEl) titreEl.textContent = t(_mpEditData.edit_id ? "mes_puzzles.edit.titre_modif" : "mes_puzzles.edit.titre_ajout");
 
-  const vueImport = _mpEditImportOuvert;
-  const vuePosition = !!_mpEditData.fen && !vueImport && !_mpEditForceAccueil;
-  const vueAccueil = !vueImport && !vuePosition;
+  // Issue #557 : plus d'écran à deux boutons — l'accueil est désormais la
+  // zone d'import PGN elle-même (choix de position ET import en lot, voir
+  // _mpEditRenderAccueilSousBlocs), toujours affichée tant qu'aucune
+  // position n'est posée (ou après « Changer la position »).
+  const vuePosition = !!_mpEditData.fen && !_mpEditForceAccueil;
+  const vueAccueil = !vuePosition;
 
   document.getElementById("mp-edit-accueil").style.display = vueAccueil ? "flex" : "none";
-  document.getElementById("mp-edit-import-panel").style.display = vueImport ? "block" : "none";
   document.getElementById("mp-edit-position-panel").style.display = (vuePosition && !_mpEditJouerActive) ? "flex" : "none";
 
-  if (vueImport) _mpEditRenderPartiesListe();
+  if (vueAccueil) {
+    _mpEditRenderPartiesListe();
+    _mpEditRenderAccueilSousBlocs();
+  }
   if (vuePosition) _mpEditRenderPosition();
 
   _mpEditRenderAdversairesDatalist();
@@ -527,24 +426,25 @@ function mesPuzzlesEditRetour() {
   sendAction({ type: "mes_puzzles_edit_retour" });
 }
 
-// ── Accueil : choix de la source de la position ─────────────────────────
+// ── Accueil : zone d'import PGN (issue #557) ────────────────────────────
+// Plus d'écran à deux boutons — on arrive directement sur la zone de
+// texte/fichier PGN, reconnue automatiquement : au moins une partie avec
+// un en-tête FEN = lot de puzzles déjà préparés (import direct, jamais en
+// modification — voir _mpEditEstLotDetecte), sinon partie normale (choix
+// de la position par navigation, inchangé depuis #550). « Placer les
+// pièces » reste à côté, même action qu'avant.
 
 function mesPuzzlesEditPlacerPieces() {
   const fenActuelle = (_mpEditData && _mpEditData.fen) || null;
   peOpen((fen) => {
-    _mpEditImportOuvert = false;
     _mpEditForceAccueil = false;
     sendAction({ type: "mes_puzzles_edit_poser_fen", fen: fen });
   }, fenActuelle);
 }
 
-function mesPuzzlesEditOuvrirImport() {
-  _mpEditImportOuvert = true;
-  mesPuzzlesEditRender(_mpEditData);
-}
-
-function mesPuzzlesEditAnnulerImport() {
-  _mpEditImportOuvert = false;
+function mesPuzzlesEditChangerPosition() {
+  _mpEditForceAccueil = true;
+  _mpEditBatchResultat = null;
   const textarea = document.getElementById("mp-edit-import-textarea");
   if (textarea) textarea.value = "";
   const fileInput = document.getElementById("mp-edit-import-file");
@@ -552,10 +452,53 @@ function mesPuzzlesEditAnnulerImport() {
   mesPuzzlesEditRender(_mpEditData);
 }
 
-function mesPuzzlesEditChangerPosition() {
-  _mpEditForceAccueil = true;
-  _mpEditImportOuvert = false;
-  mesPuzzlesEditRender(_mpEditData);
+// Vrai si le texte contient au moins une partie avec un en-tête FEN — même
+// repérage simple par motif que _mpExtraireNomsPgn ci-dessus (pas une
+// analyse PGN complète, inutile ici) — jamais en modification d'un puzzle
+// existant (voir docstring de mes_puzzles_edit.py : le PGN n'y sert qu'à
+// choisir une position, quel que soit son contenu).
+function _mpEditEstLotDetecte(texte) {
+  return !(_mpEditData && _mpEditData.edit_id) && /\[FEN\s+"/.test(texte || "");
+}
+
+// Affiche/masque les champs propres au lot (Adversaire/Autres orthographes)
+// et bascule le bouton d'action (Analyser/Importer) selon la détection
+// ci-dessus — purement visuel, aucun aller-retour serveur tant que le
+// bouton n'est pas cliqué.
+function _mpEditRenderAccueilSousBlocs() {
+  const resultatActif = !!_mpEditBatchResultat;
+  const textarea = document.getElementById("mp-edit-import-textarea");
+  const estLot = !resultatActif && _mpEditEstLotDetecte((textarea && textarea.value) || "");
+
+  const fileEl = document.getElementById("mp-edit-import-file");
+  if (fileEl) fileEl.style.display = resultatActif ? "none" : "block";
+  if (textarea) textarea.style.display = resultatActif ? "none" : "block";
+
+  const champsLot = document.getElementById("mp-edit-import-lot-champs");
+  if (champsLot) champsLot.style.display = estLot ? "block" : "none";
+
+  const analyserBtn = document.getElementById("mp-edit-import-analyser-btn");
+  if (analyserBtn) analyserBtn.style.display = (!resultatActif && !estLot) ? "inline-block" : "none";
+  const importerBtn = document.getElementById("mp-edit-import-lot-btn");
+  if (importerBtn) importerBtn.style.display = estLot ? "inline-block" : "none";
+
+  // Liste "choisir une partie" du dernier texte analysé (serveur) — jamais
+  // affichée en même temps qu'un lot détecté/un résultat d'import (sinon
+  // une ancienne analyse resterait visible sous les champs du lot après
+  // avoir collé un nouveau PGN sans recliquer "Analyser").
+  const partiesListe = document.getElementById("mp-edit-parties-liste");
+  if (partiesListe) partiesListe.style.display = (!resultatActif && !estLot) ? "flex" : "none";
+
+  const resultatEl = document.getElementById("mp-edit-import-lot-resultat");
+  if (resultatEl) resultatEl.style.display = resultatActif ? "block" : "none";
+  if (resultatActif) _mpEditRenderImportLotResultat();
+}
+
+function mesPuzzlesEditPgnTexteChange() {
+  const textarea = document.getElementById("mp-edit-import-textarea");
+  const texte = (textarea && textarea.value) || "";
+  if (_mpEditEstLotDetecte(texte)) _mpEditProposerAdversaire(texte);
+  _mpEditRenderAccueilSousBlocs();
 }
 
 function mesPuzzlesEditImportFileSelected(evt) {
@@ -565,6 +508,7 @@ function mesPuzzlesEditImportFileSelected(evt) {
   reader.onload = () => {
     const textarea = document.getElementById("mp-edit-import-textarea");
     if (textarea) textarea.value = reader.result || "";
+    mesPuzzlesEditPgnTexteChange();
   };
   reader.readAsText(file);
 }
@@ -576,8 +520,91 @@ function mesPuzzlesEditAnalyserTexte() {
     afficherToast(t("mes_puzzles.edit.erreur.pgn_aucune_partie"), "warning");
     return;
   }
+  _mpEditForceAccueil = false;
   sendAction({ type: "mes_puzzles_edit_import_texte", texte: texte });
 }
+
+// ── Import en lot depuis cet écran (issue #557, reprend puzzles_import.py
+// via mes_puzzles_edit_importer_lot — même logique que l'ancien panneau de
+// la liste, #550) — adversaire proposé automatiquement, même mécanisme que
+// l'ancien champ de la liste (_mpExtraireNomsPgn/_mpNomEstAlain ci-dessus).
+
+function mesPuzzlesEditImportAdversaireMarkManual() {
+  _mpEditImportAdversaireAuto = false;
+}
+
+function _mpEditProposerAdversaire(texte) {
+  const advEl = document.getElementById("mp-edit-import-adversaire");
+  if (!advEl || !_mpEditImportAdversaireAuto) return;
+  const autres = _mpExtraireNomsPgn(texte).filter(n => !_mpNomEstAlain(n));
+  advEl.value = autres.length === 1 ? autres[0] : "";
+}
+
+function mesPuzzlesEditImporterLot() {
+  const texte = (document.getElementById("mp-edit-import-textarea") || {}).value || "";
+  const adversaire = (document.getElementById("mp-edit-import-adversaire") || {}).value || "";
+  const noms = (document.getElementById("mp-edit-import-noms") || {}).value || "";
+  if (!texte.trim()) {
+    afficherToast(t("mes_puzzles.edit.erreur.pgn_aucune_partie"), "warning");
+    return;
+  }
+  if (!adversaire.trim()) {
+    afficherToast(t("mes_puzzles.erreur.adversaire_requis"), "warning");
+    return;
+  }
+  sendAction({
+    type: "mes_puzzles_edit_importer_lot", texte: texte, adversaire: adversaire, noms_adversaire: noms,
+  });
+}
+
+// Reste sur cet écran (jamais de retour automatique à la liste) pour que
+// le résultat reste visible — « ← Retour » (en-tête de l'écran) ramène à
+// la liste, déjà à jour (relue depuis le disque à l'ouverture).
+function _mpEditRenderImportLotResultat() {
+  const el = document.getElementById("mp-edit-import-lot-resultat");
+  if (!el || !_mpEditBatchResultat) return;
+  const data = _mpEditBatchResultat;
+  el.innerHTML = "";
+
+  const resume = document.createElement("div");
+  resume.textContent = t("mes_puzzles.import.resultat", {
+    ajoutes: (data.ajoutes || []).length,
+    ignores: (data.ignores || []).length,
+    refuses: (data.refuses || []).length,
+  });
+  el.appendChild(resume);
+
+  // Issue #556 : doublons déjà en bibliothèque complétés avec le dernier
+  // coup (en-tête "DernierCoup") par ce réimport — nom/textes/essais
+  // inchangés, seulement signalé ici.
+  const coupsCompletes = (data.ignores || []).filter(i => i.coup_complete).length;
+  if (coupsCompletes) {
+    const ligneCompletes = document.createElement("div");
+    ligneCompletes.textContent = t("mes_puzzles.import.coups_completes", { n: coupsCompletes });
+    el.appendChild(ligneCompletes);
+  }
+
+  if ((data.refuses || []).length) {
+    const titre = document.createElement("div");
+    titre.style.cssText = "margin-top:0.4rem; font-weight:bold;";
+    titre.textContent = t("mes_puzzles.import.refuses_titre");
+    el.appendChild(titre);
+    data.refuses.forEach(r => {
+      // `r.raison` est un diagnostic déjà en français produit par
+      // puzzles_import.py (module indépendant) — jamais traduit, voir
+      // _npRenderPartiesListe (app_finale_np.js) pour le même principe.
+      const ligne = document.createElement("div");
+      ligne.style.cssText = "font-size:0.85rem; color:#8aa0b0;";
+      ligne.textContent = `${r.titre} : ${r.raison}`;
+      el.appendChild(ligne);
+    });
+  }
+}
+
+socket.on("mes_puzzles_edit_import_lot_resultat", (data) => {
+  _mpEditBatchResultat = data;
+  mesPuzzlesEditRender(_mpEditData);
+});
 
 function _mpEditRenderPartiesListe() {
   const list = document.getElementById("mp-edit-parties-liste");
@@ -592,7 +619,6 @@ function _mpEditRenderPartiesListe() {
       + (p.valide ? " cursor:pointer;" : "");
     if (p.valide) {
       row.onclick = () => {
-        _mpEditImportOuvert = false;
         _mpEditForceAccueil = false;
         sendAction({ type: "mes_puzzles_edit_choisir_partie", index: p.index });
       };

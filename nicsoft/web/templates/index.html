@@ -2855,31 +2855,11 @@
   <div id="mes-puzzles-corrompu" class="lichess-info-banner lichess-banner-warning" style="display:none;" data-i18n="mes_puzzles.liste.corrompu"></div>
 
   <div id="mes-puzzles-main">
+    <!-- Issue #557 : un seul bouton — « Importer des puzzles » et son
+         panneau ont disparu, tout ce qu'ils faisaient se fait désormais
+         depuis l'écran d'ajout (#screen-mes-puzzles-edit, plus bas). -->
     <div class="finale-np-import-actions">
       <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_ajouter" data-i18n="mes_puzzles.liste.btn.ajouter">➕ Ajouter un puzzle</button>
-      <button class="btn" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_toggle_import" data-i18n="mes_puzzles.liste.btn.importer">📥 Importer des puzzles</button>
-    </div>
-
-    <!-- Import en lot (texte/fichier PGN) — reste sur cet écran, jamais un
-         nouvel app_state. Issue #551 : max-width:none retiré — s'étalait
-         sur toute la largeur de la fenêtre au lieu de rester dans la même
-         colonne que le reste (.finale-np-import-panel : max-width 40rem,
-         déjà centrée par #mes-puzzles-main ci-dessus). -->
-    <div class="finale-np-import-panel" id="mes-puzzles-import-panel" style="display:none;">
-      <h3 data-i18n="mes_puzzles.import.titre">Importer des puzzles (PGN)</h3>
-      <p class="finale-aide-desc" data-i18n="mes_puzzles.import.limites">Texte ou fichier .pgn — 1 Mo et 500 parties au maximum. Chaque partie = un puzzle, avec sa position de départ (étiquette FEN).</p>
-      <input type="file" id="mes-puzzles-import-file" accept=".pgn,.txt" class="finale-np-import-file" onchange="mesPuzzlesImportFileSelected(event)">
-      <textarea id="mes-puzzles-import-textarea" class="finale-np-import-textarea" data-i18n-placeholder="finales.np.import.placeholder" placeholder="Collez un PGN ici…" oninput="mesPuzzlesImportTexteChange()"></textarea>
-      <div class="pe-section-label" data-i18n="mes_puzzles.import.adversaire_label">Adversaire</div>
-      <input type="text" id="mes-puzzles-import-adversaire" class="cfg-input" list="mes-puzzles-adversaires-datalist" oninput="mesPuzzlesImportAdversaireMarkManual()">
-      <datalist id="mes-puzzles-adversaires-datalist"></datalist>
-      <div class="pe-section-label" data-i18n="mes_puzzles.import.noms_label">Autres orthographes possibles de son nom dans ce fichier (facultatif)</div>
-      <input type="text" id="mes-puzzles-import-noms" class="cfg-input" data-i18n-placeholder="mes_puzzles.import.noms_placeholder" placeholder="ex. Dupont, J. Dupont">
-      <div class="finale-np-import-actions">
-        <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_importer" data-i18n="mes_puzzles.import.btn.importer">📥 Importer</button>
-        <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_toggle_import" data-i18n="common.annuler">✖ Annuler</button>
-      </div>
-      <div id="mes-puzzles-import-resultat" class="finale-recettes-resultat" style="display:none;"></div>
     </div>
 
     <!-- Filtres Adversaire/Type/Couleur (issue #552) côte à côte sur une
@@ -2950,39 +2930,55 @@
   </div>
 </div>
 
-<!-- ── Écran « Mes puzzles » — ajout/modification d'UN puzzle (issue #550).
-     Position : « Placer les pièces » (éditeur partagé) ou « Importer un
-     PGN » (module générique des Finales, finale_pgn_import) + navigation.
-     Solution : « Jouer les coups » (mini échiquier dédié, Alain joue les
-     deux camps, chess.js côté client — _VIRT_BOARDS.mp_jouer). Aucun
-     réglage « Je joue »/« Trait » séparé : la couleur au trait de la
-     position EST celle qu'Alain joue (règle explicite de l'issue). ── -->
+<!-- ── Écran « Mes puzzles » — ajout/modification d'UN puzzle (issue #550,
+     écran d'entrée unique depuis #557 — « Importer des puzzles » et son
+     panneau sur la liste ont disparu, tout passe désormais par ici).
+     Position : zone d'import PGN unique (fichier ou texte collé, reconnue
+     automatiquement — lot de puzzles préparés ou partie normale + module
+     générique des Finales, finale_pgn_import, pour la navigation) ou
+     « Placer les pièces » (éditeur partagé), à côté. Solution : « Jouer les
+     coups » (mini échiquier dédié, Alain joue les deux camps, chess.js côté
+     client — _VIRT_BOARDS.mp_jouer). Aucun réglage « Je joue »/« Trait »
+     séparé : la couleur au trait de la position EST celle qu'Alain joue
+     (règle explicite de l'issue #550). ── -->
 <div id="screen-mes-puzzles-edit" style="display:none;">
   <div class="ouvertures-header">
     <h2 class="ouvertures-h2" id="mp-edit-titre" data-i18n="mes_puzzles.edit.titre_ajout">➕ Nouveau puzzle</h2>
     <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditRetour()" data-i18n="common.retour">← Retour</button>
   </div>
 
-  <!-- 1. Accueil : choix de la source de la position — tant qu'aucune n'est posée. -->
+  <!-- 1. Accueil (issue #557) : zone d'import PGN unique (fichier ou texte
+       collé), reconnue automatiquement — lot de puzzles déjà préparés (au
+       moins un en-tête FEN, jamais en modification) ou partie normale
+       (choix de la position par navigation, inchangé depuis #550) — avec
+       « Placer les pièces » à côté, tant qu'aucune position n'est posée. -->
   <div id="mp-edit-accueil" class="finale-np-accueil">
-    <button class="btn" style="width:auto; padding:1rem 1.5rem;" onclick="mesPuzzlesEditPlacerPieces()" data-i18n="finales.np.btn.placer_pieces">✏️ Placer les pièces</button>
-    <button class="btn" style="width:auto; padding:1rem 1.5rem;" onclick="mesPuzzlesEditOuvrirImport()" data-i18n="finales.np.btn.importer_pgn">📄 Importer un PGN</button>
-  </div>
+    <div id="mp-edit-import-panel" class="card finale-np-import-panel">
+      <h3 data-i18n="mes_puzzles.edit.import_titre">Position ou puzzles à importer (PGN)</h3>
+      <p class="finale-aide-desc" data-i18n="mes_puzzles.edit.import_desc">Texte ou fichier .pgn — une partie normale pour choisir une position, ou des puzzles déjà préparés (étiquette FEN) pour les ajouter directement.</p>
+      <input type="file" id="mp-edit-import-file" accept=".pgn,.txt" class="finale-np-import-file" onchange="mesPuzzlesEditImportFileSelected(event)">
+      <textarea id="mp-edit-import-textarea" class="finale-np-import-textarea" data-i18n-placeholder="finales.np.import.placeholder" placeholder="Collez un PGN ici…" oninput="mesPuzzlesEditPgnTexteChange()"></textarea>
 
-  <!-- 2. Import PGN générique (choix de la position de départ seulement — jamais le même import que la liste, ci-dessus). -->
-  <div id="mp-edit-import-panel" class="card finale-np-import-panel" style="display:none;">
-    <h3 data-i18n="finales.np.import.titre">Importer un PGN</h3>
-    <p class="finale-aide-desc" data-i18n="finales.np.import.limites">Texte ou fichier .pgn — 1 Mo et 200 parties au maximum.</p>
-    <input type="file" id="mp-edit-import-file" accept=".pgn,.txt" class="finale-np-import-file" onchange="mesPuzzlesEditImportFileSelected(event)">
-    <textarea id="mp-edit-import-textarea" class="finale-np-import-textarea" data-i18n-placeholder="finales.np.import.placeholder" placeholder="Collez un PGN ici…"></textarea>
-    <div class="finale-np-import-actions">
-      <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditAnalyserTexte()" data-i18n="finales.np.btn.analyser">Analyser</button>
-      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditAnnulerImport()" data-i18n="common.annuler">✖ Annuler</button>
+      <!-- Champs propres au lot (issue #557) — visibles seulement si le
+           texte ci-dessus est reconnu comme un lot de puzzles préparés. -->
+      <div id="mp-edit-import-lot-champs" style="display:none;">
+        <div class="pe-section-label" data-i18n="mes_puzzles.import.adversaire_label">Adversaire</div>
+        <input type="text" id="mp-edit-import-adversaire" class="cfg-input" list="mp-edit-adversaires-datalist" oninput="mesPuzzlesEditImportAdversaireMarkManual()">
+        <div class="pe-section-label" data-i18n="mes_puzzles.import.noms_label">Autres orthographes possibles de son nom dans ce fichier (facultatif)</div>
+        <input type="text" id="mp-edit-import-noms" class="cfg-input" data-i18n-placeholder="mes_puzzles.import.noms_placeholder" placeholder="ex. Dupont, J. Dupont">
+      </div>
+
+      <div class="finale-np-import-actions">
+        <button class="btn btn-reprendre" id="mp-edit-import-analyser-btn" onclick="mesPuzzlesEditAnalyserTexte()" data-i18n="finales.np.btn.analyser">Analyser</button>
+        <button class="btn btn-reprendre" id="mp-edit-import-lot-btn" style="display:none;" onclick="mesPuzzlesEditImporterLot()" data-i18n="mes_puzzles.import.btn.importer">📥 Importer</button>
+      </div>
+      <div id="mp-edit-parties-liste" class="finale-np-parties-liste"></div>
+      <div id="mp-edit-import-lot-resultat" class="finale-recettes-resultat" style="display:none;"></div>
     </div>
-    <div id="mp-edit-parties-liste" class="finale-np-parties-liste"></div>
+    <button class="btn" style="width:auto; padding:1rem 1.5rem;" onclick="mesPuzzlesEditPlacerPieces()" data-i18n="finales.np.btn.placer_pieces">✏️ Placer les pièces</button>
   </div>
 
-  <!-- 3. Position choisie : échiquier (lecture seule) + navigation éventuelle + solution + champs du formulaire.
+  <!-- 2. Position choisie : échiquier (lecture seule) + navigation éventuelle + solution + champs du formulaire.
        Issue #554 : .screen-board-layout ajoutée pour un échiquier de même
        taille que les autres écrans de jeu (--bd-size, voir main.css) —
        remplace l'ancien échiquier à taille fixe (20rem). -->
@@ -3046,8 +3042,8 @@
     </div>
   </div>
 
-  <!-- 4. « Jouer les coups » — mini échiquier interactif pour saisir la solution (remplace le panneau 3 tant qu'ouvert).
-       Issue #554 : .screen-board-layout ajoutée, même motif que le panneau 3
+  <!-- 3. « Jouer les coups » — mini échiquier interactif pour saisir la solution (remplace le panneau 2 tant qu'ouvert).
+       Issue #554 : .screen-board-layout ajoutée, même motif que le panneau 2
        ci-dessus — échiquier de même taille que les autres écrans de jeu. -->
   <div id="mp-edit-jouer-panel" style="display:none;">
     <p class="finale-aide-desc" id="mp-edit-jouer-trait" style="text-align:center; margin-bottom:0.5rem;"></p>

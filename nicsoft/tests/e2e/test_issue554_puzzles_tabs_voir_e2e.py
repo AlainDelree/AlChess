@@ -280,6 +280,52 @@ def test_puzzles_last_tab_persiste_cote_serveur(_etat_de_base):
     assert valeur == "lichess_puzzle"
 
 
+# ── Issue #557 (tâche 3) : changement d'onglet toujours silencieux ─────────
+
+def test_changement_onglet_silencieux_jamais_de_toast(_etat_de_base):
+    """Changer d'onglet Puzzles enregistre toujours le choix (même
+    round-trip réel "config_save"/"config_saved" que le test précédent),
+    mais sans jamais afficher le toast "Paramètres enregistrés" — ce
+    message reste réservé aux autres réglages, vérifié juste après avec un
+    vrai "Enregistrer" sur l'écran Paramètres."""
+    page = _etat_de_base
+    page.evaluate("() => { _lichessHasToken = true; _applyLichessPuzzleCardState(); }")
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+
+    page.evaluate(
+        "() => { "
+        "window.__toast557Shown = false; "
+        "const toast = document.getElementById('toast'); "
+        "window.__toast557Obs = new MutationObserver(() => { "
+        "if (toast.classList.contains('show')) window.__toast557Shown = true; "
+        "}); "
+        "window.__toast557Obs.observe(toast, { attributes: true, attributeFilter: ['class'] }); "
+        "}"
+    )
+    page.locator("#screen-mes-puzzles .puzzles-tab-lichess").click()
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
+    # Round-trip "config_save"/"config_saved" terminé une fois le drapeau
+    # (app.js) remis à false par le handler.
+    page.wait_for_function("() => _puzzlesTabSilentSave === false", timeout=5000)
+    assert page.evaluate(
+        "() => { window.__toast557Obs.disconnect(); return window.__toast557Shown; }"
+    ) is False
+
+    # Un enregistrement normal (écran Paramètres) affiche bien le toast.
+    _go_menu(page)
+    page.locator('[data-action="send_mode"][data-mode="parametres"]').click()
+    page.wait_for_selector("#screen-parametres", state="visible", timeout=5000)
+    page.locator('[data-action="parametres_save"]').click()
+    page.wait_for_function(
+        "() => document.getElementById('toast').classList.contains('show')", timeout=5000,
+    )
+    assert page.locator("#toast").inner_text() == page.evaluate(
+        "() => t('parametres.toast.enregistre')"
+    )
+    page.evaluate("() => document.getElementById('toast').classList.remove('show')")
+
+
 # ── Écran "Voir" — même échiquier que les écrans de jeu, panneau sobre ─────
 
 ADV_VOIR = "AdvVoir554"
@@ -307,17 +353,16 @@ def _ouvrir_mes_puzzles(page):
 def _puzzle_voir(_etat_de_base):
     page = _etat_de_base
     _ouvrir_mes_puzzles(page)
-    # _mpImportOuvert (app_mes_puzzles.js) survit à la navigation entre
-    # écrans — un scénario e2e antérieur de cette même session partagée peut
-    # l'avoir laissé ouvert, auquel cas ce clic le FERMERAIT au lieu de
-    # l'ouvrir (même précaution que _importer_puzzle, test_issue552).
-    if not page.locator("#mes-puzzles-import-panel").is_visible():
-        page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
-        page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
-    page.fill("#mes-puzzles-import-textarea", PGN_VOIR)
-    page.fill("#mes-puzzles-import-adversaire", ADV_VOIR)
-    page.locator('[data-action="mes_puzzles_importer"]').click()
-    page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
+    # Issue #557 : l'import en lot se fait désormais sur l'écran d'ajout,
+    # jamais sur la liste (même procédé que _importer_puzzle, test_issue552).
+    page.locator('[data-action="mes_puzzles_ajouter"]').click()
+    page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
+    page.fill("#mp-edit-import-textarea", PGN_VOIR)
+    page.fill("#mp-edit-import-adversaire", ADV_VOIR)
+    page.locator("#mp-edit-import-lot-btn").click()
+    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
+    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
     yield page
 
     def _accepter(dialog):
@@ -434,14 +479,16 @@ def _viewport_restaure(page):
 
 
 def _importer_puzzle_mesure(page):
+    # Issue #557 : l'import en lot se fait désormais sur l'écran d'ajout.
     _ouvrir_mes_puzzles(page)
-    if not page.locator("#mes-puzzles-import-panel").is_visible():
-        page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
-        page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
-    page.fill("#mes-puzzles-import-textarea", PGN_MESURE_VOIR)
-    page.fill("#mes-puzzles-import-adversaire", ADV_MESURE_VOIR)
-    page.locator('[data-action="mes_puzzles_importer"]').click()
-    page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
+    page.locator('[data-action="mes_puzzles_ajouter"]').click()
+    page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
+    page.fill("#mp-edit-import-textarea", PGN_MESURE_VOIR)
+    page.fill("#mp-edit-import-adversaire", ADV_MESURE_VOIR)
+    page.locator("#mp-edit-import-lot-btn").click()
+    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
+    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
 
 
 def _supprimer_puzzle_mesure(page):
@@ -510,10 +557,6 @@ def test_mesure_ecran_liste(_viewport_restaure, width, height, langue):
 
     _importer_puzzle_mesure(page)
     try:
-        if page.locator("#mes-puzzles-import-panel").is_visible():
-            page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
-            page.wait_for_selector("#mes-puzzles-import-panel", state="hidden", timeout=5000)
-
         page.screenshot(path=f"/tmp/alchess_issue555_liste_{width}x{height}_{langue}.png")
 
         assert _sans_debordement_horizontal(page), (
@@ -536,16 +579,16 @@ def test_mesure_ecran_liste(_viewport_restaure, width, height, langue):
 
 
 def _ouvrir_mp_edit_position(page):
+    # Issue #557 : accueil fusionné — zone PGN directement sur l'écran
+    # d'ajout, plus d'écran à deux boutons intermédiaire.
     _ouvrir_mes_puzzles(page)
     page.locator('[data-action="mes_puzzles_ajouter"]').click()
     page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
-    page.locator("#mp-edit-accueil button").nth(1).click()
-    page.wait_for_selector("#mp-edit-import-panel", state="visible", timeout=5000)
     page.fill(
         "#mp-edit-import-textarea",
         '[Event "Mesure 554"]\n[White "A"]\n[Black "B"]\n\n1. e4 e5 2. Nf3 Nc6 *\n',
     )
-    page.locator("#mp-edit-import-panel .btn-reprendre").click()
+    page.locator("#mp-edit-import-analyser-btn").click()
     page.wait_for_selector("#mp-edit-parties-liste .finale-np-partie-row", state="visible", timeout=5000)
     page.locator("#mp-edit-parties-liste .finale-np-partie-row").nth(0).click()
     page.wait_for_selector("#mp-edit-position-panel", state="visible", timeout=5000)

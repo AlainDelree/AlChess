@@ -215,6 +215,10 @@ document.addEventListener("click", (e) => {
       break;
     case "puzzles_tab":
       _puzzlesLastTab = el.dataset.mode;
+      // Issue #557 : mémorise toujours le choix, sans aucun message (le
+      // message reste pour les autres réglages) — voir _puzzlesTabSilentSave
+      // et socket.on("config_saved", ...) plus bas dans ce fichier.
+      _puzzlesTabSilentSave = true;
       socket.emit("config_save", { puzzles_last_tab: el.dataset.mode });
       sendAction({ type: "mode", value: el.dataset.mode });
       break;
@@ -225,12 +229,6 @@ document.addEventListener("click", (e) => {
       break;
     case "mes_puzzles_ajouter":
       mesPuzzlesAjouter();
-      break;
-    case "mes_puzzles_toggle_import":
-      mesPuzzlesToggleImport();
-      break;
-    case "mes_puzzles_importer":
-      mesPuzzlesImporter();
       break;
     case "back_menu":
       sendAction({ type: "back_menu" });
@@ -4598,10 +4596,20 @@ socket.on("config_data", (data) => {
 });
 
 let _parametresDeletingLichessToken = false;
+// Issue #557 : sauvegarde silencieuse du dernier onglet Puzzles (case
+// "puzzles_tab" ci-dessus) — consommé une seule fois ici, jamais pour les
+// autres réglages (champ laissé à false avant tout autre config_save).
+let _puzzlesTabSilentSave = false;
 
 socket.on("config_saved", (data) => {
   const wasDeletingLichessToken = _parametresDeletingLichessToken;
+  const wasPuzzlesTabSave = _puzzlesTabSilentSave;
   _parametresDeletingLichessToken = false;
+  _puzzlesTabSilentSave = false;
+  if (wasPuzzlesTabSave) {
+    socket.emit("config_get", {});
+    return;
+  }
   if (data && data.ok) {
     const toastKey = wasDeletingLichessToken
       ? "parametres.lichess.toast.jeton_supprime"

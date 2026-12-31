@@ -77,10 +77,11 @@ def _mes_puzzles_isolee(tmp_path, monkeypatch):
 # via "gm." doit être réexportée (piège #518). ────────────────────────────
 
 @pytest.mark.parametrize("nom", [
-    "launch_mes_puzzles", "mes_puzzles_supprimer", "mes_puzzles_import_texte",
+    "launch_mes_puzzles", "mes_puzzles_supprimer",
     "mes_puzzles_voir", "mes_puzzles_voir_retour",
     "mes_puzzles_editer", "mes_puzzles_edit_retour", "mes_puzzles_edit_poser_fen",
-    "mes_puzzles_edit_import_texte", "mes_puzzles_edit_choisir_partie", "mes_puzzles_edit_naviguer",
+    "mes_puzzles_edit_import_texte", "mes_puzzles_edit_importer_lot",
+    "mes_puzzles_edit_choisir_partie", "mes_puzzles_edit_naviguer",
     "mes_puzzles_edit_solution_valider", "mes_puzzles_edit_solution_effacer", "mes_puzzles_edit_enregistrer",
 ])
 def test_facade_reexporte_la_fonction(nom):
@@ -163,26 +164,47 @@ def test_mes_puzzles_voir_etat_oublie_apres_retour_a_la_liste(_mes_puzzles_isole
     assert mp_mod.voir_etat_ecran() == {}
 
 
-def test_mes_puzzles_import_texte_ajoute_et_rafraichit(_mes_puzzles_isolee):
+def test_importer_lot_ajoute_et_reste_sur_lecran(_mes_puzzles_isolee):
+    # Issue #557 : l'import en lot est désormais sur l'écran d'ajout
+    # (mes_puzzles_edit.py), jamais sur la liste — il n'enchaîne plus
+    # automatiquement sur launch_mes_puzzles() (le résultat reste affiché).
     backend = _mes_puzzles_isolee
     pgn = (
         '[Event "P1"]\n[White "Alain"]\n[Black "Dupont"]\n[SetUp "1"]\n'
         f'[FEN "{FEN_DEPART}"]\n\n1. e4 *\n'
     )
-    mp_mod.mes_puzzles_import_texte({
+    mpe_mod.mes_puzzles_edit_importer_lot({
         "texte": pgn, "adversaire": "Dupont", "noms_adversaire": "Dupont, D. le Terrible",
     })
-    resultats = _evenements(backend, "mes_puzzles_import_resultat")
+    resultats = _evenements(backend, "mes_puzzles_edit_import_lot_resultat")
     assert resultats[-1]["ajoutes"] == [{"titre": "P1"}]
-    etat = _dernier_etat(backend, "mes_puzzles")
-    assert len(etat["puzzles"]) == 1
+    assert len(data_mod.lister()) == 1
 
 
-def test_mes_puzzles_import_texte_sans_adversaire(_mes_puzzles_isolee):
+def test_importer_lot_sans_adversaire_erreur(_mes_puzzles_isolee):
     backend = _mes_puzzles_isolee
-    mp_mod.mes_puzzles_import_texte({"texte": "quoi que ce soit", "adversaire": "  "})
-    erreurs = _evenements(backend, "mes_puzzles_erreur")
+    mpe_mod.mes_puzzles_edit_importer_lot({"texte": "quoi que ce soit", "adversaire": "  "})
+    erreurs = _evenements(backend, "mes_puzzles_edit_erreur")
     assert len(erreurs) == 1
+
+
+def test_importer_lot_refuse_en_modification(_mes_puzzles_isolee):
+    # Défense en profondeur : jamais d'import en lot en modification d'un
+    # puzzle existant (le client ne doit structurellement jamais montrer ce
+    # chemin dans ce cas) — ignoré silencieusement si atteint quand même.
+    backend = _mes_puzzles_isolee
+    entree = data_mod.ajouter(
+        nom="P1", adversaire="Dupont", type_="fautes", fen=FEN_DEPART,
+        camp_alain="blancs", solution_sans=["e4"],
+    )
+    mpe_mod.mes_puzzles_editer({"id": entree["id"]})
+    pgn = (
+        '[Event "P2"]\n[White "Alain"]\n[Black "Dupont"]\n[SetUp "1"]\n'
+        f'[FEN "{FEN_DEPART}"]\n\n1. d4 *\n'
+    )
+    mpe_mod.mes_puzzles_edit_importer_lot({"texte": pgn, "adversaire": "Dupont"})
+    assert len(_evenements(backend, "mes_puzzles_edit_import_lot_resultat")) == 0
+    assert len(data_mod.lister()) == 1
 
 
 # ── Écran formulaire ─────────────────────────────────────────────────────

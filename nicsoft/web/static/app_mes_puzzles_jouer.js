@@ -449,13 +449,21 @@ function mesPuzzlesJouerRenderBilan(data) {
   }
 }
 
+// Issue #557 : "1er coup", jamais "1e coup" — seule la clé du premier coup
+// change de forme, les autres ("2e", "3e"...) restent inchangées.
+function _mpjQuelCoupTexte(numero, total) {
+  return numero === 1
+    ? t("mes_puzzles.jouer.quel_coup_premier", { total: total })
+    : t("mes_puzzles.jouer.quel_coup", { numero: numero, total: total });
+}
+
 // Issue #556 : auquel des coups d'Alain l'erreur a eu lieu (ou, pour "Voir
 // la solution" sans coup faux, celui où il s'est arrêté), sur combien — et
 // le coup fautif s'il y en a un (mes_puzzles_jouer.py::_numero_coup_alain).
 function _mpjBuildBilanRateItemTexte(r) {
   let texte = t("mes_puzzles.jouer.bilan_rate_item", { nom: r.nom || "", adversaire: r.adversaire || "" });
   if (r.numero_coup && r.total_coups) {
-    texte += " — " + t("mes_puzzles.jouer.quel_coup", { numero: r.numero_coup, total: r.total_coups });
+    texte += " — " + _mpjQuelCoupTexte(r.numero_coup, r.total_coups);
     if (r.coup) texte += ` (${r.coup})`;
   }
   return texte;
@@ -492,7 +500,7 @@ function _mpjBuildBilanText(data) {
         lines.push(t("mes_puzzles.jouer.copie_solution", { solution: r.solution_sans.join(" ") }));
       }
       if (r.numero_coup && r.total_coups) {
-        lines.push(t("mes_puzzles.jouer.quel_coup", { numero: r.numero_coup, total: r.total_coups }));
+        lines.push(_mpjQuelCoupTexte(r.numero_coup, r.total_coups));
       }
       if (r.coup) lines.push(t("mes_puzzles.jouer.copie_coup_fautif", { coup: r.coup }));
     });

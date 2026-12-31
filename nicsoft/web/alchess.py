@@ -719,8 +719,6 @@ def _handle_menu_action(action):
         gm.mes_puzzles_voir_retour(action)
     elif atype == "mes_puzzles_supprimer":
         gm.mes_puzzles_supprimer(action)
-    elif atype == "mes_puzzles_import_texte":
-        gm.mes_puzzles_import_texte(action)
     elif atype == "mes_puzzles_editer":
         gm.mes_puzzles_editer(action)
     elif atype == "mes_puzzles_edit_retour":
@@ -729,6 +727,8 @@ def _handle_menu_action(action):
         gm.mes_puzzles_edit_poser_fen(action)
     elif atype == "mes_puzzles_edit_import_texte":
         gm.mes_puzzles_edit_import_texte(action)
+    elif atype == "mes_puzzles_edit_importer_lot":
+        gm.mes_puzzles_edit_importer_lot(action)
     elif atype == "mes_puzzles_edit_choisir_partie":
         gm.mes_puzzles_edit_choisir_partie(action)
     elif atype == "mes_puzzles_edit_naviguer":

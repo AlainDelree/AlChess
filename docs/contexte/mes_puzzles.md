@@ -39,38 +39,51 @@ cet onglet). « Retour » des deux écrans, dans un `.cfg-hh-footer` dédié
   `etat_ecran()` = `{"puzzles": [...], "adversaires": [...], "corrompu":
   bool}`) — filtre par adversaire et « voir la position » purement
   côté client (la FEN de chaque puzzle est déjà dans la liste reçue,
-  aucun aller-retour serveur). Panneau d'import en lot intégré à cet
-  écran (pas un `_app_state` séparé). Import/filtre/liste/boutons Ajouter+
-  Importer regroupés dans `#mes-puzzles-main`. « Voir » (issue #551,
-  retaillé #554) : écran SÉPARÉ `#screen-mes-puzzles-voir` (`_app_state`
-  `"mes_puzzles_voir"`, `gm.mes_puzzles_voir`/`mes_puzzles_voir_retour`,
-  `_mpv_id` module-level pour le rafraîchissement de page) — même
-  échiquier/mise en page que les autres écrans de jeu (`.screen-board-layout`,
-  `--bd-size`), un seul bouton (retour à la liste). `launch_mes_puzzles()`
-  remet toujours `_mpv_id` à `None` : revenir sur « Mes puzzles » retombe
-  donc toujours sur la liste, jamais sur une vue restée ouverte (bug #554).
-  « Adversaire » de l'import en lot est proposé automatiquement (#551) :
-  `app_mes_puzzles.js::_mpProposerAdversaire`, appelée au choix d'un
-  fichier ou à la saisie du texte, lit les en-têtes White/Black de TOUTES
-  les parties collées, écarte les noms d'Alain (`_knownUserNames`, déjà
-  alimenté par « Mes noms de joueur »/`config_data`, voir app.js #451/
-  #454 — comparaison accent/casse normalisée localement) et remplit le
-  champ s'il n'en reste qu'un seul ; jamais si le champ a déjà été saisi à
-  la main (jusqu'à la prochaine ouverture du panneau).
+  aucun aller-retour serveur). Issue #557 : UN SEUL bouton, « ➕ Ajouter un
+  puzzle » (l'ancien « 📥 Importer des puzzles » et son panneau ont
+  disparu — tout ce qu'ils faisaient passe désormais par l'écran d'ajout).
+  « Voir » (issue #551, retaillé #554) : écran SÉPARÉ
+  `#screen-mes-puzzles-voir` (`_app_state` `"mes_puzzles_voir"`,
+  `gm.mes_puzzles_voir`/`mes_puzzles_voir_retour`, `_mpv_id` module-level
+  pour le rafraîchissement de page) — même échiquier/mise en page que les
+  autres écrans de jeu (`.screen-board-layout`, `--bd-size`), un seul
+  bouton (retour à la liste). `launch_mes_puzzles()` remet toujours
+  `_mpv_id` à `None` : revenir sur « Mes puzzles » retombe donc toujours
+  sur la liste, jamais sur une vue restée ouverte (bug #554).
 - `"mes_puzzles_edit"` : formulaire d'ajout/modification
   (`core/game_manager_modes/mes_puzzles_edit.py`) — choix de la position en
   réutilisant TEL QUEL `nicsoft.modes.finales.finale_pgn_import` (« Placer
-  les pièces », éditeur partagé `app_position_editor.js`, ou « Importer un
-  PGN » générique + navigation ply par ply, même module que l'écran
-  « Nouvelle position » des Finales, écrit par #505 précisément pour cette
-  réutilisation). AUCUN réglage « Je joue »/« Trait » séparé : le camp
-  d'Alain est TOUJOURS celui au trait de la FEN affichée
-  (`etat_ecran()["camp_alain"]`/`["trait"]`, identiques, dérivés à la
-  volée — jamais mémorisés à part). Changer de position (placer/importer/
-  naviguer) efface toujours la solution déjà saisie. Échiquiers (position
-  posée/importée, saisie de la solution) retaillés par #554 : même taille
-  que les autres écrans de jeu (`.screen-board-layout`, `--bd-size`),
-  remplace l'ancienne taille fixe 20rem.
+  les pièces », éditeur partagé `app_position_editor.js`, ou PGN générique +
+  navigation ply par ply, même module que l'écran « Nouvelle position » des
+  Finales, écrit par #505 précisément pour cette réutilisation). AUCUN
+  réglage « Je joue »/« Trait » séparé : le camp d'Alain est TOUJOURS celui
+  au trait de la FEN affichée (`etat_ecran()["camp_alain"]`/`["trait"]`,
+  identiques, dérivés à la volée — jamais mémorisés à part). Changer de
+  position (placer/importer/naviguer) efface toujours la solution déjà
+  saisie. Échiquiers (position posée/importée, saisie de la solution)
+  retaillés par #554 : même taille que les autres écrans de jeu
+  (`.screen-board-layout`, `--bd-size`), remplace l'ancienne taille fixe
+  20rem. Issue #557 : point d'entrée UNIQUE — l'accueil (avant toute
+  position posée) est désormais la zone d'import PGN elle-même (texte ou
+  fichier), avec « ✏️ Placer les pièces » à côté ; une seule zone gère les
+  deux sens de PGN, reconnus AUTOMATIQUEMENT CÔTÉ NAVIGATEUR par une regex
+  sur le texte collé (`/\[FEN\s+"/` → lot de puzzles déjà préparés, sinon
+  partie normale à naviguer) — jamais un champ serveur dédié. Lot détecté :
+  champs batch (adversaire proposé comme avant, orthographes alternatives)
+  affichés, bouton « 📥 Importer » (`mes_puzzles_edit_importer_lot`) ajoute
+  directement à la bibliothèque et affiche le résultat (ajoutés/ignorés/
+  refusés) SUR CE MÊME ÉCRAN — pas de retour automatique à la liste, Alain
+  clique « ← Retour » pour y revenir. Partie normale détectée : inchangé,
+  choix de partie + navigation ply par ply (`mes_puzzles_edit_import_texte`).
+  En MODIFICATION d'un puzzle existant (`edit_id` connu), le navigateur ne
+  propose jamais le chemin lot — revérifié côté serveur en défense en
+  profondeur (`mes_puzzles_edit_importer_lot` refuse silencieusement si
+  `edit_id`). Adversaire proposé automatiquement (#551, inchangé dans son
+  principe, déplacé ici) : `app_mes_puzzles.js::_mpEditProposerAdversaire`,
+  lit les en-têtes White/Black de TOUTES les parties collées, écarte les
+  noms d'Alain (`_knownUserNames`, alimenté par « Mes noms de joueur »/
+  `config_data`, voir app.js #451/#454) et remplit le champ s'il n'en reste
+  qu'un seul ; jamais si le champ a déjà été saisi à la main.
 
 État de session (`_mp`, module-level, mémoire PROCESS, jamais persisté ni
 partagé entre connexions — même principe que `_np` de `finale_np.py`).

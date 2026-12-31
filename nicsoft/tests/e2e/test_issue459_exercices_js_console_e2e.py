@@ -3074,13 +3074,14 @@ def _open_mes_puzzles_onglets(page):
     assert page.evaluate("() => (_mpData.puzzles || []).length") == 0
 
     # 2. Ajouter — position par import PGN générique, solution jouée à la main.
+    # Issue #557 : on arrive directement sur la zone d'import PGN (plus
+    # d'écran à deux boutons) — aucune partie du texte ne porte d'en-tête
+    # FEN, donc reconnue automatiquement comme une partie normale.
     page.locator('[data-action="mes_puzzles_ajouter"]').click()
     page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
-    page.locator("#mp-edit-accueil button").nth(1).click()
-    page.wait_for_selector("#mp-edit-import-panel", state="visible", timeout=5000)
     pgn_texte = '[Event "Partie"]\n[White "A"]\n[Black "B"]\n\n1. e4 e5 2. Nf3 Nc6 *\n'
     page.fill("#mp-edit-import-textarea", pgn_texte)
-    page.locator("#mp-edit-import-panel .btn-reprendre").click()
+    page.locator("#mp-edit-import-analyser-btn").click()
     # Scopé à #mp-edit-parties-liste : le scénario "finale_np" laisse sa
     # propre liste (#finale-np-parties-liste) dans le DOM, bien que masquée
     # — un sélecteur non scopé y verrait un second ".finale-np-partie-row".
@@ -3171,12 +3172,10 @@ def _open_mes_puzzles_onglets(page):
             "() => (_mpData.puzzles || []).every(p => p.nom !== 'Test e2e #550')", timeout=5000,
         )
 
-        # 5. Import en lot (texte collé) + adversaire proposé (issue #551)
-        # + filtre par adversaire. Premier des deux boutons portant cette
-        # action (l'autre, "Annuler", vit DANS le panneau qu'il referme —
-        # voir index.html).
-        page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
-        page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
+        # 5. Import en lot (texte collé) + adversaire proposé (issue #551,
+        # désormais sur l'écran d'ajout — issue #557) + filtre par adversaire.
+        page.locator('[data-action="mes_puzzles_ajouter"]').click()
+        page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
         # "Alain" simulé connu (normalement « Mes noms de joueur », voir
         # config_data/_reviewRegisterKnownName, app.js) — le texte collé
         # ci-dessous l'oppose à un seul autre nom (Dupont e2e), qui doit
@@ -3186,13 +3185,15 @@ def _open_mes_puzzles_onglets(page):
             '[Event "Puzzle import e2e"]\n[White "Alain"]\n[Black "Dupont e2e"]\n[SetUp "1"]\n'
             '[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]\n\n1. e4 *\n'
         )
-        page.fill("#mes-puzzles-import-textarea", pgn_lot)
+        page.fill("#mp-edit-import-textarea", pgn_lot)
         page.wait_for_function(
-            "() => document.getElementById('mes-puzzles-import-adversaire').value === 'Dupont e2e'",
+            "() => document.getElementById('mp-edit-import-adversaire').value === 'Dupont e2e'",
             timeout=5000,
         )
-        page.locator('[data-action="mes_puzzles_importer"]').click()
-        page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
+        page.locator("#mp-edit-import-lot-btn").click()
+        page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
+        page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
+        page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
         assert "Puzzle import e2e" in page.locator("#mes-puzzles-liste").inner_text()
 
         page.select_option("#mes-puzzles-filtre-adversaire", "Dupont e2e")
@@ -3200,14 +3201,6 @@ def _open_mes_puzzles_onglets(page):
             "() => document.getElementById('mes-puzzles-liste').children.length === 1", timeout=5000,
         )
         page.select_option("#mes-puzzles-filtre-adversaire", "")
-
-        # Panneau d'import laissé ouvert (jamais refermé après l'import ci-
-        # dessus) : _mpImportOuvert est un état JS local qui survit à la
-        # navigation entre écrans — le refermer ici pour que le scénario
-        # suivant qui réutilise ce même bouton (issue #552) retrouve un état
-        # de base propre, plutôt qu'un bouton qui referme au lieu d'ouvrir.
-        page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
-        page.wait_for_selector("#mes-puzzles-import-panel", state="hidden", timeout=5000)
 
         # État de base : n'y laisse aucun puzzle.
         page.locator("#mes-puzzles-liste button.btn-warning").first.click()
@@ -3240,12 +3233,14 @@ def _open_mes_puzzles_jouer_onglets(page):
     `_open_mes_puzzles_onglets` ci-dessus."""
     assert page.evaluate("() => (_mpData.puzzles || []).length") == 0
 
-    page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
-    page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
-    page.fill("#mes-puzzles-import-textarea", _MPJ_PGN)
-    page.fill("#mes-puzzles-import-adversaire", "Adversaire459")
-    page.locator('[data-action="mes_puzzles_importer"]').click()
-    page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
+    page.locator('[data-action="mes_puzzles_ajouter"]').click()
+    page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
+    page.fill("#mp-edit-import-textarea", _MPJ_PGN)
+    page.fill("#mp-edit-import-adversaire", "Adversaire459")
+    page.locator("#mp-edit-import-lot-btn").click()
+    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
+    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
     assert "Adversaire459" in page.locator("#mes-puzzles-liste").inner_text()
 
     page.select_option("#mes-puzzles-filtre-adversaire", "Adversaire459")
@@ -3285,6 +3280,13 @@ def _open_mes_puzzles_jouer_onglets(page):
     page.wait_for_selector("#mpj-result", state="visible", timeout=5000)
     page.locator("#mpj-btn-suivant").click()
     page.wait_for_selector("#screen-mes-puzzles-jouer-bilan", state="visible", timeout=5000)
+
+    # Issue #557 : "1er coup", jamais "1e coup" — seul coup de ce puzzle
+    # (_MPJ_PGN, une seule case e4), donc toujours le premier.
+    attendu_premier_coup = page.evaluate(
+        "() => t('mes_puzzles.jouer.quel_coup_premier', {total: 1})",
+    )
+    assert attendu_premier_coup in page.locator("#mpj-bilan-failed-list").inner_text()
 
     # Copier le bilan, puis retour à la liste.
     page.evaluate("() => navigator.clipboard.writeText('')")
@@ -3332,20 +3334,15 @@ def _open_mes_puzzles_jouer_un_puzzle(page):
     après (aucun résidu)."""
     assert page.evaluate("() => (_mpData.puzzles || []).length") == 0
 
-    # Panneau d'import laissé OUVERT par `_open_mes_puzzles_jouer_onglets`
-    # ci-dessus (jamais refermé, _mpImportOuvert est un état JS local qui
-    # survit à la navigation entre écrans) : ne l'ouvre que s'il est encore
-    # fermé, pour ne jamais le refermer par erreur par ce même bouton.
-    if not page.locator("#mes-puzzles-import-panel").is_visible():
-        page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
-        page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
-    page.fill("#mes-puzzles-import-textarea", _MPJ_PGN_B)
-    page.fill("#mes-puzzles-import-adversaire", "Adversaire459B")
-    page.locator('[data-action="mes_puzzles_importer"]').click()
-    page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
+    page.locator('[data-action="mes_puzzles_ajouter"]').click()
+    page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
+    page.fill("#mp-edit-import-textarea", _MPJ_PGN_B)
+    page.fill("#mp-edit-import-adversaire", "Adversaire459B")
+    page.locator("#mp-edit-import-lot-btn").click()
+    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
+    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
     assert "Adversaire459B" in page.locator("#mes-puzzles-liste").inner_text()
-    page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
-    page.wait_for_selector("#mes-puzzles-import-panel", state="hidden", timeout=5000)
 
     # Bouton « Jouer » DE CE PUZZLE (".btn-reprendre" DANS sa ligne — jamais
     # "#mes-puzzles-jouer-btn", le bouton global des filtres ; le bouton de
@@ -3435,6 +3432,42 @@ def _open_mes_puzzles_jouer_un_puzzle(page):
         page.remove_listener("dialog", _accepter_dialogue)
 
 
+def _open_mes_puzzles_ajouter_lot_onglets(page):
+    """Issue #557 : nouveaux sous-états de l'écran d'ajout — un texte PGN
+    reconnu comme un lot de puzzles déjà préparés (au moins un en-tête FEN)
+    affiche les champs propres au lot (Adversaire/Autres orthographes) et un
+    bouton « Importer » à la place d'« Analyser » ; le résultat de l'import
+    reste affiché sur ce MÊME écran (jamais de retour automatique à la
+    liste)."""
+    assert page.evaluate("() => (_mpData.puzzles || []).length") == 0
+
+    page.locator('[data-action="mes_puzzles_ajouter"]').click()
+    page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
+    pgn_lot = (
+        '[Event "Puzzle 459 ter"]\n[White "Joueur459ter"]\n[Black "Adversaire459ter"]\n[SetUp "1"]\n'
+        '[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]\n\n1. e4 *\n'
+    )
+    page.fill("#mp-edit-import-textarea", pgn_lot)
+    page.wait_for_selector("#mp-edit-import-lot-champs", state="visible", timeout=5000)
+    page.wait_for_selector("#mp-edit-import-analyser-btn", state="hidden", timeout=5000)
+    page.fill("#mp-edit-import-adversaire", "Adversaire459ter")
+    page.locator("#mp-edit-import-lot-btn").click()
+    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
+
+    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    assert "Adversaire459ter" in page.locator("#mes-puzzles-liste").inner_text()
+
+    def _accepter_dialogue(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter_dialogue)
+    try:
+        page.locator("#mes-puzzles-liste button.btn-warning").first.click()
+        page.wait_for_function("() => (_mpData.puzzles || []).length === 0", timeout=5000)
+    finally:
+        page.remove_listener("dialog", _accepter_dialogue)
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
@@ -3457,6 +3490,7 @@ SCENARIOS = [
     ("finale_np_tirage", _open_finale_np, _open_finale_np_tirage_onglets),
     ("mes_puzzles", _open_mes_puzzles, _open_mes_puzzles_onglets),
     ("mes_puzzles_jouer", _open_mes_puzzles_jouer, _open_mes_puzzles_jouer_onglets),
+    ("mes_puzzles_ajouter_lot", _open_mes_puzzles, _open_mes_puzzles_ajouter_lot_onglets),
 ]
 
 
