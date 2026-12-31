@@ -99,16 +99,15 @@ def _open_mes_puzzles(page):
 
 def _importer_puzzle(page, pgn_texte, adversaire):
     """Import en lot (issue #557 : désormais sur l'écran d'ajout, jamais
-    sur la liste) — un seul puzzle par appel, retour à la liste après
-    affichage du résultat."""
+    sur la liste) — un seul puzzle par appel. Issue #559 : un lot TRAITÉ
+    (toujours le cas ici, un seul puzzle valide par appel) ramène seul à la
+    liste, compte rendu affiché là en message fixe."""
     _open_mes_puzzles(page)
     page.locator('[data-action="mes_puzzles_ajouter"]').click()
     page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
     page.fill("#mp-edit-import-textarea", pgn_texte)
     page.fill("#mp-edit-import-adversaire", adversaire)
     page.locator("#mp-edit-import-lot-btn").click()
-    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
-    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
     page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
     assert adversaire in page.locator("#mes-puzzles-liste").inner_text()
 

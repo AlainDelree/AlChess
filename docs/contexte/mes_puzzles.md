@@ -71,9 +71,15 @@ cet onglet). « Retour » des deux écrans, dans un `.cfg-hh-footer` dédié
   partie normale à naviguer) — jamais un champ serveur dédié. Lot détecté :
   champs batch (adversaire proposé comme avant, orthographes alternatives)
   affichés, bouton « 📥 Importer » (`mes_puzzles_edit_importer_lot`) ajoute
-  directement à la bibliothèque et affiche le résultat (ajoutés/ignorés/
-  refusés) SUR CE MÊME ÉCRAN — pas de retour automatique à la liste, Alain
-  clique « ← Retour » pour y revenir. Partie normale détectée : inchangé,
+  directement à la bibliothèque. Issue #559 : lot TRAITÉ (≥1 ajouté) →
+  retour automatique SEUL à la liste (`mes_puzzles.launch_mes_puzzles`),
+  compte rendu (ajoutés/ignorés/refusés) affiché là en message FIXE
+  (`#mes-puzzles-import-lot-resultat`, jamais un toast — mémoire PROCESS
+  `_dernier_import_lot`, effacée par tout retour normal à cette liste :
+  autre onglet, autre écran, nouvel ajout). Lot refusé EN BLOC (rien
+  ajouté, `ajoutes` vide — choix simple retenu pour « rien n'a pu être
+  traité », doublons compris) : reste sur CET écran avec le message et le
+  texte saisi, comme avant #559. Partie normale détectée : inchangé,
   choix de partie + navigation ply par ply (`mes_puzzles_edit_import_texte`).
   En MODIFICATION d'un puzzle existant (`edit_id` connu), le navigateur ne
   propose jamais le chemin lot — revérifié côté serveur en défense en

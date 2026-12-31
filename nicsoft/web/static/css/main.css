@@ -2000,6 +2000,25 @@
    d'en-tête (Ajouter/Importer) restent toujours avant une éventuelle longue
    liste (.mp-liste, qui défile elle-même en plus, en interne). */
 #mes-puzzles-corrompu, #mes-puzzles-main { width: 100%; max-width: 48rem; }
+/* Compte rendu d'import en lot (issue #559) — budget vertical de cet écran
+   déjà tendu à la plus petite résolution testée (1298x620, voir
+   test_mesure_ecran_liste : jamais de défilement de la PAGE, seul
+   .cfg-hh-scroll défile). Hauteur/marge/remplissage réduits par rapport à
+   .finale-recettes-resultat (10rem/0.75rem/0.5rem, pensée pour des écrans à
+   plus de marge) : la différence (quelques puzzles, compte rendu court)
+   suffit à faire déborder la page à cette résolution sans cette réduction.
+   .mp-liste cède en plus une partie de la sienne quand ce compte rendu est
+   affiché (classe `.mp-has-import-resultat`, app_mes_puzzles.js) : sans
+   effet avec peu de puzzles (liste déjà sous son max-height), mais évite
+   un débordement si beaucoup de puzzles ET un long compte rendu de refus
+   coïncident. La marge du bouton "Ajouter" juste au-dessus (.finale-np-
+   import-actions, 0.75rem) fusionne avec la marge haute de ce compte rendu
+   (fusion de marges verticales adjacentes, CSS standard) : réduire SA
+   seule marge n'aurait donc aucun effet sans réduire aussi celle du
+   bouton — faite ici seulement tant que ce compte rendu est affiché. */
+#mes-puzzles-import-lot-resultat { margin-top: 0.25rem; padding: 0.2rem 0.75rem; max-height: 5rem; line-height: 1.25; }
+#mes-puzzles-main.mp-has-import-resultat > .finale-np-import-actions:first-of-type { margin-bottom: 0.25rem; }
+#mes-puzzles-main.mp-has-import-resultat .mp-liste { max-height: calc(60vh - 7.5rem); }
 /* Filtres Adversaire/Type/Couleur côte à côte sur une ligne (issue #555,
    remplace 3 <select> empilés qui prenaient la moitié de l'écran) — largeur
    de la liste des puzzles ci-dessous (#mes-puzzles-liste/.mp-liste). */

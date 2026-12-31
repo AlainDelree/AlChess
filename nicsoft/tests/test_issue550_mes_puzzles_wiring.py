@@ -95,7 +95,9 @@ def test_launch_mes_puzzles_liste_vide(_mes_puzzles_isolee):
     backend = _mes_puzzles_isolee
     mp_mod.launch_mes_puzzles()
     etat = _dernier_etat(backend, "mes_puzzles")
-    assert etat == {"puzzles": [], "adversaires": [], "corrompu": False}
+    assert etat == {
+        "puzzles": [], "adversaires": [], "corrompu": False, "dernier_import_lot": None,
+    }
 
 
 def test_mes_puzzles_supprimer(_mes_puzzles_isolee):
@@ -164,10 +166,11 @@ def test_mes_puzzles_voir_etat_oublie_apres_retour_a_la_liste(_mes_puzzles_isole
     assert mp_mod.voir_etat_ecran() == {}
 
 
-def test_importer_lot_ajoute_et_reste_sur_lecran(_mes_puzzles_isolee):
-    # Issue #557 : l'import en lot est désormais sur l'écran d'ajout
-    # (mes_puzzles_edit.py), jamais sur la liste — il n'enchaîne plus
-    # automatiquement sur launch_mes_puzzles() (le résultat reste affiché).
+def test_importer_lot_ajoute_retourne_seul_a_la_liste(_mes_puzzles_isolee):
+    # Issue #559 : un lot TRAITÉ (≥1 ajouté) ramène désormais seul à la
+    # liste (launch_mes_puzzles(resultat)), compte rendu affiché là —
+    # jamais plus l'événement "mes_puzzles_edit_import_lot_resultat"
+    # (réservé au lot refusé en bloc, voir test ci-dessous).
     backend = _mes_puzzles_isolee
     pgn = (
         '[Event "P1"]\n[White "Alain"]\n[Black "Dupont"]\n[SetUp "1"]\n'
@@ -176,9 +179,28 @@ def test_importer_lot_ajoute_et_reste_sur_lecran(_mes_puzzles_isolee):
     mpe_mod.mes_puzzles_edit_importer_lot({
         "texte": pgn, "adversaire": "Dupont", "noms_adversaire": "Dupont, D. le Terrible",
     })
-    resultats = _evenements(backend, "mes_puzzles_edit_import_lot_resultat")
-    assert resultats[-1]["ajoutes"] == [{"titre": "P1"}]
+    assert _evenements(backend, "mes_puzzles_edit_import_lot_resultat") == []
+    etat = _dernier_etat(backend, "mes_puzzles")
+    assert etat["dernier_import_lot"]["ajoutes"] == [{"titre": "P1"}]
+    assert len(etat["puzzles"]) == 1
     assert len(data_mod.lister()) == 1
+
+
+def test_importer_lot_refuse_en_bloc_reste_sur_lecran(_mes_puzzles_isolee):
+    # Issue #559 : un lot refusé EN BLOC (rien ajouté) reste sur l'écran
+    # d'ajout, comportement inchangé depuis #557 — jamais de retour
+    # automatique à la liste dans ce cas.
+    backend = _mes_puzzles_isolee
+    pgn = (
+        '[Event "P1"]\n[White "Alain"]\n[Black "Dupont"]\n[SetUp "1"]\n'
+        f'[FEN "{FEN_DEPART}"]\n\n1. e5 *\n'
+    )
+    mpe_mod.mes_puzzles_edit_importer_lot({"texte": pgn, "adversaire": "Dupont"})
+    resultats = _evenements(backend, "mes_puzzles_edit_import_lot_resultat")
+    assert resultats[-1]["ajoutes"] == []
+    assert len(resultats[-1]["refuses"]) == 1
+    assert _dernier_etat(backend, "mes_puzzles") is None
+    assert len(data_mod.lister()) == 0
 
 
 def test_importer_lot_sans_adversaire_erreur(_mes_puzzles_isolee):

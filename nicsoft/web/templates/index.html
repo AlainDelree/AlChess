@@ -2862,6 +2862,15 @@
       <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_ajouter" data-i18n="mes_puzzles.liste.btn.ajouter">➕ Ajouter un puzzle</button>
     </div>
 
+    <!-- Compte rendu d'un import en lot TRAITÉ (≥1 ajouté), ramené seul ici
+         par le serveur (issue #559) — message FIXE (jamais un toast),
+         hauteur bornée/défilement interne (.finale-recettes-resultat,
+         même classe que le panneau équivalent de l'écran d'ajout) pour
+         qu'un long compte rendu ne pousse jamais la liste hors de l'écran.
+         Disparaît dès qu'on quitte cet écran (autre onglet, autre écran,
+         nouvel ajout) — voir mes_puzzles.py::launch_mes_puzzles. -->
+    <div id="mes-puzzles-import-lot-resultat" class="finale-recettes-resultat" style="display:none;"></div>
+
     <!-- Filtres Adversaire/Type/Couleur (issue #552) côte à côte sur une
          seule ligne, dans la largeur de la liste des puzzles ci-dessous
          (issue #555) — utilisés par la liste ET par « Jouer » juste en

@@ -40,7 +40,12 @@ relocalisée) ; une partie normale appelle toujours
 `mes_puzzles_edit_import_texte` (choix de la position, inchangé). En
 modification d'un puzzle existant (`edit_id` déjà connu), le navigateur ne
 montre jamais le chemin d'import en lot — revérifié ici en défense en
-profondeur (`mes_puzzles_edit_importer_lot` refuse si `edit_id`)."""
+profondeur (`mes_puzzles_edit_importer_lot` refuse si `edit_id`).
+
+Issue #559 : un lot TRAITÉ (≥1 puzzle ajouté) ramène désormais seul à la
+liste (voir `mes_puzzles_edit_importer_lot` et `mes_puzzles.
+launch_mes_puzzles`), compte rendu affiché là-bas en message fixe. Un lot
+refusé EN BLOC (rien ajouté) reste sur cet écran, inchangé."""
 
 import logging
 import re
@@ -251,10 +256,13 @@ def mes_puzzles_edit_importer_lot(action: dict) -> None:
 
     Même logique d'import que l'ancienne `mes_puzzles.
     mes_puzzles_import_texte` (#550, relocalisée ici) : ajoute directement
-    les puzzles à la bibliothèque et reste sur CET écran pour en afficher
-    le résultat (ajoutés/ignorés/refusés) — pas de retour automatique à la
-    liste, pour que « tout ce que faisait l'ancien panneau d'import passe
-    par l'écran d'ajout » reste vrai même pour le résultat."""
+    les puzzles à la bibliothèque. Issue #559 : lot TRAITÉ (≥1 puzzle
+    ajouté) → retour automatique seul à la liste (mes_puzzles.
+    launch_mes_puzzles), avec le compte rendu complet (ajoutés/ignorés/
+    refusés) affiché là-bas en message fixe. Lot refusé EN BLOC (aucun
+    ajout — choix le plus simple retenu pour « rien n'a pu être traité » :
+    `ajoutes` vide, qu'il soit dû à des refus ou à des doublons) → reste sur
+    CET écran avec le message et le texte saisi, comme avant #559."""
     with _mp_lock:
         edit_id = _mp.get("edit_id")
     if edit_id:
@@ -275,7 +283,11 @@ def mes_puzzles_edit_importer_lot(action: dict) -> None:
         "[MES-PUZZLES] Import (écran d'ajout) : %d ajouté(s), %d ignoré(s), %d refusé(s).",
         len(resultat["ajoutes"]), len(resultat["ignores"]), len(resultat["refuses"]),
     )
-    send_event("mes_puzzles_edit_import_lot_resultat", resultat)
+    if resultat["ajoutes"]:
+        from nicsoft.core.game_manager_modes.mes_puzzles import launch_mes_puzzles
+        launch_mes_puzzles(resultat)
+    else:
+        send_event("mes_puzzles_edit_import_lot_resultat", resultat)
 
 
 def mes_puzzles_edit_choisir_partie(action: dict) -> None:

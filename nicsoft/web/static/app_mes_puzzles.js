@@ -32,8 +32,31 @@ function mesPuzzlesRender(data) {
   const corrompuEl = document.getElementById("mes-puzzles-corrompu");
   if (corrompuEl) corrompuEl.style.display = _mpData.corrompu ? "block" : "none";
 
+  _mpRenderImportLotResultat();
   _mpRenderFiltreOptions();
   mesPuzzlesRenderListe();
+}
+
+// Compte rendu d'un import en lot TRAITÉ (≥1 ajouté), ramené ici par le
+// retour automatique (issue #559) — message FIXE (jamais un toast,
+// `.finale-recettes-resultat` : hauteur bornée, défile en interne pour
+// qu'un long compte rendu ne pousse jamais la liste hors de l'écran).
+// Disparaît dès que le serveur ne le retransmet plus (tout autre retour à
+// cet écran : changement d'onglet, autre écran, nouvel ajout — voir
+// mes_puzzles.py::launch_mes_puzzles).
+function _mpRenderImportLotResultat() {
+  const el = document.getElementById("mes-puzzles-import-lot-resultat");
+  if (!el) return;
+  const data = _mpData.dernier_import_lot;
+  el.style.display = data ? "block" : "none";
+  // `.mp-has-import-resultat` (main.css) réduit la hauteur de .mp-liste
+  // pendant que ce compte rendu est affiché — sans ça, à la plus petite
+  // résolution testée (1298x620), la page elle-même devrait défiler
+  // (test_mesure_ecran_liste, issue #554/#555), ce que cet écran ne fait
+  // jamais par ailleurs (seul .cfg-hh-scroll défile).
+  const main = document.getElementById("mes-puzzles-main");
+  if (main) main.classList.toggle("mp-has-import-resultat", !!data);
+  if (data) _mpBuildImportLotResultatEl(el, data);
 }
 
 function _mpRenderFiltreOptions() {
@@ -557,13 +580,11 @@ function mesPuzzlesEditImporterLot() {
   });
 }
 
-// Reste sur cet écran (jamais de retour automatique à la liste) pour que
-// le résultat reste visible — « ← Retour » (en-tête de l'écran) ramène à
-// la liste, déjà à jour (relue depuis le disque à l'ouverture).
-function _mpEditRenderImportLotResultat() {
-  const el = document.getElementById("mp-edit-import-lot-resultat");
-  if (!el || !_mpEditBatchResultat) return;
-  const data = _mpEditBatchResultat;
+// Contenu du compte rendu d'import en lot — partagé par l'écran d'ajout
+// (lot refusé en bloc, _mpEditRenderImportLotResultat ci-dessous) et par
+// la liste (lot traité, _mpRenderImportLotResultat ci-dessus, issue #559) :
+// même donnée serveur ({ajoutes, ignores, refuses}), même contenu affiché.
+function _mpBuildImportLotResultatEl(el, data) {
   el.innerHTML = "";
 
   const resume = document.createElement("div");
@@ -599,6 +620,15 @@ function _mpEditRenderImportLotResultat() {
       el.appendChild(ligne);
     });
   }
+}
+
+// Reste sur cet écran (lot refusé en bloc, rien ajouté — issue #559) pour
+// que le résultat reste visible — « ← Retour » (en-tête de l'écran) ramène
+// à la liste, déjà à jour (relue depuis le disque à l'ouverture).
+function _mpEditRenderImportLotResultat() {
+  const el = document.getElementById("mp-edit-import-lot-resultat");
+  if (!el || !_mpEditBatchResultat) return;
+  _mpBuildImportLotResultatEl(el, _mpEditBatchResultat);
 }
 
 socket.on("mes_puzzles_edit_import_lot_resultat", (data) => {

@@ -210,6 +210,16 @@ Issue #554 : l'écran de choix intermédiaire "puzzles" est retiré (onglets
 le scénario "mes_puzzles" existant est à nouveau complété ci-dessous pour
 suivre ce nouveau chemin.
 
+Issue #559 : un lot TRAITÉ (≥1 ajouté) ramène désormais seul à la liste,
+compte rendu affiché là en message FIXE (`#mes-puzzles-import-lot-
+resultat`, nouvel état de l'écran liste — toujours `_app_state`
+"mes_puzzles", aucune nouvelle entrée `SCENARIOS`) ; un lot refusé EN BLOC
+(rien ajouté) reste sur l'écran d'ajout, inchangé. Le scénario dédié
+"mes_puzzles_ajouter_lot" (`_open_mes_puzzles_ajouter_lot_onglets`
+ci-dessous) couvre désormais les deux chemins, dans cet ordre, ainsi que la
+disparition du compte rendu en quittant la liste (changement d'onglet) et
+l'écran d'ajout vide une fois rouvert.
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -3190,10 +3200,12 @@ def _open_mes_puzzles_onglets(page):
             "() => document.getElementById('mp-edit-import-adversaire').value === 'Dupont e2e'",
             timeout=5000,
         )
+        # Issue #559 : lot traité (≥1 ajouté) → retour automatique seul à la
+        # liste, compte rendu affiché là en message fixe (jamais besoin de
+        # cliquer « Retour » ici, ce bouton n'est plus sur l'écran courant).
         page.locator("#mp-edit-import-lot-btn").click()
-        page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
-        page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
         page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+        page.wait_for_selector("#mes-puzzles-import-lot-resultat", state="visible", timeout=5000)
         assert "Puzzle import e2e" in page.locator("#mes-puzzles-liste").inner_text()
 
         page.select_option("#mes-puzzles-filtre-adversaire", "Dupont e2e")
@@ -3237,9 +3249,8 @@ def _open_mes_puzzles_jouer_onglets(page):
     page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
     page.fill("#mp-edit-import-textarea", _MPJ_PGN)
     page.fill("#mp-edit-import-adversaire", "Adversaire459")
+    # Issue #559 : lot traité → retour automatique seul à la liste.
     page.locator("#mp-edit-import-lot-btn").click()
-    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
-    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
     page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
     assert "Adversaire459" in page.locator("#mes-puzzles-liste").inner_text()
 
@@ -3338,9 +3349,8 @@ def _open_mes_puzzles_jouer_un_puzzle(page):
     page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
     page.fill("#mp-edit-import-textarea", _MPJ_PGN_B)
     page.fill("#mp-edit-import-adversaire", "Adversaire459B")
+    # Issue #559 : lot traité → retour automatique seul à la liste.
     page.locator("#mp-edit-import-lot-btn").click()
-    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
-    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
     page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
     assert "Adversaire459B" in page.locator("#mes-puzzles-liste").inner_text()
 
@@ -3436,11 +3446,53 @@ def _open_mes_puzzles_ajouter_lot_onglets(page):
     """Issue #557 : nouveaux sous-états de l'écran d'ajout — un texte PGN
     reconnu comme un lot de puzzles déjà préparés (au moins un en-tête FEN)
     affiche les champs propres au lot (Adversaire/Autres orthographes) et un
-    bouton « Importer » à la place d'« Analyser » ; le résultat de l'import
-    reste affiché sur ce MÊME écran (jamais de retour automatique à la
-    liste)."""
+    bouton « Importer » à la place d'« Analyser ».
+
+    Issue #559 : un lot refusé EN BLOC (rien ajouté, ex. coup impossible
+    depuis la position de départ) reste sur CET écran avec le message et le
+    texte saisi ; un lot ensuite TRAITÉ (≥1 ajouté) ramène seul à la liste,
+    compte rendu affiché là en message FIXE (jamais un toast) — qui
+    disparaît en changeant d'onglet, et laisse l'écran d'ajout vide une fois
+    rouvert."""
     assert page.evaluate("() => (_mpData.puzzles || []).length") == 0
 
+    page.locator('[data-action="mes_puzzles_ajouter"]').click()
+    page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
+
+    # 1. Lot refusé EN BLOC (1. e5 illégal depuis la position de départ) —
+    # reste sur l'écran d'ajout, message + texte saisi inchangés.
+    pgn_refuse = (
+        '[Event "Puzzle 459 ter refuse"]\n[White "Joueur459ter"]\n[Black "Adversaire459ter"]\n[SetUp "1"]\n'
+        '[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]\n\n1. e5 *\n'
+    )
+    page.fill("#mp-edit-import-textarea", pgn_refuse)
+    page.wait_for_selector("#mp-edit-import-lot-champs", state="visible", timeout=5000)
+    page.wait_for_selector("#mp-edit-import-analyser-btn", state="hidden", timeout=5000)
+    page.fill("#mp-edit-import-adversaire", "Adversaire459ter")
+    page.locator("#mp-edit-import-lot-btn").click()
+    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
+    attendu_refus = page.evaluate(
+        "() => t('mes_puzzles.import.resultat', {ajoutes: 0, ignores: 0, refuses: 1})",
+    )
+    assert attendu_refus in page.locator("#mp-edit-import-lot-resultat").inner_text()
+    assert page.locator("#screen-mes-puzzles-edit").is_visible()
+    # La zone de texte, masquée tant que le résultat reste affiché (voir
+    # _mpEditRenderAccueilSousBlocs), garde malgré tout sa valeur — lue par
+    # input_value() indépendamment de l'affichage.
+    assert page.locator("#mp-edit-import-textarea").input_value() == pgn_refuse
+    assert not page.locator("#mes-puzzles-import-lot-resultat").is_visible()
+
+    # Aucun chemin de reprise SUR CET écran une fois le résultat affiché
+    # (comme aujourd'hui, voir docstring) — seul « ← Retour » permet de
+    # recommencer, sans rien avoir ajouté à la bibliothèque.
+    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    assert page.evaluate("() => (_mpData.puzzles || []).length") == 0
+    assert not page.locator("#mes-puzzles-import-lot-resultat").is_visible()
+
+    # 2. Nouvel ajout, texte valide (position de départ légale) cette fois
+    # — lot TRAITÉ → retour automatique seul à la liste, compte rendu
+    # affiché là, jamais en toast (#toast masqué juste après).
     page.locator('[data-action="mes_puzzles_ajouter"]').click()
     page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
     pgn_lot = (
@@ -3449,14 +3501,41 @@ def _open_mes_puzzles_ajouter_lot_onglets(page):
     )
     page.fill("#mp-edit-import-textarea", pgn_lot)
     page.wait_for_selector("#mp-edit-import-lot-champs", state="visible", timeout=5000)
-    page.wait_for_selector("#mp-edit-import-analyser-btn", state="hidden", timeout=5000)
     page.fill("#mp-edit-import-adversaire", "Adversaire459ter")
     page.locator("#mp-edit-import-lot-btn").click()
-    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    page.wait_for_selector("#mes-puzzles-import-lot-resultat", state="visible", timeout=5000)
+    attendu_ajout = page.evaluate(
+        "() => t('mes_puzzles.import.resultat', {ajoutes: 1, ignores: 0, refuses: 0})",
+    )
+    assert attendu_ajout in page.locator("#mes-puzzles-import-lot-resultat").inner_text()
+    assert "Adversaire459ter" in page.locator("#mes-puzzles-liste").inner_text()
+    # Message fixe, jamais un toast — `page` est SESSION-scoped (conftest.py,
+    # issue #483) : un toast d'un scénario précédent peut encore être visible
+    # ici (son minuteur de 4s non écoulé), donc jamais `classList.contains
+    # ("show")` seul ; on vérifie plutôt que CE compte rendu n'est jamais
+    # passé à afficherToast (son texte n'apparaît jamais dans #toast).
+    assert attendu_ajout not in page.evaluate("() => document.getElementById('toast').textContent")
 
+    # 3. Changer d'onglet (Puzzles Lichess, grisé mais navigable par
+    # `sendAction` direct sur ce serveur de test sans jeton — même procédé
+    # que `_open_lichess_puzzle` ci-dessus) puis revenir — le compte rendu a
+    # disparu.
+    page.evaluate("() => sendAction({type: 'mode', value: 'lichess_puzzle'})")
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
+    page.evaluate("() => sendAction({type: 'mode', value: 'mes_puzzles'})")
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    assert not page.locator("#mes-puzzles-import-lot-resultat").is_visible()
+
+    # 4. Nouvel ajout : l'écran rouvert est vide (jamais le texte du lot
+    # précédent), puis retour à la liste (toujours sans compte rendu).
+    page.locator('[data-action="mes_puzzles_ajouter"]').click()
+    page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
+    assert page.locator("#mp-edit-import-textarea").input_value() == ""
+    assert not page.locator("#mp-edit-import-lot-resultat").is_visible()
     page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
     page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
-    assert "Adversaire459ter" in page.locator("#mes-puzzles-liste").inner_text()
+    assert not page.locator("#mes-puzzles-import-lot-resultat").is_visible()
 
     def _accepter_dialogue(dialog):
         dialog.accept()

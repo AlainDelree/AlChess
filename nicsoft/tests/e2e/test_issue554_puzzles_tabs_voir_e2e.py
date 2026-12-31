@@ -359,9 +359,9 @@ def _puzzle_voir(_etat_de_base):
     page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
     page.fill("#mp-edit-import-textarea", PGN_VOIR)
     page.fill("#mp-edit-import-adversaire", ADV_VOIR)
+    # Issue #559 : lot TRAITÉ (toujours le cas ici) → retour automatique
+    # seul à la liste, jamais besoin de cliquer « Retour ».
     page.locator("#mp-edit-import-lot-btn").click()
-    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
-    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
     page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
     yield page
 
@@ -485,9 +485,9 @@ def _importer_puzzle_mesure(page):
     page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
     page.fill("#mp-edit-import-textarea", PGN_MESURE_VOIR)
     page.fill("#mp-edit-import-adversaire", ADV_MESURE_VOIR)
+    # Issue #559 : lot TRAITÉ (toujours le cas ici) → retour automatique
+    # seul à la liste, jamais besoin de cliquer « Retour ».
     page.locator("#mp-edit-import-lot-btn").click()
-    page.wait_for_selector("#mp-edit-import-lot-resultat", state="visible", timeout=5000)
-    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
     page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
 
 
