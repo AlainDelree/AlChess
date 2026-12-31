@@ -983,16 +983,12 @@ def _open_lichess_puzzle_solution_nav_onglets(page):
         timeout=5000,
     )
 
-    # Fin par défaut (dernier coup déjà visible) : Avancer/Fin grisés.
-    assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-next').disabled") is True
-    assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-end').disabled") is True
-
-    # Début (bouton) : Début/Reculer grisés, Avancer/Fin de nouveau actifs.
-    page.locator("#lichess-puzzle-nav-start").click()
-    page.wait_for_function(
-        "() => document.getElementById('lichess-puzzle-nav-start').disabled === true", timeout=5000,
-    )
+    # Début par défaut (issue #547 : position proposée à résoudre, aucun
+    # coup joué) : Début/Reculer grisés, Avancer/Fin actifs.
+    assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-start').disabled") is True
+    assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-prev').disabled") is True
     assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-next').disabled") is False
+    assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-end').disabled") is False
 
     # Flèche droite du clavier : avance d'un coup.
     page.keyboard.press("ArrowRight")
@@ -1003,20 +999,24 @@ def _open_lichess_puzzle_solution_nav_onglets(page):
         timeout=5000,
     )
 
-    # Clic direct sur le 2e coup de la liste, puis flèche gauche (recule).
+    # Clic direct sur le 2e coup de la liste : Avancer/Fin grisés (fin
+    # atteinte), Début/Reculer de nouveau actifs.
     page.locator("#lichess-puzzle-solution-nav-list li").nth(1).click()
     page.wait_for_function(
         "() => document.getElementById('lichess-puzzle-nav-end').disabled === true", timeout=5000,
     )
+    assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-start').disabled") is False
+
+    # Flèche gauche du clavier : recule d'un coup.
     page.keyboard.press("ArrowLeft")
     page.wait_for_function(
         "() => document.getElementById('lichess-puzzle-nav-end').disabled === false", timeout=5000,
     )
 
-    # Fin (bouton) : revient à la position déjà affichée par défaut.
-    page.locator("#lichess-puzzle-nav-end").click()
+    # Début (bouton) : revient à la position affichée par défaut.
+    page.locator("#lichess-puzzle-nav-start").click()
     page.wait_for_function(
-        "() => document.getElementById('lichess-puzzle-nav-end').disabled === true", timeout=5000,
+        "() => document.getElementById('lichess-puzzle-nav-start').disabled === true", timeout=5000,
     )
 
 

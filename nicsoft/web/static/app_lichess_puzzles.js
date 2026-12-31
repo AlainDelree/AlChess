@@ -1064,8 +1064,8 @@ socket.on("lichess_puzzle_result", (data) => {
   // Issue #390, point 7 : la cote du PROBLÈME, masquée pendant la
   // résolution (voir socket.on("app_state") plus haut), est révélée ici —
   // comme avant cette issue, elle reste affichée pendant tout le temps où
-  // le panneau de résultat est visible (y compris pendant "Voir la
-  // solution", qui réémet ce même évènement, voir puzzle_game.py::_show_solution).
+  // le panneau de résultat est visible (y compris après "Voir la solution",
+  // qui réémet ce même évènement, voir puzzle_game.py::VirtualPuzzleGame._wait_post_result_decision).
   const ratingEl = document.getElementById("lichess-puzzle-rating");
   if (ratingEl) ratingEl.textContent = (typeof data.rating === "number") ? t("lichess.puzzle.cote", { rating: data.rating }) : "";
   // Issue #390, point 8 ; issue #409 : "Voir le bilan" seulement au
@@ -1456,13 +1456,23 @@ function _lichessPuzzleSolutionNavStep(delta) {
 // — appelée une seule fois par problème, à l'arrivée de la liste complète
 // (jamais reconstruite ensuite, contrairement à _lichessPuzzleRenderThemeOptions :
 // son contenu ne change plus une fois reçu).
+//
+// Numérotation (issue #547) : quand la liste commence par les Noirs (les
+// Blancs ont déjà joué avant le premier coup de la solution), ce premier
+// coup noir partage le numéro du coup blanc absent qui le précède — un
+// décalage d'un demi-coup (`shift`) avant le calcul habituel
+// (Math.floor(i/2)+1) replace alors chaque coup blanc suivant au bon
+// numéro (sinon le 2e coup blanc répétait à tort le numéro 1, bug réel
+// constaté par Alain).
 function _lichessPuzzleBuildSolutionNavList() {
   const list = document.getElementById("lichess-puzzle-solution-nav-list");
   if (!list) return;
   list.textContent = "";
+  const startsWithBlack = _puzzleSolutionMoves.length > 0 && _puzzleSolutionMoves[0].color === "black";
+  const shift = startsWithBlack ? 1 : 0;
   _puzzleSolutionMoves.forEach((m, i) => {
     const li = document.createElement("li");
-    const n = Math.floor(i / 2) + 1;
+    const n = Math.floor((i + shift) / 2) + 1;
     const prefix = (m.color === "white") ? `${n}. ` : (i === 0 ? `${n}… ` : "");
     li.textContent = prefix + m.san;
     li.addEventListener("click", () => _lichessPuzzleSolutionNavGoto(i));
@@ -1474,7 +1484,9 @@ function _lichessPuzzleBuildSolutionNavList() {
 // surligné sur l'échiquier comme n'importe quel autre coup — issue #363)
 // et met à jour la mise en évidence de la liste + l'état des boutons
 // (jamais de défilement circulaire : Début/Reculer grisés en tête, Avancer/
-// Fin grisés en fin).
+// Fin grisés en fin). Issue #547 : au-delà d'une douzaine de demi-coups, la
+// liste défile (voir main.css) — le coup courant reste toujours visible
+// (`scrollIntoView`), jamais besoin de défiler soi-même pour le retrouver.
 function _lichessPuzzleRenderSolutionNav() {
   const atStart = _puzzleSolutionNavIdx < 0;
   const fen = atStart ? _puzzleSolutionFenBefore : _puzzleSolutionMoves[_puzzleSolutionNavIdx].fen;
@@ -1482,7 +1494,12 @@ function _lichessPuzzleRenderSolutionNav() {
   if (fen) _renderLichessPuzzleBoard(fen, uci);
   const list = document.getElementById("lichess-puzzle-solution-nav-list");
   if (list) {
-    Array.from(list.children).forEach((li, i) => li.classList.toggle("selected", i === _puzzleSolutionNavIdx));
+    Array.from(list.children).forEach((li, i) => {
+      const selected = i === _puzzleSolutionNavIdx;
+      li.classList.toggle("selected", selected);
+      if (selected) li.scrollIntoView({ block: "nearest" });
+    });
+    if (atStart) list.scrollTop = 0;
   }
   const atEnd = _puzzleSolutionNavIdx >= _puzzleSolutionMoves.length - 1;
   const startBtn = document.getElementById("lichess-puzzle-nav-start");
@@ -1498,10 +1515,12 @@ function _lichessPuzzleRenderSolutionNav() {
 socket.on("lichess_puzzle_solution_list", (data) => {
   _puzzleSolutionMoves = Array.isArray(data.moves) ? data.moves : [];
   _puzzleSolutionFenBefore = (typeof data.fen_before === "string") ? data.fen_before : "";
-  // Affiche la fin par défaut — position déjà visible à l'écran à cet
-  // instant (dernier coup joué ou rejoué), jamais un retour en arrière
-  // inattendu.
-  _puzzleSolutionNavIdx = _puzzleSolutionMoves.length - 1;
+  // Ouvre toujours au DÉBUT (issue #547) — position proposée à résoudre,
+  // aucun coup joué, qu'il s'agisse d'un problème résolu du premier coup,
+  // réussi à l'entraînement après un raté, ou de "Voir la solution" :
+  // Alain avance lui-même, jamais un déroulé ni un retour en arrière
+  // surprenant depuis la fin.
+  _puzzleSolutionNavIdx = -1;
   const nav = document.getElementById("lichess-puzzle-solution-nav");
   if (nav) nav.style.display = _puzzleSolutionMoves.length ? "" : "none";
   _lichessPuzzleBuildSolutionNavList();

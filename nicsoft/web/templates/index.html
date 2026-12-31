@@ -1581,11 +1581,11 @@
              problème pour ces deux boutons seulement — jamais affiché avant
              la fin par ailleurs). -->
         <div id="lichess-puzzle-fen-actions" class="lichess-puzzle-fen-actions">
-          <button id="lichess-puzzle-btn-copy-fen" class="btn" type="button" onclick="_lichessPuzzleCopyFen()" data-i18n="lichess.puzzle.copier_fen">📋 Copier le FEN</button>
+          <!-- Issue #393, point 4 (note sur l'orientation) + issue #547
+               (gain de place dans le panneau) : infobulle plutôt qu'un
+               paragraphe toujours affiché — même clé i18n, jamais dupliquée. -->
+          <button id="lichess-puzzle-btn-copy-fen" class="btn" type="button" onclick="_lichessPuzzleCopyFen()" data-i18n="lichess.puzzle.copier_fen" data-i18n-title="lichess.puzzle.fen_orientation_note" title="Le FEN copié n'inclut pas l'orientation de l'échiquier — « Analyser sur Lichess » l'ouvre déjà dans le bon sens.">📋 Copier le FEN</button>
           <button id="lichess-puzzle-btn-analyse-lichess" class="btn" type="button" onclick="_lichessPuzzleAnalyseOnLichess()" data-i18n="lichess.puzzle.analyser_lichess">🔎 Analyser sur Lichess</button>
-          <!-- Issue #393, point 4 : un FEN seul ne porte aucune orientation —
-               précise où elle est reprise (le FEN copié n'est pas modifié). -->
-          <p class="outil-desc" data-i18n="lichess.puzzle.fen_orientation_note">Le FEN copié n'inclut pas l'orientation de l'échiquier — « Analyser sur Lichess » l'ouvre déjà dans le bon sens.</p>
         </div>
         <!-- Navigation dans la solution complète (issue #546, mode "Sur
              l'écran" seulement) — affichée dès que la suite est connue avec

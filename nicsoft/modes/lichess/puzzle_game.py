@@ -81,11 +81,12 @@ class _BackMenuDuringPuzzle(Exception):
 class _ActionDuringPause(Exception):
     """Issue #546 : "Problème suivant"/"Voir la solution" reçu pendant une
     pause purement cosmétique de VirtualPuzzleGame (_wait_for_board_fen,
-    utilisée après la réponse adverse forcée pendant l'entraînement, ou
-    entre chaque coup de _show_solution) — jamais silencieusement perdue
-    comme le ferait _drain_back_menu_only (voir sa docstring : conçue pour
-    des attentes où SEUL back_menu a un sens, ce qui n'est plus vrai une
-    fois le résultat connu, self.outcome is not None). Remonte jusqu'à
+    utilisée après la réponse adverse forcée pendant l'entraînement — depuis
+    l'issue #547, "Voir la solution" n'ouvre plus de pause comparable, voir
+    _wait_post_result_decision) — jamais silencieusement perdue comme le
+    ferait _drain_back_menu_only (voir sa docstring : conçue pour des
+    attentes où SEUL back_menu a un sens, ce qui n'est plus vrai une fois le
+    résultat connu, self.outcome is not None). Remonte jusqu'à
     _wait_post_result_decision(), qui traite `action` comme si elle venait
     tout juste d'être reçue."""
 
@@ -1063,12 +1064,20 @@ class VirtualPuzzleGame(PuzzleGame):
         bloquante séparée, qui perdrait silencieusement toute action reçue
         entre-temps (voir _practice_flash_and_revert).
 
-        _handle_virtual_move (réponse adverse forcée) et _show_solution
-        (rejeu coup par coup) contiennent chacun une pause cosmétique
-        (_wait_for_board_fen) qui peut lever _ActionDuringPause si
-        "Problème suivant"/"Voir la solution" arrive pendant cette pause —
-        la boucle interne ci-dessous retraite alors IMMÉDIATEMENT cette
-        action comme si elle venait d'être reçue, sans jamais la perdre."""
+        _handle_virtual_move (réponse adverse forcée) contient une pause
+        cosmétique (_wait_for_board_fen) qui peut lever _ActionDuringPause
+        si "Problème suivant"/"Voir la solution" arrive pendant cette pause
+        — la boucle interne ci-dessous retraite alors IMMÉDIATEMENT cette
+        action comme si elle venait d'être reçue, sans jamais la perdre.
+
+        "Voir la solution" ici (mode "Sur l'écran" seulement, issue #547) ne
+        rejoue PLUS automatiquement la solution coup par coup
+        (_show_solution, resté réservé au mode "Échiquier" ci-dessus, qui a
+        besoin de ce rejeu pour guider la réplication physique) : elle
+        transmet directement la liste navigable complète
+        (_announce_solution_known), affichée par app_lichess_puzzles.js
+        depuis le DÉBUT du problème — Alain avance lui-même, aucune pause à
+        intercepter."""
         while True:
             action = get_action(timeout=POLL_DELAY_S)
             if (self._practice_revert_deadline is not None
@@ -1097,15 +1106,8 @@ class VirtualPuzzleGame(PuzzleGame):
                     self._practice_active = False
                     # Annule un retour en arrière encore programmé (clic sur
                     # "Voir la solution" pendant le flash d'une tentative) —
-                    # _show_solution() va de toute façon réécrire l'échiquier
-                    # tout de suite ; sans cela, ce retour en arrière périmé
-                    # partirait plus tard, APRÈS la solution déjà rejouée.
+                    # sans objet une fois la navigation affichée à la place.
                     self._practice_revert_deadline = None
-                    try:
-                        self._show_solution()
-                    except _ActionDuringPause as exc:
-                        action = exc.action
-                        continue
                     self._announce_solution_known()
                     send_event("lichess_puzzle_result", self._result_payload())
                     break

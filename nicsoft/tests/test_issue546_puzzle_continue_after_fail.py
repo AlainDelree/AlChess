@@ -290,9 +290,6 @@ def test_voir_la_solution_connait_aussi_la_solution_complete(monkeypatch, _no_re
 
     def _drive():
         actions.put({"type": "lichess_puzzle_view_solution"})
-        # Attend la fin RÉELLE du rejeu avant d'envoyer back_menu — sinon
-        # il interromprait le rejeu avant son terme (voir
-        # test_retour_menu_pendant_voir_la_solution, test_issue364).
         assert _wait_until(lambda: _events_of(events, "lichess_puzzle_solution_list"), timeout=2.0)
         actions.put({"type": "back_menu"})
 
@@ -305,14 +302,13 @@ def test_voir_la_solution_connait_aussi_la_solution_complete(monkeypatch, _no_re
     solution_lists = _events_of(events, "lichess_puzzle_solution_list")
     assert len(solution_lists) == 1
     assert [m["uci"] for m in solution_lists[0]["moves"]] == ["e2e4"]
-    # Une fois cliqué, plus aucune tentative virtuelle n'est acceptée (sinon
-    # elle percuterait le rejeu automatique de "Voir la solution").
+    # Une fois cliqué, plus aucune tentative virtuelle n'est acceptée.
     assert game._practice_active is False
 
 
-# ── "Problème suivant"/"Voir la solution" jamais perdus pendant les pauses
-# cosmétiques de _evaluate_user_move/_show_solution (bug trouvé en revue
-# a posteriori, même classe que le flash déjà corrigé ci-dessus) ─────────
+# ── "Problème suivant" jamais perdu pendant la pause cosmétique de la
+# réponse adverse forcée (bug trouvé en revue a posteriori, même classe que
+# le flash déjà corrigé ci-dessus) ─────────────────────────────────────
 
 def test_probleme_suivant_jamais_perdu_pendant_la_reponse_adverse_forcee(monkeypatch, _no_real_history):
     """Pendant l'entraînement après un raté, un coup correct qui déclenche
@@ -343,13 +339,12 @@ def test_probleme_suivant_jamais_perdu_pendant_la_reponse_adverse_forcee(monkeyp
     assert _no_real_history["n"] == 1  # jamais un second enregistrement
 
 
-def test_probleme_suivant_jamais_perdu_pendant_que_voir_la_solution_se_deroule(monkeypatch, _no_real_history):
-    """Même défaut, autre chemin : _show_solution rejoue la solution coup
-    par coup, chaque coup séparé par la même pause cosmétique. "Problème
-    suivant" cliqué EN COURS de ce rejeu (pas seulement avant/après) ne doit
-    jamais être perdu."""
-    import threading
-
+def test_probleme_suivant_apres_voir_la_solution_toujours_honore(monkeypatch, _no_real_history):
+    """Issue #547 : "Voir la solution" n'ouvre plus aucun rejeu à
+    interrompre (ancien comportement #546, voir
+    test_issue364_lichess_puzzle_virtuel.py) — elle transmet directement la
+    liste navigable, et "Problème suivant" envoyé juste après reste honoré
+    normalement, sans mécanisme d'interruption dédié."""
     events, actions = _make_recorder(monkeypatch)
     puzzle = _puzzle(["e2e4", "e7e5", "d1h5"])
     monkeypatch.setattr(puzzle_game_mod, "submit_puzzle_result", lambda *a, **k: {"status": "ok"})
@@ -359,26 +354,14 @@ def test_probleme_suivant_jamais_perdu_pendant_que_voir_la_solution_se_deroule(m
     assert game.outcome == "failed"
 
     actions.put({"type": "lichess_puzzle_view_solution"})
-
-    def _drive():
-        # Attend le premier coup rejoué (e2e4) avant d'injecter "Problème
-        # suivant" — pour vérifier l'interruption EN COURS de rejeu, pas
-        # juste avant son tout premier coup.
-        assert _wait_until(lambda: _events_of(events, "lichess_puzzle_solution_move"))
-        actions.put({"type": "lichess_puzzle_next"})
-
-    driver = threading.Thread(target=_drive, daemon=True)
-    driver.start()
+    actions.put({"type": "lichess_puzzle_next"})
     outcome = game.run()
-    driver.join(timeout=2.0)
 
     assert outcome == "next_puzzle"
-    # Rejeu interrompu avant son terme (jamais les 3 coups) — mais
-    # "Problème suivant" a bien été honoré, jamais silencieusement perdu
-    # pendant une pause cosmétique entre deux coups de la solution.
-    solution_moves = _events_of(events, "lichess_puzzle_solution_move")
-    assert 0 < len(solution_moves) < 3
-    assert solution_moves[0]["uci"] == "e2e4"
+    assert _events_of(events, "lichess_puzzle_solution_move") == []
+    solution_lists = _events_of(events, "lichess_puzzle_solution_list")
+    assert len(solution_lists) == 1
+    assert [m["uci"] for m in solution_lists[0]["moves"]] == ["e2e4", "e7e5", "d1h5"]
 
 
 def test_victoire_du_premier_coup_connait_aussi_la_solution(monkeypatch, _no_real_history):

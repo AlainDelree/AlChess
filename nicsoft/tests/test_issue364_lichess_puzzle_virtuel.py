@@ -244,9 +244,17 @@ def test_resultat_envoye_une_seule_fois(monkeypatch):
     assert calls["n"] == 1  # jamais un second envoi
 
 
-# ── Voir la solution — rejeu automatique, pas d'attente physique ──────────
+# ── Voir la solution — plus de rejeu automatique (issue #547) ────────────
 
-def test_voir_la_solution_rejoue_sans_attente_physique(monkeypatch):
+def test_voir_la_solution_transmet_directement_la_liste_sans_rejouer(monkeypatch):
+    """Issue #547 : en mode "Sur l'écran", "Voir la solution" n'ouvre plus
+    aucun rejeu automatique coup par coup (ancien comportement #364/#546,
+    resté réservé au mode "Échiquier", PuzzleGame._show_solution) — elle
+    transmet directement la liste navigable complète
+    (lichess_puzzle_solution_list), sans aucun évènement
+    "lichess_puzzle_solution_move" ni pause : tout se passe de façon
+    synchrone, un seul fil (celui du test), aucun thread supplémentaire
+    requis."""
     events, actions = _make_recorder(monkeypatch)
     puzzle = _puzzle(["e2e4"])
     monkeypatch.setattr(puzzle_game_mod, "submit_puzzle_result", lambda *a, **k: {"status": "ok"})
@@ -257,50 +265,32 @@ def test_voir_la_solution_rejoue_sans_attente_physique(monkeypatch):
     # Issue #546 : le coup faux a déjà déclenché, de façon synchrone à
     # l'appel ci-dessus (pause raccourcie par le fixture autouse), un aller-
     # retour d'entraînement (coup affiché brièvement puis annulé) — jamais
-    # pris pour le rejeu de "Voir la solution" ci-dessous (voir la frontière
-    # `baseline` qui l'exclut).
+    # pris pour "Voir la solution" ci-dessous (voir la frontière `baseline`
+    # qui l'exclut).
     baseline = len(events)
 
-    def _solution_terminee():
-        return any(
-            d.get("can_view_solution") is False
-            for d in _events_of(events, "lichess_puzzle_result")
-        )
-
-    def _drive():
-        actions.put({"type": "lichess_puzzle_view_solution"})
-        # Attend la fin RÉELLE du rejeu (second "lichess_puzzle_result", avec
-        # can_view_solution retombé à False) avant d'envoyer back_menu —
-        # jamais _solution_shown seul, mis à True AVANT le rejeu (voir
-        # _wait_post_result_decision, inchangé), ce qui enverrait back_menu
-        # trop tôt et interromprait le rejeu avant son terme.
-        assert _wait_until(_solution_terminee, timeout=2.0)
-        actions.put({"type": "back_menu"})
-
-    driver = threading.Thread(target=_drive, daemon=True)
-    driver.start()
+    actions.put({"type": "lichess_puzzle_view_solution"})
+    actions.put({"type": "back_menu"})
     outcome = game.run()
-    driver.join(timeout=2.0)
 
     assert outcome == "back_menu"
     assert game._solution_shown is True
-    moves = _events_of(events[baseline:], "lichess_puzzle_move")
-    # Le premier évènement (après la frontière ci-dessus) rejoue la position
-    # d'avant le coup faux (uci absent).
-    assert moves and "uci" not in moves[0]
-    solution_moves = _events_of(events, "lichess_puzzle_solution_move")
-    assert solution_moves and solution_moves[-1]["uci"] == "e2e4"
-    assert solution_moves[-1]["done"] is True
+    assert _events_of(events[baseline:], "lichess_puzzle_solution_move") == []
+    assert _events_of(events[baseline:], "lichess_puzzle_move") == []
+    solution_lists = _events_of(events[baseline:], "lichess_puzzle_solution_list")
+    assert len(solution_lists) == 1
+    assert [m["uci"] for m in solution_lists[0]["moves"]] == ["e2e4"]
+    last_result = _events_of(events[baseline:], "lichess_puzzle_result")[-1]
+    assert last_result["can_view_solution"] is False
 
 
 def test_retour_menu_pendant_voir_la_solution(monkeypatch):
-    """Le retour au menu doit interrompre la pause de rejeu immédiatement,
-    sans thread supplémentaire resté actif (tout se passe dans l'appel
-    synchrone ci-dessous, un seul fil — celui du test) : back_menu est déjà
-    dans la file avant même le premier coup de la solution, donc la toute
-    première pause (_on_solution_rewind -> _wait_for_board_fen) l'intercepte."""
+    """Le retour au menu reste honoré normalement juste après "Voir la
+    solution" (plus aucune pause à intercepter depuis l'issue #547, voir le
+    test ci-dessus) — tout se passe dans l'appel synchrone ci-dessous, un
+    seul fil (celui du test)."""
     events, actions = _make_recorder(monkeypatch)
-    puzzle = _puzzle(["e2e4", "e7e5", "d1h5"])  # solution à 3 coups, assez longue pour interrompre
+    puzzle = _puzzle(["e2e4", "e7e5", "d1h5"])  # solution à 3 coups
     monkeypatch.setattr(puzzle_game_mod, "submit_puzzle_result", lambda *a, **k: {"status": "ok"})
     game = VirtualPuzzleGame(None, "lip_x", puzzle)
 
