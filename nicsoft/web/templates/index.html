@@ -2838,13 +2838,19 @@
      qu'un panneau masquant celui-ci, pour que revenir sur cet écran
      retombe toujours sur la liste. ── -->
 <div id="screen-mes-puzzles" style="display:none;">
-  <div class="ouvertures-header">
+  <!-- Barre d'onglets identique à celle de #screen-config-lichess-puzzle
+       (même .cfg-hh-titlebar, issue #555) : même place, même taille sur les
+       deux écrans, ne bouge donc plus quand on change d'onglet. « Retour »
+       sorti de cette barre, déplacé dans un pied de page dédié (.cfg-hh-footer
+       ci-dessous), comme sur l'écran Puzzles Lichess. -->
+  <div class="cfg-hh-titlebar">
     <div class="color-btns" style="margin-bottom:0;">
       <button class="btn color-btn puzzles-tab-lichess" data-action="puzzles_tab" data-mode="lichess_puzzle" data-i18n="menu.btn.puzzles_lichess">🧩 Puzzles Lichess</button>
       <button class="btn color-btn selected" data-action="puzzles_tab" data-mode="mes_puzzles" data-i18n="menu.btn.mes_puzzles">🧩 Mes puzzles</button>
     </div>
-    <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour">← Retour</button>
   </div>
+
+  <div class="cfg-hh-scroll">
 
   <div id="mes-puzzles-corrompu" class="lichess-info-banner lichess-banner-warning" style="display:none;" data-i18n="mes_puzzles.liste.corrompu"></div>
 
@@ -2876,32 +2882,47 @@
       <div id="mes-puzzles-import-resultat" class="finale-recettes-resultat" style="display:none;"></div>
     </div>
 
-    <div class="pe-section-label" data-i18n="mes_puzzles.liste.filtre_label">Adversaire</div>
-    <select id="mes-puzzles-filtre-adversaire" class="cfg-input" style="max-width:20rem;" onchange="mesPuzzlesRenderListe()">
-      <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
-    </select>
-
-    <!-- Filtres type/couleur (issue #552) — utilisés par la liste ET par
-         « Jouer » juste en dessous (la séance lancée reprend exactement les
-         puzzles affichés par ces 3 filtres). -->
-    <div class="pe-section-label" data-i18n="mes_puzzles.liste.filtre_type_label">Type</div>
-    <select id="mes-puzzles-filtre-type" class="cfg-input" style="max-width:20rem;" onchange="mesPuzzlesRenderListe()">
-      <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
-      <option value="fautes" data-i18n="mes_puzzles.type.fautes">Ses fautes à punir</option>
-      <option value="craintes" data-i18n="mes_puzzles.type.craintes">Ses coups à craindre</option>
-    </select>
-    <div class="pe-section-label" data-i18n="mes_puzzles.liste.filtre_couleur_label">Couleur</div>
-    <select id="mes-puzzles-filtre-couleur" class="cfg-input" style="max-width:20rem;" onchange="mesPuzzlesRenderListe()">
-      <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
-      <option value="blancs" data-i18n="config.color.blancs">Blancs</option>
-      <option value="noirs" data-i18n="config.color.noirs">Noirs</option>
-    </select>
+    <!-- Filtres Adversaire/Type/Couleur (issue #552) côte à côte sur une
+         seule ligne, dans la largeur de la liste des puzzles ci-dessous
+         (issue #555) — utilisés par la liste ET par « Jouer » juste en
+         dessous (la séance lancée reprend exactement les puzzles affichés
+         par ces 3 filtres). -->
+    <div class="mp-filtres-row">
+      <div class="mp-filtre-col">
+        <div class="pe-section-label" data-i18n="mes_puzzles.liste.filtre_label">Adversaire</div>
+        <select id="mes-puzzles-filtre-adversaire" class="cfg-input" onchange="mesPuzzlesRenderListe()">
+          <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
+        </select>
+      </div>
+      <div class="mp-filtre-col">
+        <div class="pe-section-label" data-i18n="mes_puzzles.liste.filtre_type_label">Type</div>
+        <select id="mes-puzzles-filtre-type" class="cfg-input" onchange="mesPuzzlesRenderListe()">
+          <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
+          <option value="fautes" data-i18n="mes_puzzles.type.fautes">Ses fautes à punir</option>
+          <option value="craintes" data-i18n="mes_puzzles.type.craintes">Ses coups à craindre</option>
+        </select>
+      </div>
+      <div class="mp-filtre-col">
+        <div class="pe-section-label" data-i18n="mes_puzzles.liste.filtre_couleur_label">Couleur</div>
+        <select id="mes-puzzles-filtre-couleur" class="cfg-input" onchange="mesPuzzlesRenderListe()">
+          <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
+          <option value="blancs" data-i18n="config.color.blancs">Blancs</option>
+          <option value="noirs" data-i18n="config.color.noirs">Noirs</option>
+        </select>
+      </div>
+    </div>
 
     <div class="finale-np-import-actions">
       <button id="mes-puzzles-jouer-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesJouerLancer()" data-i18n="mes_puzzles.liste.btn.jouer">▶ Jouer</button>
     </div>
 
     <div id="mes-puzzles-liste" class="mp-liste"></div>
+  </div>
+
+  </div>
+
+  <div class="cfg-hh-footer">
+    <button class="btn btn-continuer cfg-hh-btn-back" data-action="back_menu" data-i18n="common.retour">← Retour</button>
   </div>
 
 </div>

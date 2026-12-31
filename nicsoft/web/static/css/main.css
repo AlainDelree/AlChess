@@ -68,7 +68,9 @@
        INTERNE au panneau, jamais la PAGE. Contrairement à ces deux écrans
        (5.75rem), #screen-mes-puzzles-edit n'est PAS lui-même en
        flex:1/overflow:hidden (c'est une colonne scrollable ordinaire, voir
-       plus bas "#screen-mes-puzzles, #screen-mes-puzzles-edit") : la marge
+       plus bas "#screen-mes-puzzles-edit" — contrairement à #screen-mes-puzzles,
+       l'écran liste, qui a rejoint le groupe flex:1/overflow:hidden en
+       issue #555, même barre d'onglets/pied de page que #screen-config-lichess-puzzle) : la marge
        doit donc couvrir EN PLUS sa propre rangée titre+Retour
        (ouvertures-header), absente des deux autres écrans — valeur mesurée
        (sans ce correctif : débordement vertical de la PAGE aux 5
@@ -351,7 +353,7 @@
       z-index: 50;
     }
     #screen-menu, #screen-config, #screen-config-humain, #screen-config-lichess,
-    #screen-config-lichess-puzzle,
+    #screen-config-lichess-puzzle, #screen-mes-puzzles,
     #screen-retranscription, #screen-retrans-game, #screen-retrans-end {
       flex: 1;
       display: none;
@@ -372,7 +374,8 @@
       height: calc(100vh - 3.25rem); /* 3.25rem ≈ hauteur header */
       max-height: calc(100vh - 3.25rem);
     }
-    #screen-config-humain, #screen-config-lichess, #screen-config-lichess-puzzle {
+    #screen-config-humain, #screen-config-lichess, #screen-config-lichess-puzzle,
+    #screen-mes-puzzles {
       justify-content: flex-start;
       padding: 0;
       overflow: hidden;
@@ -624,7 +627,7 @@
     .menu-card-head {
       padding: 0.875rem 1rem 0.625rem;
       font-size: 1rem; font-weight: 600;
-      text-align: left;
+      text-align: center; /* issue #555 : aligné sur les boutons menu (.menu-btn), centrés par défaut */
     }
     .menu-card-sep { height: 0.0625rem; background: rgba(0,0,0,0.12); }
     /* Issue #535, point 3 : TOUTE la zone sous le trait (padding déplacé
@@ -1967,27 +1970,34 @@
 .finale-np-accueil { display: flex; gap: 1.25rem; flex-wrap: wrap; justify-content: center; }
 .finale-np-import-panel { width: 100%; max-width: 40rem; }
 
-/* « Mes puzzles » (issue #550) — même disposition colonne centrée que
-   #screen-finale-np ci-dessus, réutilisée telle quelle. Les boutons
-   d'en-tête (← Retour/Ajouter/Importer) viennent toujours AVANT une
-   éventuelle longue liste dans l'ordre du document : jamais besoin de
-   défiler la page pour les atteindre, même à 1298×620 — seule la liste
-   elle-même défile (.mp-liste, en interne). Issue #554 : #screen-puzzles
-   (ancien écran de choix intermédiaire) retiré — les onglets Puzzles
-   Lichess/Mes puzzles remplacent son rôle. */
-#screen-mes-puzzles, #screen-mes-puzzles-edit {
+/* « Mes puzzles » — formulaire d'ajout/modification (issue #550) — même
+   disposition colonne centrée que #screen-finale-np ci-dessus, réutilisée
+   telle quelle. */
+#screen-mes-puzzles-edit {
   display: none;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   padding: 1.5rem 1.25rem;
   gap: 1rem;
   overflow-y: auto;
   width: 100%;
 }
-#screen-mes-puzzles, #screen-mes-puzzles-edit { align-items: stretch; }
-#screen-mes-puzzles > *, #screen-mes-puzzles-edit > * { align-self: center; width: 100%; max-width: 48rem; }
-#screen-mes-puzzles .finale-np-position-panel, #screen-mes-puzzles-edit .finale-np-position-panel,
-#screen-mes-puzzles-edit .finale-np-accueil { max-width: none; }
+#screen-mes-puzzles-edit > * { align-self: center; width: 100%; max-width: 48rem; }
+#screen-mes-puzzles-edit .finale-np-position-panel, #screen-mes-puzzles-edit .finale-np-accueil { max-width: none; }
+
+/* Écran liste « Mes puzzles » (issue #550) — barre d'onglets (.cfg-hh-titlebar)
+   et pied de page Retour (.cfg-hh-footer) IDENTIQUES à ceux de
+   #screen-config-lichess-puzzle (règles partagées plus haut dans ce fichier),
+   issue #555 : ne bougent jamais en changeant d'onglet. Contenu dans
+   .cfg-hh-scroll, qui défile en interne (jamais la page) — les boutons
+   d'en-tête (Ajouter/Importer) restent toujours avant une éventuelle longue
+   liste (.mp-liste, qui défile elle-même en plus, en interne). */
+#mes-puzzles-corrompu, #mes-puzzles-main { width: 100%; max-width: 48rem; }
+/* Filtres Adversaire/Type/Couleur côte à côte sur une ligne (issue #555,
+   remplace 3 <select> empilés qui prenaient la moitié de l'écran) — largeur
+   de la liste des puzzles ci-dessous (#mes-puzzles-liste/.mp-liste). */
+.mp-filtres-row { display: flex; gap: 0.75rem; width: 100%; }
+.mp-filtre-col { flex: 1 1 0; min-width: 0; }
 .finale-np-import-file { margin-bottom: 0.75rem; display: block; }
 .finale-np-import-textarea { width: 100%; min-height: 8rem; box-sizing: border-box; font-family: monospace; font-size: 0.82rem; margin-bottom: 0.75rem; }
 .finale-np-import-actions { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }

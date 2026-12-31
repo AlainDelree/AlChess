@@ -214,7 +214,8 @@ document.addEventListener("click", (e) => {
       openPuzzlesMenu();
       break;
     case "puzzles_tab":
-      localStorage.setItem("niclink_puzzles_last_tab", el.dataset.mode);
+      _puzzlesLastTab = el.dataset.mode;
+      socket.emit("config_save", { puzzles_last_tab: el.dataset.mode });
       sendAction({ type: "mode", value: el.dataset.mode });
       break;
     // ── Écran « Mes puzzles » (issue #550) — fonctions dans
@@ -701,8 +702,12 @@ document.addEventListener("click", (e) => {
 // premier passage. Sans jeton Lichess, l'onglet Lichess est grisé comme
 // le bouton actuel (_lichessHasToken, app_lichess.js) : on ouvre alors
 // toujours "Mes puzzles", quel que soit le dernier onglet mémorisé.
+// Mémorisé dans data/config.json (issue #555, clé puzzles_last_tab — jamais
+// localStorage, voir _puzzlesLastTab mis à jour par socket.on("config_data")
+// et par le case "puzzles_tab" ci-dessus).
+let _puzzlesLastTab = "mes_puzzles";
 function openPuzzlesMenu() {
-  let target = localStorage.getItem("niclink_puzzles_last_tab") === "lichess_puzzle" ? "lichess_puzzle" : "mes_puzzles";
+  let target = _puzzlesLastTab === "lichess_puzzle" ? "lichess_puzzle" : "mes_puzzles";
   if (target === "lichess_puzzle" && !_lichessHasToken) target = "mes_puzzles";
   sendAction({ type: "mode", value: target });
 }
@@ -4531,6 +4536,9 @@ socket.on("config_data", (data) => {
   // Cadence favorite (issue #418) — voir _lichessApplyFavoriteCadenceSelection().
   _lichessFavoriteCadence = typeof data.lichess_favorite_cadence === "string" ? data.lichess_favorite_cadence : "";
   _lichessApplyFavoriteCadenceSelection();
+
+  // Dernier onglet Puzzles ouvert (issue #555) — voir openPuzzlesMenu() ci-dessus.
+  _puzzlesLastTab = data.puzzles_last_tab === "lichess_puzzle" ? "lichess_puzzle" : "mes_puzzles";
   // Libellé du bouton de lancement (issue #390, point 8) — même raison
   // que le tableau des compteurs ci-dessous.
   _lichessPuzzleUpdateStartButtonLabel();

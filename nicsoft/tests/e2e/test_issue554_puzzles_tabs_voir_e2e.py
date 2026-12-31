@@ -1,33 +1,44 @@
 """
-nicsoft/tests/e2e/test_issue554_puzzles_tabs_voir_e2e.py — AlChess (issue #554)
+nicsoft/tests/e2e/test_issue554_puzzles_tabs_voir_e2e.py — AlChess (issues #554/#555)
 
-Trois comportements introduits par #554, non couverts par les fichiers e2e
-existants (qui se concentrent chacun sur un seul écran) :
+Comportements introduits par #554, complétés par #555 (aspect des onglets,
+titres du menu, filtres, mémorisation du dernier onglet), non couverts par
+les fichiers e2e existants (qui se concentrent chacun sur un seul écran) :
 
 1. Plus d'écran de choix intermédiaire ("Puzzles Lichess" / "Mes puzzles")
    entre le menu et les deux onglets — le bouton "Puzzles" ouvre directement
-   le dernier onglet utilisé (mémorisé dans localStorage,
-   "niclink_puzzles_last_tab"), "Mes puzzles" la toute première fois, et
-   retombe sur "Mes puzzles" si "Puzzles Lichess" est grisé (pas de jeton).
-   "Retour" ramène au menu depuis les deux onglets.
+   le dernier onglet utilisé (mémorisé dans data/config.json, clé
+   "puzzles_last_tab" — issue #555, remplace le localStorage
+   "niclink_puzzles_last_tab" de #554), "Mes puzzles" la toute première
+   fois, et retombe sur "Mes puzzles" si "Puzzles Lichess" est grisé (pas de
+   jeton). "Retour" ramène au menu depuis les deux onglets.
 2. L'écran "Voir" (#screen-mes-puzzles-voir) est un écran séparé — même
    échiquier (classe, taille) que les autres écrans de jeu, panneau avec nom
    + adversaire + un seul bouton "Retour" vers la liste, jamais d'onglets.
 3. Mesures d'écran aux 5 résolutions demandées, en fr et en de, pour les
    trois échiquiers retaillés par #554 ("Voir" + les deux panneaux du
-   formulaire d'ajout/modification, position et solution) — jamais de
-   débordement horizontal, jamais de défilement vertical de la PAGE (un
-   panneau peut défiler en interne), échiquier entièrement visible, boutons
-   atteignables.
+   formulaire d'ajout/modification, position et solution) et pour l'écran
+   liste lui-même (issue #555) — jamais de débordement horizontal, jamais de
+   défilement vertical de la PAGE (un panneau/la barre défile en interne),
+   échiquier entièrement visible, boutons atteignables.
+4. Issue #555 : la barre d'onglets (.cfg-hh-titlebar) a même position ET
+   même taille sur #screen-mes-puzzles et #screen-config-lichess-puzzle, et
+   ne bouge donc jamais en changeant d'onglet — "Retour" sorti de cette
+   barre, dans un .cfg-hh-footer dédié. Titres des 4 cartes menu (Mode
+   Pédagogique/Laboratoire/Finales/Ouvertures) centrés, comme "Puzzles".
+   Filtres Adversaire/Type/Couleur de la liste côte à côte sur une ligne.
+   Dernier onglet mémorisé via un aller-retour socket réel ("config_save"/
+   "config_get"), jamais localStorage.
 
 Même procédé que les autres fichiers e2e à scénario dédié (jamais de vrai
 jeton ni de vrai réseau Lichess : simulation de `_lichessHasToken`, comme
 test_issue366_regrisage_echiquier_e2e.py). Bibliothèque "Mes puzzles"
 isolée du dossier de test (jamais les données d'Alain) — aucun puzzle
-laissé à la fin. localStorage ("niclink_puzzles_last_tab") et
-`_lichessHasToken` remis à leur valeur de base à la fin de chaque test, pour
-ne jamais affecter les fichiers e2e suivants de cette même session
-partagée."""
+laissé à la fin. La variable JS `_puzzlesLastTab` (jamais le socket
+"config_data" réel, détaché par la fixture ci-dessous, ni le vrai
+data/config.json de la session) et `_lichessHasToken` sont remis à leur
+valeur de base à la fin de chaque test, pour ne jamais affecter les
+fichiers e2e suivants de cette même session partagée."""
 import pytest
 
 pytestmark = pytest.mark.slow
@@ -65,7 +76,7 @@ def _go_menu(page):
 
 
 def _last_tab(page):
-    return page.evaluate("() => localStorage.getItem('niclink_puzzles_last_tab')")
+    return page.evaluate("() => _puzzlesLastTab")
 
 
 def _cliquer_retour_onglet_actif(page):
@@ -83,7 +94,7 @@ def _reset_base(page):
     """Jamais de fuite vers les fichiers e2e suivants de la session
     partagée : dernier onglet oublié, jeton simulé retiré."""
     page.evaluate(
-        "() => { localStorage.removeItem('niclink_puzzles_last_tab'); "
+        "() => { _puzzlesLastTab = 'mes_puzzles'; "
         "_lichessHasToken = false; _applyLichessPuzzleCardState(); }"
     )
     _go_menu(page)
@@ -104,8 +115,8 @@ def test_pas_decran_de_choix_intermediaire(_etat_de_base):
 
 
 def test_premier_passage_ouvre_mes_puzzles(_etat_de_base):
-    """Jamais d'onglet mémorisé (localStorage vide, comme au tout premier
-    chargement) : "Puzzles" ouvre directement "Mes puzzles"."""
+    """Jamais d'onglet mémorisé (valeur par défaut "mes_puzzles", comme au
+    tout premier chargement) : "Puzzles" ouvre directement "Mes puzzles"."""
     page = _etat_de_base
     page.locator('[data-mode="puzzles"]').click()
     page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
@@ -139,7 +150,7 @@ def test_onglet_lichess_retenu_mais_grise_retombe_sur_mes_puzzles(_etat_de_base)
     (simulé retiré entre-temps, ex. session suivante sans jeton) : jamais
     d'écran grisé bloquant, retombe sur "Mes puzzles"."""
     page = _etat_de_base
-    page.evaluate("() => localStorage.setItem('niclink_puzzles_last_tab', 'lichess_puzzle')")
+    page.evaluate("() => { _puzzlesLastTab = 'lichess_puzzle'; }")
     page.locator('[data-mode="puzzles"]').click()
     page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
     assert not page.locator("#screen-config-lichess-puzzle").is_visible()
@@ -163,11 +174,110 @@ def test_retour_depuis_onglet_mes_puzzles_va_au_menu(_etat_de_base):
 def test_retour_depuis_onglet_lichess_va_au_menu(_etat_de_base):
     page = _etat_de_base
     page.evaluate("() => { _lichessHasToken = true; _applyLichessPuzzleCardState(); }")
-    page.evaluate("() => localStorage.setItem('niclink_puzzles_last_tab', 'lichess_puzzle')")
+    page.evaluate("() => { _puzzlesLastTab = 'lichess_puzzle'; }")
     page.locator('[data-mode="puzzles"]').click()
     page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
     _cliquer_retour_onglet_actif(page)
     page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
+
+
+# ── Issue #555 : barre d'onglets identique sur les deux écrans ─────────────
+
+def test_barre_onglets_identique_entre_les_deux_ecrans(_etat_de_base):
+    """Même .cfg-hh-titlebar (position ET taille) sur #screen-mes-puzzles et
+    #screen-config-lichess-puzzle — elle ne doit donc jamais bouger quand on
+    change d'onglet. « Retour » sorti de cette barre, dans un .cfg-hh-footer
+    dédié (un seul, jamais dans la barre elle-même)."""
+    page = _etat_de_base
+    page.evaluate("() => { _lichessHasToken = true; _applyLichessPuzzleCardState(); }")
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+
+    assert page.locator('#screen-mes-puzzles .cfg-hh-titlebar [data-action="back_menu"]').count() == 0
+    assert page.locator('#screen-mes-puzzles .cfg-hh-footer [data-action="back_menu"]').count() == 1
+    box_mp = page.locator("#screen-mes-puzzles .cfg-hh-titlebar").bounding_box()
+
+    page.locator("#screen-mes-puzzles .puzzles-tab-lichess").click()
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
+    box_lichess = page.locator("#screen-config-lichess-puzzle .cfg-hh-titlebar").bounding_box()
+
+    assert box_mp is not None and box_lichess is not None
+    assert box_mp["x"] == box_lichess["x"]
+    assert box_mp["y"] == box_lichess["y"]
+    assert box_mp["width"] == box_lichess["width"]
+    assert box_mp["height"] == box_lichess["height"]
+
+
+# ── Issue #555 : titres des 4 cartes menu centrés ───────────────────────────
+
+def test_titres_cartes_menu_centres(_etat_de_base):
+    """Mode Pédagogique/Laboratoire/Finales/Ouvertures : même centrage que le
+    bouton « Puzzles » (bouton simple, centré par défaut). « Mode virtuel »
+    (pied de carte, .menu-card-foot/.menu-card-chk-label) non concerné —
+    reste en display:flex, jamais touché par ce changement."""
+    page = _etat_de_base
+    for mode in ("pedagogique", "labo", "finales", "exercices"):
+        align = page.evaluate(
+            "(m) => getComputedStyle(document.querySelector(`.menu-card-head[data-mode=\"${m}\"]`)).textAlign",
+            mode,
+        )
+        assert align == "center", f"data-mode={mode} : text-align={align}"
+    assert page.evaluate(
+        "() => getComputedStyle(document.querySelector('.menu-card-foot .menu-card-chk-label')).display"
+    ) == "flex"
+
+
+# ── Issue #555 : filtres Adversaire/Type/Couleur côte à côte ────────────────
+
+def test_filtres_cote_a_cote(_etat_de_base):
+    """Les 3 <select> de filtre, empilés avant #555 (chacun sur sa ligne,
+    moitié de l'écran), sont désormais côte à côte sur une seule ligne, dans
+    la largeur de la liste des puzzles (#mes-puzzles-liste)."""
+    page = _etat_de_base
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+
+    adv  = page.locator("#mes-puzzles-filtre-adversaire").bounding_box()
+    typ  = page.locator("#mes-puzzles-filtre-type").bounding_box()
+    coul = page.locator("#mes-puzzles-filtre-couleur").bounding_box()
+    assert abs(adv["y"] - typ["y"]) < 2, "Adversaire/Type pas sur la même ligne"
+    assert abs(typ["y"] - coul["y"]) < 2, "Type/Couleur pas sur la même ligne"
+    assert adv["x"] < typ["x"] < coul["x"]
+
+    row = page.locator(".mp-filtres-row").bounding_box()
+    liste = page.locator("#mes-puzzles-liste").bounding_box()
+    assert abs(row["width"] - liste["width"]) < 2
+
+
+# ── Issue #555 : dernier onglet mémorisé dans data/config.json, jamais
+# localStorage ────────────────────────────────────────────────────────────
+
+def test_puzzles_last_tab_persiste_cote_serveur(_etat_de_base):
+    """La #554 mémorisait le dernier onglet dans localStorage
+    ("niclink_puzzles_last_tab") — la #555 le déplace dans data/config.json
+    (clé "puzzles_last_tab"), même mécanisme que les autres réglages
+    partagés (socket "config_save"/"config_get"). Vérifié par un aller-retour
+    RÉEL : le vrai gestionnaire socket.io de "config_data" est détaché pour
+    tout ce module (_detacher_config_data_reel), donc on écoute ici un
+    callback ponctuel (`socket.once`), jamais le handler global — la valeur
+    lue vient bien du serveur (load_config() relit le fichier à chaque
+    "config_get"), pas d'un simple écho côté client."""
+    page = _etat_de_base
+    page.evaluate("() => { _lichessHasToken = true; _applyLichessPuzzleCardState(); }")
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    page.locator("#screen-mes-puzzles .puzzles-tab-lichess").click()
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
+
+    assert page.evaluate("() => localStorage.getItem('niclink_puzzles_last_tab')") is None
+
+    valeur = page.evaluate(
+        "() => new Promise((resolve) => { "
+        "socket.emit('config_get', {}); "
+        "socket.once('config_data', (d) => resolve(d.puzzles_last_tab)); "
+        "})"
+    )
+    assert valeur == "lichess_puzzle"
 
 
 # ── Écran "Voir" — même échiquier que les écrans de jeu, panneau sobre ─────
@@ -384,6 +494,39 @@ def test_mesure_ecran_voir(_viewport_restaure, width, height, langue):
     finally:
         page.locator("#screen-mes-puzzles-voir button").click()
         page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+        _supprimer_puzzle_mesure(page)
+
+
+@pytest.mark.parametrize("langue", ["fr", "de"])
+@pytest.mark.parametrize("width,height", _RESOLUTIONS)
+def test_mesure_ecran_liste(_viewport_restaure, width, height, langue):
+    """Issue #555 : écran liste « Mes puzzles » — barre d'onglets pleine
+    largeur (.cfg-hh-titlebar), filtres Adversaire/Type/Couleur côte à côte
+    (.mp-filtres-row), pied de page Retour (.cfg-hh-footer) — jamais de
+    défilement de la PAGE (le contenu défile en interne, .cfg-hh-scroll)."""
+    page = _viewport_restaure
+    page.set_viewport_size({"width": width, "height": height})
+    page.evaluate("(l) => i18n.load(l)", langue)
+
+    _importer_puzzle_mesure(page)
+    try:
+        if page.locator("#mes-puzzles-import-panel").is_visible():
+            page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
+            page.wait_for_selector("#mes-puzzles-import-panel", state="hidden", timeout=5000)
+
+        page.screenshot(path=f"/tmp/alchess_issue555_liste_{width}x{height}_{langue}.png")
+
+        assert _sans_debordement_horizontal(page), (
+            f"Débordement horizontal (liste) à {width}x{height} en {langue}"
+        )
+        assert _sans_defilement_vertical(page), (
+            f"Défilement vertical de la page requis (liste) à {width}x{height} en {langue}"
+        )
+        _atteignable(page, '#screen-mes-puzzles .cfg-hh-footer [data-action="back_menu"]')
+        _atteignable(page, '[data-action="mes_puzzles_ajouter"]')
+        _atteignable(page, "#mes-puzzles-filtre-couleur")
+        _atteignable(page, "#mes-puzzles-jouer-btn")
+    finally:
         _supprimer_puzzle_mesure(page)
 
 

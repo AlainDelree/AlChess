@@ -21,15 +21,18 @@ connexion.
 Le menu principal garde une seule entrée « Puzzles » (toujours active,
 `data-mode="puzzles"`, `data-action="open_puzzles"`) — issue #554 : plus
 d'écran de choix intermédiaire (`#screen-puzzles`, retiré) ; `openPuzzlesMenu()`
-(app.js) ouvre directement l'onglet le plus récemment utilisé (`localStorage`
-`niclink_puzzles_last_tab`, "mes_puzzles" par défaut ou si l'onglet Lichess
-est grisé — `_lichessHasToken` faux). Onglets « Puzzles Lichess »/« Mes
-puzzles » (`.puzzles-tab-lichess`/`data-action="puzzles_tab"`, réutilisent
-`.color-btns`/`.color-btn`) en haut de `#screen-mes-puzzles` ET de
+(app.js) ouvre directement l'onglet le plus récemment utilisé (`_puzzlesLastTab`,
+mémorisé dans `data/config.json::puzzles_last_tab` — issue #555, jamais
+`localStorage` — "mes_puzzles" par défaut ou si l'onglet Lichess est grisé —
+`_lichessHasToken` faux). Onglets « Puzzles Lichess »/« Mes puzzles »
+(`.puzzles-tab-lichess`/`data-action="puzzles_tab"`, réutilisent
+`.color-btns`/`.color-btn`) dans une `.cfg-hh-titlebar` IDENTIQUE (même place,
+même taille) en haut de `#screen-mes-puzzles` ET de
 `#screen-config-lichess-puzzle` (comportement de cet écran INCHANGÉ — seul
 son point d'entrée a bougé, toujours grisé sans jeton via
 `_applyLichessPuzzleCardState()`, qui gère désormais LES DEUX instances de
-cet onglet). « Retour » des deux écrans ramène au menu principal
+cet onglet). « Retour » des deux écrans, dans un `.cfg-hh-footer` dédié
+(issue #555, hors de la barre d'onglets), ramène au menu principal
 (`back_menu`).
 
 - `"mes_puzzles"` : écran liste (`core/game_manager_modes/mes_puzzles.py`,

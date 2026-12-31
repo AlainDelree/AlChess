@@ -39,6 +39,7 @@ DEFAULT_CONFIG = {
     "lichess_puzzle_chain_theme_count": 10,  # nb de problèmes de la 1ère série de l'enchaînement (issue #409)
     "lichess_puzzle_chain_phase_count": 10,  # nb de problèmes de la 2e série de l'enchaînement (issue #409)
     "lichess_favorite_cadence": "",          # cadence favorite présélectionnée (issue #418) — "" = aucune (15+10)
+    "puzzles_last_tab": "mes_puzzles",       # dernier onglet Puzzles ouvert, "mes_puzzles" | "lichess_puzzle" (issue #555 — remplace le localStorage niclink_puzzles_last_tab de #554)
     "show_review_arrows": True,  # flèches des 3 meilleures lignes + coup joué, écran d'analyse (issue #335)
     "drill_prioritize_missed": False,  # case « lignes ratées en priorité », écran Exercices (issue #478, ex-#443)
     "drill_prioritize_new": False,     # case « lignes jamais jouées en priorité », écran Exercices (issue #478, ex-#449)
