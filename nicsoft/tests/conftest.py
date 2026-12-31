@@ -200,6 +200,11 @@ def _popen_with_skip_board(*args, **kwargs):
         if "ALCHESS_DIR" not in env:
             env["ALCHESS_DIR"] = _fresh_isolated_alchess_dir()
             env.setdefault("ALCHESS_SKIP_SINGLE_INSTANCE", "1")
+        # Issue #553 : même filet que ALCHESS_DIR ci-dessus, pour le port —
+        # chaque test qui lance un vrai serveur pose déjà ALCHESS_TEST_PORT_BASE
+        # lui-même, mais un futur test qui l'oublierait ne doit jamais pouvoir
+        # écouter sur la plage 5000+ qu'utilise le vrai AlChess d'Alain.
+        env.setdefault("ALCHESS_TEST_PORT_BASE", "23000")
         # Issue #494 : si le SIGABRT sporadique signalé en production se
         # reproduit pendant les tests, PYTHONFAULTHANDLER=1 fait écrire à
         # Python une pile C avant de s'arrêter — sinon aucune trace

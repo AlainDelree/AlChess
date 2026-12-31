@@ -32,6 +32,15 @@ REAL_USER_DIR = os.path.expanduser("~/NicLink")
 # arrête le process et on fait échouer le test plutôt que de rester bloqué.
 STARTUP_TIMEOUT_S = 20
 
+# Issue #553 : plage de ports réservée à tout serveur AlChess lancé par les
+# tests (ALCHESS_TEST_PORT_BASE, lu par nicsoft/web/alchess.py::main()),
+# loin de la plage 5000+ qu'utilise un AlChess lancé normalement — un
+# onglet resté ouvert sur un ancien AlChess réel ne doit jamais pouvoir se
+# reconnecter tout seul à un serveur de test. _find_free_port() cherche le
+# premier port libre à partir de là (deux suites en parallèle restent
+# possibles, chacune prenant le premier port encore libre).
+TEST_PORT_BASE = "23000"
+
 # Ressources volumineuses en lecture seule (ECO, livres d'ouverture) dont
 # certains tests e2e non-Lichess ont réellement besoin — jamais
 # config.json ni logs/ : ceux-là restent toujours neufs et vides, voir
@@ -257,6 +266,7 @@ def server_url(tmp_path_factory, lichess_fake_network_file_path):
     env = os.environ.copy()
     env["BROWSER"] = "/bin/true"  # empêche l'ouverture automatique du navigateur
     env["ALCHESS_SKIP_BOARD"] = "1"  # n'interroge pas l'échiquier USB réel
+    env["ALCHESS_TEST_PORT_BASE"] = TEST_PORT_BASE  # issue #553 — jamais la plage 5000+
     # ALCHESS_DIR isolé (issue #326, point 9) : données ECO/livres réelles en
     # lecture seule (lien symbolique) pour les tests qui en dépendent, mais
     # config.json et logs/ toujours neufs — jamais le vrai jeton Lichess

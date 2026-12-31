@@ -37,6 +37,7 @@ import requests
 from nicsoft.tests.e2e.conftest import (
     PYTHON,
     REPO_DIR,
+    TEST_PORT_BASE,
     _build_isolated_alchess_dir,
     _kill_process,
     _start_line_reader,
@@ -58,6 +59,7 @@ def serveur_dedie(tmp_path_factory):
     env["ALCHESS_DIR"] = str(_build_isolated_alchess_dir(tmp_path_factory))
     env["ALCHESS_SKIP_SINGLE_INSTANCE"] = "1"
     env["ALCHESS_SKIP_AUTO_ANALYSE"] = "1"
+    env["ALCHESS_TEST_PORT_BASE"] = TEST_PORT_BASE  # issue #553 — jamais la plage 5000+
 
     proc = subprocess.Popen(
         [PYTHON, "-m", "nicsoft.web"],

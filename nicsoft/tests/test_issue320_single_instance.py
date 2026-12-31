@@ -22,7 +22,7 @@ import time
 
 import pytest
 
-from nicsoft.tests.e2e.conftest import _kill_process, _start_line_reader, wait_for_server_url
+from nicsoft.tests.e2e.conftest import TEST_PORT_BASE, _kill_process, _start_line_reader, wait_for_server_url
 from nicsoft.web import server
 from nicsoft.web import single_instance
 
@@ -290,6 +290,7 @@ def test_integration_serveur_de_test_ignore_vrai_serveur_au_menu(tmp_path):
     env["ALCHESS_SKIP_BOARD"] = "1"
     env["ALCHESS_NO_BROWSER"] = "1"
     env["ALCHESS_DIR"] = str(tmp_path)
+    env["ALCHESS_TEST_PORT_BASE"] = TEST_PORT_BASE  # issue #553 — jamais la plage 5000+
 
     proc_reel = subprocess.Popen(
         [sys.executable, "-m", "nicsoft.web"],

@@ -29,7 +29,7 @@ import time
 
 import pytest
 
-from nicsoft.tests.e2e.conftest import _kill_process, _start_line_reader, wait_for_server_url
+from nicsoft.tests.e2e.conftest import TEST_PORT_BASE, _kill_process, _start_line_reader, wait_for_server_url
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -42,6 +42,7 @@ def test_adresse_affichee_en_moins_de_10s_sortie_redirigee(tmp_path):
     env["ALCHESS_NO_BROWSER"] = "1"
     env["ALCHESS_DIR"] = str(tmp_path)  # jamais le dossier réel de l'utilisateur
     env["ALCHESS_SKIP_SINGLE_INSTANCE"] = "1"  # ne teste pas #320 — protection #324
+    env["ALCHESS_TEST_PORT_BASE"] = TEST_PORT_BASE  # issue #553 — jamais la plage 5000+
 
     proc = subprocess.Popen(
         [sys.executable, "-m", "nicsoft.web"],

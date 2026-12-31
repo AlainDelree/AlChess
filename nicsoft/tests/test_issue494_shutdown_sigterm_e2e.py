@@ -36,7 +36,7 @@ import time
 
 import pytest
 
-from nicsoft.tests.e2e.conftest import _kill_process, _start_line_reader, wait_for_server_url
+from nicsoft.tests.e2e.conftest import TEST_PORT_BASE, _kill_process, _start_line_reader, wait_for_server_url
 from nicsoft.web import single_instance
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -48,6 +48,7 @@ def _launch_server(tmp_path, env_extra=None):
     env["ALCHESS_SKIP_BOARD"] = "1"
     env["ALCHESS_NO_BROWSER"] = "1"
     env["ALCHESS_DIR"] = str(tmp_path)
+    env["ALCHESS_TEST_PORT_BASE"] = TEST_PORT_BASE  # issue #553 — jamais la plage 5000+
     env.update(env_extra or {})
     return subprocess.Popen(
         [sys.executable, "-m", "nicsoft.web"],

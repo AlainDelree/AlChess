@@ -356,9 +356,12 @@ _board_check_lock = threading.Lock()
 
 
 def _find_free_port(start=5000):
-    """Trouve le premier port libre à partir de start."""
+    """Trouve le premier port libre dans une plage de 100 ports à partir de
+    start — la borne haute est relative à `start` (pas 5100 fixe) pour
+    rester correcte avec la plage réservée aux tests (voir
+    ALCHESS_TEST_PORT_BASE, main() ci-dessous, issue #553)."""
     port = start
-    while port < 5100:
+    while port < start + 100:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             try:
                 s.bind(("127.0.0.1", port))
@@ -803,7 +806,13 @@ def main():
     _register_modem_manager_shutdown_handlers()
     _stop_modem_manager()
     print("=== NicLink ===")
-    _port = _find_free_port(5000)
+    # Issue #553 : un serveur lancé par les tests (ALCHESS_TEST_PORT_BASE,
+    # posé par nicsoft/tests/conftest.py et nicsoft/tests/e2e/conftest.py)
+    # cherche son port dans une plage réservée, loin de celle d'un AlChess
+    # lancé normalement par Alain — qui reste toujours à partir de 5000,
+    # inchangé en l'absence de cette variable.
+    _port_base = int(os.environ.get("ALCHESS_TEST_PORT_BASE", "5000"))
+    _port = _find_free_port(_port_base)
     _pid = os.getpid()
     single_instance.write_marker(_pid, _port, datetime.now().isoformat())
     atexit.register(single_instance.remove_marker, _pid)
