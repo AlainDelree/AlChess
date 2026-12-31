@@ -26,8 +26,10 @@ Chaque entrée :
   contexte, indice, explication, lien : facultatifs
   date_creation ISO 8601 (date d'ajout dans AlChess, jamais celle d'une
                 éventuelle partie d'origine)
-  essais        liste vide à la création — réservée à la seconde issue
-                (date, réussi/raté, coup)
+  essais        liste vide à la création — un essai par passage dans une
+                séance de jeu (issue #552), ajouté par ajouter_essai()
+                ci-dessous : {date, reussi, coup} (coup = None si réussi ou
+                si "Voir la solution" sans coup fautif identifié)
 
 Écriture atomique (fichier temporaire du même dossier + os.replace, même
 convention que nicsoft.modes.finales.finales._save) précédée d'une copie de
@@ -293,6 +295,31 @@ def modifier(puzzle_id: str, **champs) -> dict | None:
     _ecrire(entries)
     logger.info(f"[MES-PUZZLES] Puzzle modifié : id={puzzle_id!r}.")
     return nouvelle
+
+
+def ajouter_essai(puzzle_id: str, reussi: bool, coup: str | None = None) -> bool:
+    """Enregistre UN essai (date ISO, réussi/raté, coup fautif le cas
+    échéant) dans `essais` — issue #552. Jamais de sauvegarde datée ici
+    (contrairement à modifier()/supprimer() : un essai se produit à chaque
+    séance de jeu, une copie datée à chaque fois serait sans intérêt et
+    couvrirait vite le disque). False si `puzzle_id` est inconnu ou si le
+    fichier est abîmé (rien n'est alors écrit)."""
+    entries, corrompu = _charger()
+    if corrompu:
+        return False
+    index = next((i for i, e in enumerate(entries) if e.get("id") == puzzle_id), None)
+    if index is None:
+        return False
+    essai = {
+        "date": datetime.now().isoformat(timespec="seconds"),
+        "reussi": bool(reussi),
+        "coup": (coup or None),
+    }
+    entries[index] = dict(entries[index])
+    entries[index]["essais"] = list(entries[index].get("essais") or []) + [essai]
+    _ecrire(entries)
+    logger.info(f"[MES-PUZZLES] Essai enregistré : id={puzzle_id!r} reussi={reussi!r}.")
+    return True
 
 
 def supprimer(puzzle_id: str) -> bool:

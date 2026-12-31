@@ -742,6 +742,22 @@ def _handle_menu_action(action):
         gm.mes_puzzles_edit_solution_effacer(action)
     elif atype == "mes_puzzles_edit_enregistrer":
         gm.mes_puzzles_edit_enregistrer(action)
+    elif atype == "mes_puzzles_jouer_lancer":
+        gm.mes_puzzles_jouer_lancer(action)
+    elif atype == "mes_puzzles_jouer_coup":
+        gm.mes_puzzles_jouer_coup(action)
+    elif atype == "mes_puzzles_jouer_indice":
+        gm.mes_puzzles_jouer_indice(action)
+    elif atype == "mes_puzzles_jouer_voir_solution":
+        gm.mes_puzzles_jouer_voir_solution(action)
+    elif atype == "mes_puzzles_jouer_recommencer":
+        gm.mes_puzzles_jouer_recommencer(action)
+    elif atype == "mes_puzzles_jouer_suivant":
+        gm.mes_puzzles_jouer_suivant(action)
+    elif atype == "mes_puzzles_jouer_retour":
+        gm.mes_puzzles_jouer_retour(action)
+    elif atype == "mes_puzzles_jouer_bilan_retour":
+        gm.mes_puzzles_jouer_bilan_retour(action)
     elif atype == "start_exercice":
         gm.start_exercice(action)
     elif atype == "start_drill":

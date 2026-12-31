@@ -2,17 +2,19 @@
 
 Lire avant toute tâche sur `modes/puzzles_perso/`, sur
 `core/game_manager_modes/mes_puzzles*.py`, ou sur l'écran « Mes puzzles »
-(`app_mes_puzzles.js`, `#screen-puzzles`/`#screen-mes-puzzles`/
-`#screen-mes-puzzles-edit`).
+(`app_mes_puzzles.js`/`app_mes_puzzles_jouer.js`, `#screen-puzzles`/
+`#screen-mes-puzzles`/`#screen-mes-puzzles-edit`/`#screen-mes-puzzles-jouer`/
+`#screen-mes-puzzles-jouer-bilan`).
 
 ## But
 
 Issue #550 : puzzles personnels préparés par Alain à partir des parties d'un
 adversaire précis — liste, ajout/modification/suppression à la main,
-import en lot d'un PGN préparé. Entièrement hors ligne (aucun réseau, aucun
+import en lot d'un PGN préparé. Issue #552 : jouer ces puzzles à l'écran
+(filtrés par adversaire/type/couleur) et compter réussites/ratés (champ
+`essais`). Entièrement hors ligne dans les deux cas (aucun réseau, aucun
 échiquier physique, aucun moteur) — fonctionne même sans jeton Lichess ni
-connexion. Jouer les puzzles et compter réussites/ratés : hors périmètre
-de cette issue (prévu ensuite, voir champ `essais`, toujours vide ici).
+connexion.
 
 ## Menu et écrans (`_app_state`)
 
@@ -87,10 +89,44 @@ tant que cet état persiste — le fichier abîmé n'est donc jamais écrasé**
 Champs d'une entrée : `id` (slug du nom + suffixe sur collision), `nom`,
 `adversaire`, `type` (`"fautes"` = « Ses fautes à punir », `"craintes"` =
 « Ses coups à craindre »), `fen`, `camp_alain`, `solution_sans` (SAN
-anglais `san_ep`, ≥1), `solution_uci` (réservé à l'issue suivante — jouer
-les puzzles —, jamais utilisé ici), `contexte`/`indice`/`explication`/
-`lien` (facultatifs), `date_creation`, `essais` (toujours `[]` ici).
+anglais `san_ep`, ≥1), `solution_uci` (consommé par la séance « Jouer »,
+#552 ci-dessous), `contexte`/`indice`/`explication`/`lien` (facultatifs),
+`date_creation`, `essais` (liste de `{date, reussi, coup}` — un élément par
+PASSAGE joué jusqu'à son terme, voir #552 ; `coup` = SAN du coup fautif, ou
+`None` si raté via « Voir la solution » sans avoir joué). `modifier()` ne
+touche jamais `essais` (`CHAMPS_MODIFIABLES`) : éditer un puzzle conserve
+son historique. `ajouter_essai()` écrit directement (pas de sauvegarde
+datée à chaque essai, contrairement à `modifier()`/`supprimer()`).
 Obligatoires : nom, adversaire, type, ≥1 coup de solution.
+
+## « Jouer » une séance (issue #552, `app_mes_puzzles_jouer.js`,
+`core/game_manager_modes/mes_puzzles_jouer.py`)
+
+Bouton « ▶ Jouer » de l'écran liste (filtres adversaire/type/couleur,
+mêmes `<select>` que la liste). Séance = file des puzzles filtrés,
+mélangée PAR GROUPE (jamais joués, puis dernier essai raté, puis le
+reste — `_grouper_et_melanger`), jamais entre les groupes. État de séance
+`_mpj` (module-level, mémoire PROCESS, comme `_mp`/`_np`) — entièrement
+synchrone, aucun thread, aucun réseau, aucun moteur (même principe que le
+reste de ce mode).
+
+Un coup qui mate immédiatement est accepté comme réussite même hors de la
+ligne officielle (`board_after.is_checkmate()`, avant comparaison à
+`solution_uci`). Un coup faux est repris (position inchangée, aucun coup
+joué) : Alain peut continuer à chercher. Le résultat (`outcome`,
+réussi/raté) est déterminé UNE SEULE FOIS par passage — au premier coup
+faux ou à la réussite — et figé ensuite : continuer à chercher après un
+raté, ou faire « Recommencer », ne modifie jamais l'essai déjà enregistré
+(`essai_enregistre`). « Indice » n'enregistre rien. « Voir la solution »
+enregistre un raté SEULEMENT si `outcome` est encore `None`. Avant la fin
+du puzzle (`termine`), l'écran ne montre jamais solution/explication —
+seulement nom/adversaire/type/contexte ; à la fin, ajoute explication/
+lien/solution navigable (même principe de panneau que la solution des
+puzzles Lichess, `_VIRT_BOARDS` réutilisé via l'entrée `mp_play`, jamais
+dupliqué). Bilan de séance en fin de file (ou au retour avec ≥1 essai) :
+compteurs réussi/raté + liste des ratés, "Copier pour Claude"/"Copier le
+bilan" (texte simple, presse-papiers, même forme que le bilan Lichess
+#520).
 
 ## Import en lot (`nicsoft.modes.puzzles_perso.puzzles_import`)
 

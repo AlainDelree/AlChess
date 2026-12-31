@@ -2883,6 +2883,26 @@
       <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
     </select>
 
+    <!-- Filtres type/couleur (issue #552) — utilisés par la liste ET par
+         « Jouer » juste en dessous (la séance lancée reprend exactement les
+         puzzles affichés par ces 3 filtres). -->
+    <div class="pe-section-label" data-i18n="mes_puzzles.liste.filtre_type_label">Type</div>
+    <select id="mes-puzzles-filtre-type" class="cfg-input" style="max-width:20rem;" onchange="mesPuzzlesRenderListe()">
+      <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
+      <option value="fautes" data-i18n="mes_puzzles.type.fautes">Ses fautes à punir</option>
+      <option value="craintes" data-i18n="mes_puzzles.type.craintes">Ses coups à craindre</option>
+    </select>
+    <div class="pe-section-label" data-i18n="mes_puzzles.liste.filtre_couleur_label">Couleur</div>
+    <select id="mes-puzzles-filtre-couleur" class="cfg-input" style="max-width:20rem;" onchange="mesPuzzlesRenderListe()">
+      <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
+      <option value="blancs" data-i18n="config.color.blancs">Blancs</option>
+      <option value="noirs" data-i18n="config.color.noirs">Noirs</option>
+    </select>
+
+    <div class="finale-np-import-actions">
+      <button id="mes-puzzles-jouer-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesJouerLancer()" data-i18n="mes_puzzles.liste.btn.jouer">▶ Jouer</button>
+    </div>
+
     <div id="mes-puzzles-liste" class="mp-liste"></div>
   </div>
 
@@ -3031,6 +3051,110 @@
           <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditJouerAnnuler()" data-i18n="common.annuler">✖ Annuler</button>
         </div>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Écran « Mes puzzles » — séance de jeu (issue #552) — sur l'écran
+     uniquement (aucun échiquier physique, aucun réseau, aucun moteur).
+     Même disposition que l'écran Problèmes Lichess (#screen-lichess-puzzle,
+     classes .screen-board-layout/.pos-init-board-col/.pos-init-panel/
+     .lichess-puzzle-solution-nav-list/.lichess-puzzle-series-strip réutilisées
+     TELLES QUELLES, sans toucher à leur comportement sur l'écran Lichess —
+     .mpj-col-left/.mpj-solution-nav-controls : mêmes règles CSS que leurs
+     équivalents .lichess-puzzle-* (main.css), mais sous un nom propre à CET
+     écran pour ne jamais faire résoudre un sélecteur e2e non scopé de
+     l'écran Lichess à 2 éléments) : à gauche la solution en feuille de
+     partie (visible seulement une fois le résultat connu) + les résultats
+     de la séance, l'échiquier au centre, le reste à droite. Échiquier
+     cliquable : _VIRT_BOARDS.mp_play (app.js), jamais une logique de clic
+     recopiée. ── -->
+<div id="screen-mes-puzzles-jouer" class="screen-board-layout">
+  <!-- mpj-col-left (jamais la classe .lichess-puzzle-col-left, partagée par
+       #screen-lichess-puzzle : la garder ici ferait résoudre les sélecteurs
+       e2e non scopés ".lichess-puzzle-col-left" à 2 éléments — strict mode
+       Playwright ; main.css applique les deux classes aux mêmes règles). -->
+  <div class="mpj-col-left">
+    <div id="mpj-solution-nav" class="card" style="display:none;">
+      <div class="mpj-solution-nav-controls">
+        <h2 class="card-title-lg lichess-puzzle-solution-nav-title" data-i18n="mes_puzzles.jouer.solution_titre">Solution</h2>
+        <button type="button" class="btn" id="mpj-nav-start" onclick="mesPuzzlesJouerSolutionNavGoto(-1)" data-i18n-title="lichess.puzzle.nav_debut" title="Aller au début">⏮</button>
+        <button type="button" class="btn" id="mpj-nav-prev" onclick="mesPuzzlesJouerSolutionNavStep(-1)" data-i18n-title="lichess.puzzle.nav_reculer" title="Coup précédent">◀</button>
+        <button type="button" class="btn" id="mpj-nav-next" onclick="mesPuzzlesJouerSolutionNavStep(1)" data-i18n-title="lichess.puzzle.nav_avancer" title="Coup suivant">▶</button>
+        <button type="button" class="btn" id="mpj-nav-end" onclick="mesPuzzlesJouerSolutionNavGoto(999999)" data-i18n-title="lichess.puzzle.nav_fin" title="Aller à la fin">⏭</button>
+      </div>
+      <div id="mpj-solution-nav-list" class="lichess-puzzle-solution-nav-list"></div>
+    </div>
+    <div class="card">
+      <h2 class="card-title-lg" data-i18n="mes_puzzles.jouer.serie_titre">🧩 Résultats de la séance</h2>
+      <div id="mpj-series-strip" class="lichess-puzzle-series-strip"></div>
+    </div>
+  </div>
+  <div class="pos-init-board-col">
+    <div class="pos-init-board-row">
+      <div class="coord-rank" id="mpj-coord-rank"></div>
+      <div id="mpj-board"></div>
+    </div>
+    <div class="coord-file" id="mpj-coord-file"></div>
+  </div>
+  <div class="pos-init-panel">
+    <div class="card">
+      <h2 class="card-title-lg" data-i18n="mes_puzzles.jouer.titre">🧩 Mes puzzles</h2>
+      <div id="mpj-counter" class="lichess-puzzle-counter"></div>
+      <div id="mpj-nom" style="font-weight:bold; color:#1a2a3a;"></div>
+      <div id="mpj-adversaire" class="lichess-puzzle-rating"></div>
+      <div id="mpj-type" class="lichess-puzzle-rating"></div>
+      <div id="mpj-contexte" class="finale-aide-desc" style="display:none;"></div>
+
+      <div id="mpj-instructions" class="lichess-info-banner" data-i18n="mes_puzzles.jouer.instructions">Cliquez sur une pièce, puis sur la case d'arrivée.</div>
+
+      <div id="mpj-indice-row" style="display:none;">
+        <button class="btn" id="mpj-btn-indice" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesJouerIndice()" data-i18n="mes_puzzles.jouer.btn.indice">💡 Indice</button>
+        <div id="mpj-indice-texte" class="finale-aide-desc" style="display:none;"></div>
+      </div>
+
+      <!-- Fin du puzzle (issue #552) — explication/lien/solution jamais
+           affichés avant que le résultat ne soit connu (outcome). -->
+      <div id="mpj-result" style="display:none;">
+        <h3 id="mpj-result-title"></h3>
+        <div id="mpj-explication" class="finale-aide-desc" style="display:none;"></div>
+        <div id="mpj-lien-row" style="display:none;">
+          <a id="mpj-lien" href="#" target="_blank" rel="noopener noreferrer" data-i18n="mes_puzzles.jouer.lien_partie">Voir la partie</a>
+        </div>
+        <button class="btn" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesJouerCopierPourClaude()" data-i18n="mes_puzzles.jouer.btn.copier_claude">📋 Copier pour Claude</button>
+      </div>
+
+      <div class="finale-np-actions">
+        <button class="btn" id="mpj-btn-voir-solution" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesJouerVoirSolution()" data-i18n="lichess.puzzle.voir_solution">Voir la solution</button>
+        <button class="btn" id="mpj-btn-recommencer" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesJouerRecommencer()" data-i18n="mes_puzzles.jouer.btn.recommencer">↺ Recommencer</button>
+        <button class="btn btn-reprendre" id="mpj-btn-suivant" style="flex:0 0 auto; width:auto; display:none;" onclick="mesPuzzlesJouerSuivant()" data-i18n="mes_puzzles.jouer.btn.suivant">Puzzle suivant ▶</button>
+      </div>
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto; margin-top:1rem;" onclick="mesPuzzlesJouerRetour()" data-i18n="common.retour">← Retour</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Écran « Mes puzzles » — bilan de séance (issue #552), même principe
+     que le bilan des puzzles Lichess (#screen-lichess-puzzle-summary). ── -->
+<div id="screen-mes-puzzles-jouer-bilan" class="screen-connecting">
+  <div class="card lichess-puzzle-summary-card">
+    <h2 class="card-title-lg" data-i18n="mes_puzzles.jouer.bilan_titre">🏁 Bilan de la séance</h2>
+    <div id="mpj-bilan-indicators" class="lichess-puzzle-summary-indicators">
+      <div class="lichess-puzzle-summary-indicator">
+        <div id="mpj-bilan-solved" class="lichess-puzzle-summary-indicator-value"></div>
+        <div class="lichess-puzzle-summary-indicator-label" data-i18n="lichess.puzzle.bilan_reussis_label">Réussis</div>
+      </div>
+      <div class="lichess-puzzle-summary-indicator">
+        <div id="mpj-bilan-failed" class="lichess-puzzle-summary-indicator-value"></div>
+        <div class="lichess-puzzle-summary-indicator-label" data-i18n="lichess.puzzle.bilan_rates_label">Ratés</div>
+      </div>
+    </div>
+    <div id="mpj-bilan-strip" class="lichess-puzzle-series-strip"></div>
+    <div id="mpj-bilan-failed-title" class="lichess-puzzle-summary-failed-title" data-i18n="lichess.puzzle.bilan_rates_titre" style="display:none;">Problèmes ratés :</div>
+    <ul id="mpj-bilan-failed-list" class="lichess-puzzle-summary-failed-list"></ul>
+    <div class="lichess-puzzle-summary-actions">
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesJouerBilanRetour()" data-i18n="common.retour">← Retour</button>
+      <button class="btn" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesJouerCopierBilan()" data-i18n="mes_puzzles.jouer.bilan_copier_btn">📋 Copier le bilan</button>
     </div>
   </div>
 </div>
@@ -3641,6 +3765,7 @@
 <script src="/static/app_finales.js?v={{ app_finales_js_version }}"></script>
 <script src="/static/app_finale_np.js?v={{ app_finale_np_js_version }}"></script>
 <script src="/static/app_mes_puzzles.js?v={{ app_mes_puzzles_js_version }}"></script>
+<script src="/static/app_mes_puzzles_jouer.js?v={{ app_mes_puzzles_jouer_js_version }}"></script>
 
 <!-- Overlay de démarrage -->
 <div id="startup-overlay" style="

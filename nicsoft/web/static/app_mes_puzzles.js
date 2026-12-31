@@ -78,8 +78,12 @@ function mesPuzzlesRenderListe() {
   if (!liste) return;
   liste.innerHTML = "";
 
+  const filtreType = (document.getElementById("mes-puzzles-filtre-type") || {}).value || "";
+  const filtreCouleur = (document.getElementById("mes-puzzles-filtre-couleur") || {}).value || "";
   const puzzles = (_mpData.puzzles || []).filter(
-    p => !_mpFiltreAdversaire || p.adversaire === _mpFiltreAdversaire,
+    p => (!_mpFiltreAdversaire || p.adversaire === _mpFiltreAdversaire)
+      && (!filtreType || p.type === filtreType)
+      && (!filtreCouleur || p.camp_alain === filtreCouleur),
   );
 
   if (!puzzles.length) {
@@ -114,6 +118,16 @@ function mesPuzzlesRenderListe() {
     campBadge.textContent = t(p.camp_alain === "noirs" ? "config.color.noirs" : "config.color.blancs");
     row.appendChild(campBadge);
 
+    // Issue #552 : réussites/ratés — calculés ici depuis p.essais (déjà
+    // reçu dans la liste complète), jamais un nouveau champ serveur.
+    const essais = p.essais || [];
+    const reussites = essais.filter(e => e.reussi).length;
+    const rates = essais.length - reussites;
+    const essaisBadge = document.createElement("span");
+    essaisBadge.style.cssText = "color:#3a5a7a; font-size:0.8rem;";
+    essaisBadge.textContent = t("mes_puzzles.liste.essais", { reussites, rates });
+    row.appendChild(essaisBadge);
+
     const actions = document.createElement("span");
     actions.style.cssText = "margin-left:auto; display:flex; gap:0.4rem; flex-wrap:wrap;";
 
@@ -141,6 +155,16 @@ function mesPuzzlesRenderListe() {
     row.appendChild(actions);
     liste.appendChild(row);
   });
+}
+
+// « Jouer » (issue #552) — lance une séance avec les puzzles retenus par
+// les 3 filtres actuellement affichés sur cet écran (adversaire + type +
+// couleur), exactement ceux de la liste visible. Backend : mes_puzzles_jouer.py.
+function mesPuzzlesJouerLancer() {
+  const adversaire = (document.getElementById("mes-puzzles-filtre-adversaire") || {}).value || "";
+  const puzzleType = (document.getElementById("mes-puzzles-filtre-type") || {}).value || "";
+  const couleur = (document.getElementById("mes-puzzles-filtre-couleur") || {}).value || "";
+  sendAction({ type: "mes_puzzles_jouer_lancer", adversaire, puzzle_type: puzzleType, couleur });
 }
 
 // Remet à zéro tout l'état LOCAL (jamais transmis au serveur) d'une
