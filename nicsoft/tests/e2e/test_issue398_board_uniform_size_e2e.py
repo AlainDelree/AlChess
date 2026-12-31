@@ -26,7 +26,9 @@ valeur approchante.
 Ce test couvre : taille identique entre ces familles d'écrans (3 depuis le
 retrait de la famille "ouvertures", #531) à chacune des 4 résolutions de
 #397, centrage de l'échiquier dans sa zone (entre les panneaux pour les
-écrans à 3 colonnes, dans la page pour l'écran à 2 blocs Lichess),
+écrans à 3 colonnes — dont #screen-lichess-puzzle depuis l'issue #548,
+colonne de gauche ajoutée pour le bloc Solution + "Résultats de la
+séance" — dans la page pour l'écran à 2 blocs restant, #screen-pos-init),
 alignement vertical du laboratoire, et absence de débordement (horizontal
 ET vertical, contrairement à #397 qui ne vérifiait que l'horizontal).
 """
@@ -262,6 +264,13 @@ def test_taille_identique_entre_les_ecrans_du_groupe(_viewport_restaure):
     # côté, décale artificiellement la mesure.
     (_montrer_jeu, "#screen-game", "#board-wrapper", "#left-panel", "#panel"),
     (_montrer_retranscription, "#screen-retrans-game", "#retrans-board-wrapper", "#retrans-left", "#retrans-right"),
+    # #screen-lichess-puzzle (issue #548) : passé de 2 blocs à 3 colonnes
+    # (.lichess-puzzle-col-left ajoutée à gauche de l'échiquier pour le
+    # bloc Solution + "Résultats de la séance") — retiré de
+    # test_groupe_echiquier_panneau_centre_dans_la_page ci-dessous, qui ne
+    # couvre plus que #screen-pos-init (resté à 2 blocs).
+    (_montrer_probleme, "#screen-lichess-puzzle", "#screen-lichess-puzzle .pos-init-board-col",
+     "#screen-lichess-puzzle .lichess-puzzle-col-left", "#screen-lichess-puzzle .pos-init-panel"),
 ])
 def test_echiquier_centre_dans_sa_zone_entre_panneaux(
     _viewport_restaure, montrer, screen_selector, board_selector, left_selector, right_selector
@@ -303,8 +312,10 @@ def test_echiquier_centre_dans_sa_zone_entre_panneaux(
     # board_selector : toute la colonne échiquier (labels + coordonnées de
     # rang, visibles en permanence côté problème Lichess), pas juste la
     # grille 8x8 — même raison que le test de centrage "entre panneaux".
+    # #screen-lichess-puzzle n'est plus un écran à 2 blocs depuis l'issue
+    # #548 (colonne de gauche ajoutée) — voir désormais
+    # test_echiquier_centre_dans_sa_zone_entre_panneaux ci-dessus.
     (_montrer_position_initiale, "#screen-pos-init", ".pos-init-board-col", ".pos-init-panel"),
-    (_montrer_probleme, "#screen-lichess-puzzle", ".pos-init-board-col", ".pos-init-panel"),
 ])
 def test_groupe_echiquier_panneau_centre_dans_la_page(
     _viewport_restaure, montrer, screen_selector, board_selector, panel_selector

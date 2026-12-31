@@ -1172,12 +1172,23 @@ function _lichessPuzzleBuildPills(results) {
   });
 }
 
+// Issue #548 : la bande peut désormais défiler (colonne de gauche de
+// #screen-lichess-puzzle, overflow-y:auto) sur une longue séance (25
+// problèmes, ou bien plus sans limite) — la pastille "en cours" (toujours
+// la dernière rendue) reste amenée dans la zone visible (`scrollIntoView`,
+// même motif que la solution, `_lichessPuzzleRenderSolutionNav` plus haut).
+// Sans "current" (ex. bilan de séance, toujours terminée) : rien à faire.
 function _lichessPuzzleRenderSeriesStrip() {
   ["lichess-puzzle-series-strip", "lichess-puzzle-summary-strip"].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.textContent = "";
-    _lichessPuzzleBuildPills(_puzzleSeriesResults).forEach((pill) => el.appendChild(pill));
+    let currentPill = null;
+    _lichessPuzzleBuildPills(_puzzleSeriesResults).forEach((pill, i) => {
+      el.appendChild(pill);
+      if (_puzzleSeriesResults[i] && _puzzleSeriesResults[i].status === "current") currentPill = pill;
+    });
+    if (currentPill) currentPill.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
 }
 

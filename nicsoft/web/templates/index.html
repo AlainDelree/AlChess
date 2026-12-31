@@ -1496,6 +1496,41 @@
      problème) : seuls Retour au menu (toujours disponible) et les boutons
      de fin de problème sont présents. -->
 <div id="screen-lichess-puzzle" class="screen-board-layout">
+  <!-- Colonne de gauche (issue #548) : bloc "Solution" (déplacé tel quel
+       depuis le panneau de droite — mêmes id/contenu/comportement,
+       toujours masqué pendant la résolution, fair-play inchangé) puis
+       "Résultats de la séance" (déplacé du bas du panneau de droite). Voir
+       .lichess-puzzle-col-left (main.css) pour le défilement interne. -->
+  <div class="lichess-puzzle-col-left">
+    <!-- Navigation dans la solution complète (issue #546, mode "Sur
+         l'écran" seulement) — affichée dès que la suite est connue avec
+         certitude (socket.on("lichess_puzzle_solution_list"),
+         app_lichess_puzzles.js) ; masquée par défaut (aucun coup
+         jouable en mode échiquier, jamais transmise dans ce mode). -->
+    <div id="lichess-puzzle-solution-nav" style="display:none;">
+      <div class="lichess-puzzle-solution-nav-controls">
+        <span class="lichess-puzzle-solution-nav-title" data-i18n="lichess.puzzle.solution_nav_titre">Solution</span>
+        <button type="button" class="btn" id="lichess-puzzle-nav-start" onclick="_lichessPuzzleSolutionNavGoto(-1)" data-i18n-title="lichess.puzzle.nav_debut" title="Aller au début">⏮</button>
+        <button type="button" class="btn" id="lichess-puzzle-nav-prev" onclick="_lichessPuzzleSolutionNavStep(-1)" data-i18n-title="lichess.puzzle.nav_reculer" title="Coup précédent">◀</button>
+        <button type="button" class="btn" id="lichess-puzzle-nav-next" onclick="_lichessPuzzleSolutionNavStep(1)" data-i18n-title="lichess.puzzle.nav_avancer" title="Coup suivant">▶</button>
+        <button type="button" class="btn" id="lichess-puzzle-nav-end" onclick="_lichessPuzzleSolutionNavGoto(999999)" data-i18n-title="lichess.puzzle.nav_fin" title="Aller à la fin">⏭</button>
+      </div>
+      <ol id="lichess-puzzle-solution-nav-list" class="lichess-puzzle-solution-nav-list"></ol>
+    </div>
+
+    <!-- Bande des résultats de la série en cours (issue #390, point 5) — un
+         second panneau, une pastille par problème de la SÉANCE en cours
+         (pas du jour — voir le compteur du point 2) : verte/réussi,
+         rouge/raté, orange/en cours. Remplie et remise à zéro en JS
+         (_lichessPuzzleResetSeriesStrip/_lichessPuzzleRenderSeriesStrip,
+         app_lichess_puzzles.js) ; jamais de lien ici (uniquement dans le
+         bilan, voir plus bas) — aucune valeur insérée en HTML (textContent
+         uniquement). -->
+    <div class="card">
+      <h2 class="card-title-lg" data-i18n="lichess.puzzle.serie_titre">🧩 Résultats de la séance</h2>
+      <div id="lichess-puzzle-series-strip" class="lichess-puzzle-series-strip"></div>
+    </div>
+  </div>
   <div class="pos-init-board-col">
     <div class="pos-init-label">
       <span>♟</span><span data-i18n="pos_init.adversaire">Adversaire</span>
@@ -1587,21 +1622,10 @@
           <button id="lichess-puzzle-btn-copy-fen" class="btn" type="button" onclick="_lichessPuzzleCopyFen()" data-i18n="lichess.puzzle.copier_fen" data-i18n-title="lichess.puzzle.fen_orientation_note" title="Le FEN copié n'inclut pas l'orientation de l'échiquier — « Analyser sur Lichess » l'ouvre déjà dans le bon sens.">📋 Copier le FEN</button>
           <button id="lichess-puzzle-btn-analyse-lichess" class="btn" type="button" onclick="_lichessPuzzleAnalyseOnLichess()" data-i18n="lichess.puzzle.analyser_lichess">🔎 Analyser sur Lichess</button>
         </div>
-        <!-- Navigation dans la solution complète (issue #546, mode "Sur
-             l'écran" seulement) — affichée dès que la suite est connue avec
-             certitude (socket.on("lichess_puzzle_solution_list"),
-             app_lichess_puzzles.js) ; masquée par défaut (aucun coup
-             jouable en mode échiquier, jamais transmise dans ce mode). -->
-        <div id="lichess-puzzle-solution-nav" style="display:none;">
-          <div class="lichess-puzzle-solution-nav-controls">
-            <span class="lichess-puzzle-solution-nav-title" data-i18n="lichess.puzzle.solution_nav_titre">Solution</span>
-            <button type="button" class="btn" id="lichess-puzzle-nav-start" onclick="_lichessPuzzleSolutionNavGoto(-1)" data-i18n-title="lichess.puzzle.nav_debut" title="Aller au début">⏮</button>
-            <button type="button" class="btn" id="lichess-puzzle-nav-prev" onclick="_lichessPuzzleSolutionNavStep(-1)" data-i18n-title="lichess.puzzle.nav_reculer" title="Coup précédent">◀</button>
-            <button type="button" class="btn" id="lichess-puzzle-nav-next" onclick="_lichessPuzzleSolutionNavStep(1)" data-i18n-title="lichess.puzzle.nav_avancer" title="Coup suivant">▶</button>
-            <button type="button" class="btn" id="lichess-puzzle-nav-end" onclick="_lichessPuzzleSolutionNavGoto(999999)" data-i18n-title="lichess.puzzle.nav_fin" title="Aller à la fin">⏭</button>
-          </div>
-          <ol id="lichess-puzzle-solution-nav-list" class="lichess-puzzle-solution-nav-list"></ol>
-        </div>
+        <!-- Bloc "Solution" déplacé dans la colonne de gauche de l'écran
+             (issue #548, #lichess-puzzle-solution-nav, même id, voir plus
+             haut) — comportement/visibilité inchangés, seul l'emplacement
+             dans le DOM change. -->
         <div id="lichess-puzzle-result-actions">
           <button id="lichess-puzzle-btn-solution" class="btn" data-action="lichess_puzzle_view_solution" style="display:none;" data-i18n="lichess.puzzle.voir_solution">Voir la solution</button>
           <!-- Libellé "Problème suivant"/"Voir le bilan" (issue #390, point 8)
@@ -1619,18 +1643,6 @@
            réglages mémorisés conservés, tableau de bord rechargé (voir
            on_action::back_config_lichess, server.py). -->
       <button class="btn btn-continuer" data-action="back_config_lichess" data-i18n="lichess.puzzle.retour_reglages" style="margin-top:1rem;">← Retour aux réglages</button>
-    </div>
-
-    <!-- Bande des résultats de la série en cours (issue #390, point 5) — un
-         second panneau sous le panneau « Problème Lichess », une pastille
-         par problème de la SÉANCE en cours (pas du jour — voir le compteur
-         du point 2) : verte/réussi, rouge/raté, orange/en cours. Remplie et
-         remise à zéro en JS (_lichessPuzzleResetSeriesStrip/_lichessPuzzleRenderSeriesStrip,
-         app.js) ; jamais de lien ici (uniquement dans le bilan, voir plus
-         bas) — aucune valeur insérée en HTML (textContent uniquement). -->
-    <div class="card">
-      <h2 class="card-title-lg" data-i18n="lichess.puzzle.serie_titre">🧩 Résultats de la séance</h2>
-      <div id="lichess-puzzle-series-strip" class="lichess-puzzle-series-strip"></div>
     </div>
   </div>
 </div>

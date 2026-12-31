@@ -1726,6 +1726,53 @@
    que le panneau garde une taille stable au lieu de suivre le contenu de
    sa carte (qui a elle-même width:100% — sinon rétrécissement en cascade). */
 .pos-init-panel { display: flex; flex-direction: column; gap: 1rem; width: 18.75rem; flex-shrink: 0; }
+/* Colonne de gauche de l'écran Problèmes Lichess (issue #548) : bloc
+   "Solution" (#lichess-puzzle-solution-nav, déplacé tel quel) puis carte
+   "Résultats de la séance" — même largeur que .pos-init-panel (symétrie
+   des deux côtés de l'échiquier). Défilement interne (overflow-y:auto,
+   même motif que .finale-col-left) pour qu'une longue solution ou une
+   longue séance (25 problèmes, ou bien plus sans limite) ne pousse jamais
+   rien hors de l'écran — jamais la PAGE qui défile (.screen-board-layout
+   garde overflow:hidden, inchangé). --bd-vw-offset reste au budget PAR
+   DÉFAUT (47.5rem, voir plus haut) : largeur réellement occupée par cette
+   colonne + l'ancien panneau + 2 gaps + le padding du flex (18.75+1.25+
+   18.75+1.25+2.5 = 42.5rem) reste sous ce budget, donc l'échiquier ne
+   change pas de taille (ni ne bouge) par cette issue, qu'elle soit vide
+   (mode "Échiquier", aucun bloc Solution) ou pleine. */
+.lichess-puzzle-col-left {
+  display: flex; flex-direction: column; gap: 1rem;
+  width: 18.75rem; flex-shrink: 0;
+  max-height: calc(100vh - 5.75rem); overflow-y: auto;
+}
+/* Panneau de droite de l'écran Problèmes (issue #548) : même défilement
+   interne que la colonne de gauche ci-dessus, scopé à CET écran seul —
+   .pos-init-panel reste sans plafond sur #screen-pos-init/#screen-lichess-
+   wait-first-move (inchangés par cette issue, règle générale : les autres
+   écrans qui partagent .pos-init-panel ne doivent pas changer). Corrige le
+   bug d'origine : "Retour aux réglages" coupé, obligeant à faire défiler
+   toute la page pour l'atteindre (mesuré à 1298×620). */
+#screen-lichess-puzzle .pos-init-panel {
+  max-height: calc(100vh - 5.75rem);
+  overflow-y: auto;
+}
+/* Fenêtre trop étroite pour 3 colonnes (res-small, < 1024px) : empilement
+   vertical plutôt qu'un débordement horizontal — même motif que
+   #screen-finale-playing (flex-direction:column, voir plus haut), scopé à
+   #screen-lichess-puzzle seul (jamais .screen-board-layout, partagée avec
+   #screen-pos-init/#screen-lichess-wait-first-move, à 2 blocs seulement,
+   inchangés). Ordre = ordre du DOM (colonne gauche, échiquier, panneau de
+   droite) : le plus simple, aucun ordre particulier demandé par l'issue. */
+.res-small #screen-lichess-puzzle {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  padding: 0.625rem !important;
+}
+.res-small #screen-lichess-puzzle .lichess-puzzle-col-left,
+.res-small #screen-lichess-puzzle .pos-init-panel {
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+}
 /* Écran Finales (issue #498, flex depuis #501, voir #screen-finale-playing
    plus haut), .pos-init-board-col réutilisée telle quelle pour la colonne
    centrale (même structure de rangées que #screen-pos-init autour de
@@ -2662,6 +2709,13 @@
    information de reconnexion/attente, juste un repère de fin). */
 .lichess-puzzle-end-banner { font-size: 0.85rem; font-weight: 600; color: #3a5a7a; margin: 0 0 0.5rem; }
 .lichess-puzzle-themes { font-size: 0.85rem; color: #5a6b7a; margin-bottom: 0.375rem; }
+/* Issue #548 : hauteur bornée + défilement interne — seul texte du panneau
+   de droite dont la longueur varie vraiment (Lichess peut attribuer une
+   quinzaine de thèmes à un problème) ; sans cette borne, un problème
+   terminé avec beaucoup de thèmes pousse "Retour aux réglages" sous le
+   bas de l'écran à 1298×620, l'exigence de l'issue (tout visible "en
+   entier" à cette résolution, y compris avec beaucoup de thèmes). */
+#lichess-puzzle-result-themes { max-height: 2.6rem; overflow-y: auto; }
 #lichess-puzzle-rating-change { font-size: 0.9rem; color: #1a2a3a; margin-bottom: 0.625rem; }
 #lichess-puzzle-result-actions { display: flex; gap: 0.625rem; flex-wrap: wrap; margin-top: 0.5rem; }
 /* Copie du FEN / analyse externe (issue #390, point 3) — uniquement visible
