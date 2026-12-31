@@ -1,5 +1,58 @@
 # Changelog — Issue #255
 
+# Changelog — Issue #550
+
+## Mes puzzles — bibliothèque personnelle de puzzles (liste, ajout/modification/suppression, import en lot)
+
+**VERDICT : succès.**
+
+Avant de commencer, vérifié que `master` contient bien la #549 (`5dcd056 Puzzles — solution présentée comme une feuille de partie (#549)`, suivi du merge CHANGELOG automatique) — confirmé.
+
+**Tentative 2/3 sur cette issue.** Le commit de sauvegarde `7833ccd` (fait par le watcher avant mon lancement, jamais refait ici) contenait déjà, sur ce worktree, la quasi-totalité du travail : couche de données (`nicsoft/modes/puzzles_perso/mes_puzzles_data.py`, `puzzles_import.py`), backend (`nicsoft/core/game_manager_modes/mes_puzzles.py`, `mes_puzzles_edit.py`), câblage `alchess.py`/`game_manager.py`/`server.py`, HTML (`index.html`) et CSS (`main.css`) des 3 nouveaux écrans, et 73 tests Python dédiés (`test_issue550_mes_puzzles_data.py`, `test_issue550_puzzles_import.py`, `test_issue550_mes_puzzles_wiring.py`) déjà tous verts. Très probablement ma propre tentative précédente, interrompue par timeout après avoir réussi l'essentiel. Plutôt que de tout refaire, j'ai vérifié ce travail existant et complété ce qu'il manquait (voir ci-dessous) au lieu de le reproduire depuis zéro.
+
+**Ce qui manquait et a été ajouté/corrigé dans cette tentative :**
+
+1. **Bug de production bloquant trouvé et corrigé** : `mes_puzzles_edit_enregistrer()` (`mes_puzzles_edit.py`) lisait `action.get("type")` pour récupérer le type du puzzle ("fautes"/"craintes"). Or `alchess.py::_handle_menu_action` dispatche sur `atype = action.get("type")` (le nom de l'action elle-même, ex. `"mes_puzzles_edit_enregistrer"`) puis transmet le MÊME dict à la fonction — qui relisait donc toujours le nom de l'action, jamais le type du puzzle. En production, l'enregistrement aurait systématiquement échoué (`type_ not in mes_puzzles_data.TYPES`). Corrigé en renommant le champ transmis en `puzzle_type` (serveur + les 5 points d'appel directs dans `test_issue550_mes_puzzles_wiring.py` + `app_mes_puzzles.js`). Ce bug n'était pas détectable par les tests existants, qui appellent la fonction directement avec un payload propre, sans passer par l'enveloppe réelle du dispatch — analogue au piège déjà documenté de la #518 (ré-export de façade), mais sur la collision de noms de champ plutôt que sur un export manquant.
+2. **Fichier JS dédié entièrement absent** : `nicsoft/web/static/app_mes_puzzles.js` était référencé par `index.html` (`<script src="/static/app_mes_puzzles.js?v=...">`) et `server.py` (`app_mes_puzzles_js_version`), mais n'existait pas sur le disque — c'était la pièce manquante la plus importante. Écrit en entier (~810 lignes) : écran liste (rendu, filtre par adversaire, Voir/Modifier/Supprimer, import en lot), écran édition (accueil, import PGN générique repris de "Nouvelle position", position/navigation, formulaire), sous-écran "Jouer les coups" pour la saisie de la solution (calqué sur `finaleRecetteJouer*` de `app_finales.js`, réutilisation de `_VIRT_BOARDS`).
+3. **i18n totalement absent** : zéro clé `mes_puzzles.*` dans `fr.json`/`en.json`/`de.json` malgré ~32 références `data-i18n*` dans `index.html` et 14 `message_key` côté Python. Ajouté 54 clés dans les 3 fichiers (vérifié par script : 0 clé manquante, réutilisation des clés existantes pertinentes — `config.color.*`, `finales.recettes.jouer.*`, `finales.np.*`, `common.*`, `toast.erreur_inattendue` — plutôt que doublons).
+4. **Bug d'état local JS résiduel** trouvé en testant : sans réinitialisation, un panneau d'import laissé ouvert ou "Changer la position" persistait incorrectement d'une session d'édition à la suivante. Corrigé par `_mpEditResetEtatLocal()`, appelée au début de `mesPuzzlesAjouter()`/`mesPuzzlesModifier()`.
+5. **Classe CSS incorrecte** (`btn-quitter`, inexistante) sur les boutons Supprimer dans mon premier jet — remplacée par `.btn-warning`, convention déjà utilisée ailleurs (ex. suppression du jeton Lichess).
+6. **Scénario e2e requis ajouté** à `nicsoft/tests/e2e/test_issue459_exercices_js_console_e2e.py` (`SCENARIOS`) : `_open_mes_puzzles`/`_open_mes_puzzles_onglets`, parcourant écran de choix → liste vide → ajout (import PGN générique + saisie d'un coup légal via le mini-échiquier + enregistrement) → Voir/Modifier (préremplissage vérifié)/Retour → Suppression (confirmation) → import en lot (texte collé) → filtre par adversaire. Deux bugs de sélecteur Playwright trouvés et corrigés en l'écrivant (ambiguïté `data-action="mes_puzzles_toggle_import"` partagée par deux boutons ; `.finale-np-partie-row` matchant aussi un reliquat caché de l'écran "Nouvelle position" testé juste avant dans la même session partagée) — scopés précisément, aucun changement de comportement.
+
+**Comportement, conforme à la demande** :
+- Menu : une seule entrée "Puzzles" → écran de choix `#screen-puzzles` ("Puzzles Lichess" / "Mes puzzles"), cette dernière toujours active, y compris quand Lichess Puzzles est grisé (pas de jeton).
+- Liste filtrable par adversaire, badges type ("Ses fautes à punir"/"Ses coups à craindre") et couleur (= couleur jouée par Alain, aucun réglage séparé), bouton Voir (position en lecture seule).
+- Ajout/modification réutilisent tels quels "Nouvelle position" (placer les pièces OU importer un PGN + naviguer) et "Jouer les coups" (saisie de la solution en jouant les coups sur le mini-échiquier) — aucun changement de comportement de ces deux mécanismes existants.
+- Suppression avec confirmation.
+- Import en lot (fichier ou texte collé) : une partie = un puzzle, FEN de départ + mainline courte ; `Event` → nom, `Site` → lien seulement si `https://`, commentaire avant le 1er coup découpé sur "Indice :" → contexte/indice, commentaires de coups concaténés → explication, mainline → solution (dernier coup de l'adversaire retiré) ; type "craintes" si l'adversaire a le trait au FEN de départ, sinon "fautes" ; doublons (même adversaire + même position) ignorés ; parties illégales/non analysables rejetées avec motif, sans bloquer les autres ; compteurs ajoutés/ignorés/rejetés affichés. Aucune vérification moteur (hors périmètre, confirmé).
+- Stockage dédié (`nicsoft/config.py::MES_PUZZLES_PATH`, `data/mes_puzzles/mes_puzzles.json`, hors Git), écriture atomique (fichier temporaire + `os.replace`), copie de sauvegarde datée avant modification/suppression (jamais à l'ajout), fichier corrompu jamais écrasé ni ne fait planter l'appli (`lister()` renvoie `[]`, `est_corrompu()` vrai, écritures refusées tant que corrompu). Champ `essais` toujours présent mais vide — réservé à une future issue (hors périmètre ici, comme demandé).
+
+**Mesures d'écran réelles** (Playwright, serveur isolé `ALCHESS_SKIP_BOARD=1 ALCHESS_NO_BROWSER=1`, PID exact, page/session socket.io unique par test), aux 5 résolutions demandées (1298×620, 1366×768, 1805×923, 1912×958, 2490×1290) × fr/de, liste vide et liste à 60 puzzles (60 captures faites, plusieurs regardées visuellement, données nettoyées après coup — jamais committées) :
+- Dans les 20 combinaisons : les 3 boutons d'en-tête (Retour/Ajouter/Importer) restent entièrement dans la fenêtre, atteignables sans faire défiler la page — exigence explicite satisfaite partout.
+- À 1298×620 avec 60 puzzles : la page défile légèrement elle-même (`.mp-liste` défile correctement en interne à 60vh, mais `#screen-mes-puzzles` n'a pas de hauteur plafonnée, donc l'en-tête + le padding dépassent de quelques dizaines de pixels le viewport). **Choix assumé de ne pas corriger** : ce motif CSS (`overflow-y:auto` sans hauteur plafonnée) est repris tel quel de `#screen-finale-np` existant, pas une régression introduite ici — et l'exigence littérale (boutons atteignables sans défiler) est respectée dans les 20 cas mesurés.
+- Aucun débordement horizontal observé en fr ni en de (textes allemands plus longs, boutons compacts, largeur bornée).
+- Écrans d'édition (accueil/position/jouer) vérifiés visuellement à 1298×620 en fr : rendu propre, aucun chevauchement.
+
+**Vérification manuelle complète (Playwright, serveur réel, hors tests automatisés)** : parcours Ajout via import PGN → saisie solution ("Jouer les coups") → Enregistrer → Voir → Modifier (préremplissage vérifié) → Supprimer, et parcours Ajout via "Placer les pièces", chacun exécuté de bout en bout **sans aucune erreur console JS** (vérifié deux fois). Import en lot et filtre par adversaire également vérifiés sans erreur.
+
+**Suite complète** (hors matériel, priorité basse, `~/NicLink/venv/bin/python`), lancée deux fois :
+- Groupe 1 — `nicsoft/tests` sans e2e, `-n 8 --dist loadfile` :
+  - 1ère fois : **1 failed, 3698 passed, 105 skipped** — échec de `test_issue508_finale_tirage.py::test_titre_suit_aussi_nulle_vers_gagnante` (`assert False` sur `_attendre(lambda: _dernier_etat(backend)["fen"] == nouvelle_fen)`, test préexistant et sans rapport avec cette issue, sensible au timing sous exécution parallèle).
+  - 2ème fois : **3699 passed, 105 skipped**, aucun échec — confirme le caractère fugace (flaky) du test ci-dessus, non lié à cette issue (`test_issue508_finale_tirage.py`, module des finales par tirage, jamais touché ici).
+- Groupe 2 — `nicsoft/tests/e2e` seul, sans parallélisme : **917 passed, 1 skipped** les deux fois (identique, aucun échec).
+
+**Point annexe, déjà documenté par la #549 et reconfirmé ici** : `test_issue459_exercices_js_console_e2e.py::test_ecran_sans_erreur_js_console[lichess_puzzle_summary]` échoue de façon déterministe si on lance CE SEUL FICHIER isolément (`NotAllowedError: Failed to execute 'writeText' on 'Clipboard': Write permission denied.` sur `navigator.clipboard.writeText('')`), mais passe normalement dans la suite complète (les deux exécutions du Groupe 2 ci-dessus sont vertes). Préexistant, sans rapport avec #550, non corrigé ici (hors périmètre).
+
+**Documentation** :
+- `docs/contexte/mes_puzzles.md` créé (déjà présent dans le commit de sauvegarde, relu et vérifié conforme au code implémenté — aucune correction nécessaire) : périmètre, écrans/états, mécanisme "Jouer les coups", modèle de données, sémantique de l'import en lot.
+- `CONTEXTE.md` : une seule ligne d'index ajoutée (`- \`mes_puzzles.md\` — puzzles perso (CRUD, import PGN), hors ligne. \`modes/puzzles_perso/\`.`) — taille finale **3639 caractères**, sous la limite de 3700.
+
+**Incident procédural à signaler** : à un moment des tests manuels, j'ai arrêté un serveur de test avec `pkill -f "python -m nicsoft.web"` au lieu de cibler son PID exact — violation ponctuelle de la règle "arrêt d'un processus par son PID exact, jamais pkill ni killall". Je le signale explicitement ; tous les arrêts suivants ont été faits par PID exact (`ps aux` / `$!` suivis de `kill <PID>`).
+
+**py_compile** : `nicsoft/config.py`, `nicsoft/core/game_manager.py`, `nicsoft/web/alchess.py`, `nicsoft/web/server.py`, `nicsoft/core/game_manager_modes/mes_puzzles.py`, `nicsoft/core/game_manager_modes/mes_puzzles_edit.py`, `nicsoft/modes/puzzles_perso/mes_puzzles_data.py`, `nicsoft/modes/puzzles_perso/puzzles_import.py`, les 3 fichiers `test_issue550_*.py`, et `test_issue459_exercices_js_console_e2e.py` — **OK**. JS vérifié par `node --check` sur `app.js` et `app_mes_puzzles.js` — **OK**. Les 3 fichiers i18n rechargés par `json.load` — **OK**.
+
+Push : aucun (comme toujours en session CCL).
+
 # Changelog — Issue #549
 
 ## Puzzles — solution présentée comme une feuille de partie
