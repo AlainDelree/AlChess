@@ -212,8 +212,8 @@
         </div>
       </div>
 
-      <div class="menu-btn-wrap" id="wrap-lichess-puzzle">
-        <button class="menu-btn menu-btn-secondary" disabled data-action="send_mode" data-mode="lichess_puzzle" data-i18n="menu.btn.puzzles">🧩 Puzzles</button>
+      <div class="menu-btn-wrap" id="wrap-puzzles">
+        <button class="menu-btn menu-btn-secondary" data-action="send_mode" data-mode="puzzles" data-i18n="menu.btn.puzzles">🧩 Puzzles</button>
       </div>
 
     </div><!-- fin colonne Exercices -->
@@ -2822,6 +2822,197 @@
 
 </div>
 
+<!-- ── Écran de choix « Puzzles » (issue #550) : Puzzles Lichess (inchangé,
+     bouton déplacé ici tel quel) ou Mes puzzles (nouveau, hors ligne). ── -->
+<div id="screen-puzzles" style="display:none;">
+  <div class="ouvertures-header">
+    <h2 class="ouvertures-h2" data-i18n="mes_puzzles.choix.titre">🧩 Puzzles</h2>
+    <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
+  </div>
+  <div class="finale-np-accueil">
+    <button class="menu-btn menu-btn-secondary" disabled data-action="send_mode" data-mode="lichess_puzzle" data-i18n="menu.btn.puzzles_lichess">🧩 Puzzles Lichess</button>
+    <button class="btn" style="width:auto; padding:1rem 1.5rem;" data-action="send_mode" data-mode="mes_puzzles" data-i18n="menu.btn.mes_puzzles">🧩 Mes puzzles</button>
+  </div>
+</div>
+
+<!-- ── Écran « Mes puzzles » (issue #550) : liste, filtre, voir/modifier/
+     supprimer, import PGN en lot — entièrement hors ligne (aucun
+     échiquier physique, aucun réseau, aucun moteur). ── -->
+<div id="screen-mes-puzzles" style="display:none;">
+  <div class="ouvertures-header">
+    <h2 class="ouvertures-h2" data-i18n="mes_puzzles.liste.titre">🧩 Mes puzzles</h2>
+    <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_retour" data-i18n="common.retour">← Retour</button>
+  </div>
+
+  <div id="mes-puzzles-corrompu" class="lichess-info-banner lichess-banner-warning" style="display:none;" data-i18n="mes_puzzles.liste.corrompu"></div>
+
+  <div class="finale-np-import-actions">
+    <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_ajouter" data-i18n="mes_puzzles.liste.btn.ajouter">➕ Ajouter un puzzle</button>
+    <button class="btn" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_toggle_import" data-i18n="mes_puzzles.liste.btn.importer">📥 Importer des puzzles</button>
+  </div>
+
+  <!-- Import en lot (texte/fichier PGN) — reste sur cet écran, jamais un nouvel app_state. -->
+  <div class="finale-np-import-panel" id="mes-puzzles-import-panel" style="display:none; max-width:none;">
+    <h3 data-i18n="mes_puzzles.import.titre">Importer des puzzles (PGN)</h3>
+    <p class="finale-aide-desc" data-i18n="mes_puzzles.import.limites">Texte ou fichier .pgn — 1 Mo et 500 parties au maximum. Chaque partie = un puzzle, avec sa position de départ (étiquette FEN).</p>
+    <input type="file" id="mes-puzzles-import-file" accept=".pgn,.txt" class="finale-np-import-file" onchange="mesPuzzlesImportFileSelected(event)">
+    <textarea id="mes-puzzles-import-textarea" class="finale-np-import-textarea" data-i18n-placeholder="finales.np.import.placeholder" placeholder="Collez un PGN ici…"></textarea>
+    <div class="pe-section-label" data-i18n="mes_puzzles.import.adversaire_label">Adversaire</div>
+    <input type="text" id="mes-puzzles-import-adversaire" class="cfg-input" list="mes-puzzles-adversaires-datalist">
+    <datalist id="mes-puzzles-adversaires-datalist"></datalist>
+    <div class="pe-section-label" data-i18n="mes_puzzles.import.noms_label">Autres orthographes possibles de son nom dans ce fichier (facultatif)</div>
+    <input type="text" id="mes-puzzles-import-noms" class="cfg-input" data-i18n-placeholder="mes_puzzles.import.noms_placeholder" placeholder="ex. Dupont, J. Dupont">
+    <div class="finale-np-import-actions">
+      <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_importer" data-i18n="mes_puzzles.import.btn.importer">📥 Importer</button>
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_toggle_import" data-i18n="common.annuler">✖ Annuler</button>
+    </div>
+    <div id="mes-puzzles-import-resultat" class="finale-recettes-resultat" style="display:none;"></div>
+  </div>
+
+  <div class="pe-section-label" data-i18n="mes_puzzles.liste.filtre_label">Adversaire</div>
+  <select id="mes-puzzles-filtre-adversaire" class="cfg-input" style="max-width:20rem;" onchange="mesPuzzlesRenderListe()">
+    <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
+  </select>
+
+  <div id="mes-puzzles-liste" class="mp-liste"></div>
+
+  <!-- « Voir » — mini échiquier statique en lecture seule, position déjà reçue (data.puzzles[i].fen), aucun aller-retour serveur. -->
+  <div id="mes-puzzles-voir-panel" style="display:none;">
+    <div class="ouvertures-header">
+      <h3 id="mes-puzzles-voir-titre" style="color:#e94560; font-size:0.9rem; margin:0.5rem 0;"></h3>
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesVoirFermer()" data-i18n="common.fermer">Fermer</button>
+    </div>
+    <div class="pos-init-board-col">
+      <div class="pos-init-board-row">
+        <div class="coord-rank" id="mes-puzzles-voir-coord-rank"></div>
+        <div id="mes-puzzles-voir-board"></div>
+      </div>
+      <div class="coord-file" id="mes-puzzles-voir-coord-file"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Écran « Mes puzzles » — ajout/modification d'UN puzzle (issue #550).
+     Position : « Placer les pièces » (éditeur partagé) ou « Importer un
+     PGN » (module générique des Finales, finale_pgn_import) + navigation.
+     Solution : « Jouer les coups » (mini échiquier dédié, Alain joue les
+     deux camps, chess.js côté client — _VIRT_BOARDS.mp_jouer). Aucun
+     réglage « Je joue »/« Trait » séparé : la couleur au trait de la
+     position EST celle qu'Alain joue (règle explicite de l'issue). ── -->
+<div id="screen-mes-puzzles-edit" style="display:none;">
+  <div class="ouvertures-header">
+    <h2 class="ouvertures-h2" id="mp-edit-titre" data-i18n="mes_puzzles.edit.titre_ajout">➕ Nouveau puzzle</h2>
+    <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditRetour()" data-i18n="common.retour">← Retour</button>
+  </div>
+
+  <!-- 1. Accueil : choix de la source de la position — tant qu'aucune n'est posée. -->
+  <div id="mp-edit-accueil" class="finale-np-accueil">
+    <button class="btn" style="width:auto; padding:1rem 1.5rem;" onclick="mesPuzzlesEditPlacerPieces()" data-i18n="finales.np.btn.placer_pieces">✏️ Placer les pièces</button>
+    <button class="btn" style="width:auto; padding:1rem 1.5rem;" onclick="mesPuzzlesEditOuvrirImport()" data-i18n="finales.np.btn.importer_pgn">📄 Importer un PGN</button>
+  </div>
+
+  <!-- 2. Import PGN générique (choix de la position de départ seulement — jamais le même import que la liste, ci-dessus). -->
+  <div id="mp-edit-import-panel" class="card finale-np-import-panel" style="display:none;">
+    <h3 data-i18n="finales.np.import.titre">Importer un PGN</h3>
+    <p class="finale-aide-desc" data-i18n="finales.np.import.limites">Texte ou fichier .pgn — 1 Mo et 200 parties au maximum.</p>
+    <input type="file" id="mp-edit-import-file" accept=".pgn,.txt" class="finale-np-import-file" onchange="mesPuzzlesEditImportFileSelected(event)">
+    <textarea id="mp-edit-import-textarea" class="finale-np-import-textarea" data-i18n-placeholder="finales.np.import.placeholder" placeholder="Collez un PGN ici…"></textarea>
+    <div class="finale-np-import-actions">
+      <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditAnalyserTexte()" data-i18n="finales.np.btn.analyser">Analyser</button>
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditAnnulerImport()" data-i18n="common.annuler">✖ Annuler</button>
+    </div>
+    <div id="mp-edit-parties-liste" class="finale-np-parties-liste"></div>
+  </div>
+
+  <!-- 3. Position choisie : échiquier (lecture seule) + navigation éventuelle + solution + champs du formulaire. -->
+  <div id="mp-edit-position-panel" class="finale-np-position-panel" style="display:none;">
+    <div class="pos-init-board-col">
+      <div class="pos-init-board-row">
+        <div class="coord-rank" id="mp-edit-coord-rank"></div>
+        <div id="mp-edit-board"></div>
+      </div>
+      <div class="coord-file" id="mp-edit-coord-file"></div>
+      <p class="finale-aide-desc" id="mp-edit-trait" style="text-align:center; margin-top:0.4rem;"></p>
+      <button class="btn" style="width:auto;" onclick="mesPuzzlesEditChangerPosition()" data-i18n="mes_puzzles.edit.btn.changer_position">↺ Changer la position</button>
+    </div>
+
+    <div class="pos-init-panel card mp-edit-side-panel">
+      <!-- Navigation dans la partie importée -->
+      <div id="mp-edit-nav" class="finale-np-nav" style="display:none;">
+        <h3 data-i18n="finales.np.import.navigation_titre">Position de départ</h3>
+        <div class="finale-np-nav-btns">
+          <button id="mp-edit-nav-debut" class="btn btn-continuer finale-demo-nav-btn" onclick="mesPuzzlesEditNaviguer('debut')" data-i18n="finales.btn.demo_debut">⏮ Début</button>
+          <button id="mp-edit-nav-reculer" class="btn btn-continuer finale-demo-nav-btn" onclick="mesPuzzlesEditNaviguer('reculer')" data-i18n="finales.btn.demo_reculer">← Reculer</button>
+          <button id="mp-edit-nav-avancer" class="btn btn-continuer finale-demo-nav-btn" onclick="mesPuzzlesEditNaviguer('avancer')" data-i18n="finales.btn.demo_avancer">Avancer →</button>
+          <button id="mp-edit-nav-fin" class="btn btn-continuer finale-demo-nav-btn" onclick="mesPuzzlesEditNaviguer('fin')" data-i18n="finales.np.btn.fin">Fin ⏭</button>
+        </div>
+        <div id="mp-edit-moves-list" class="finale-moves-list finale-np-moves-list"></div>
+      </div>
+
+      <!-- Solution -->
+      <div class="pe-section-label" data-i18n="mes_puzzles.edit.solution_label">Solution</div>
+      <p id="mp-edit-solution-vide" class="finale-aide-desc" data-i18n="mes_puzzles.edit.solution_vide">Aucun coup encore saisi.</p>
+      <div id="mp-edit-solution-texte" class="finale-moves-list" style="display:none;"></div>
+      <div class="finale-np-actions">
+        <button id="mp-edit-jouer-btn" class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditJouerOuvrir()" data-i18n="mes_puzzles.edit.btn.jouer">▶ Jouer les coups</button>
+        <button id="mp-edit-rejouer-btn" class="btn" style="flex:0 0 auto; width:auto; display:none;" onclick="mesPuzzlesEditJouerOuvrir()" data-i18n="mes_puzzles.edit.btn.rejouer">↺ Rejouer</button>
+      </div>
+
+      <!-- Champs -->
+      <div class="pe-section-label" data-i18n="mes_puzzles.edit.nom_label">Nom</div>
+      <input type="text" id="mp-edit-nom" class="cfg-input" oninput="mesPuzzlesEditMarkDirty()">
+      <div class="pe-section-label" data-i18n="mes_puzzles.edit.adversaire_label">Adversaire</div>
+      <input type="text" id="mp-edit-adversaire" class="cfg-input" list="mp-edit-adversaires-datalist" oninput="mesPuzzlesEditMarkDirty()">
+      <datalist id="mp-edit-adversaires-datalist"></datalist>
+      <div class="pe-section-label" data-i18n="mes_puzzles.edit.type_label">Type</div>
+      <div class="pe-turn-row">
+        <button class="btn color-btn" id="mp-edit-type-fautes" onclick="mesPuzzlesEditSetType('fautes')" data-i18n="mes_puzzles.type.fautes">Ses fautes à punir</button>
+        <button class="btn color-btn" id="mp-edit-type-craintes" onclick="mesPuzzlesEditSetType('craintes')" data-i18n="mes_puzzles.type.craintes">Ses coups à craindre</button>
+      </div>
+      <div class="pe-section-label" data-i18n="mes_puzzles.edit.contexte_label">Contexte (facultatif)</div>
+      <input type="text" id="mp-edit-contexte" class="cfg-input" oninput="mesPuzzlesEditMarkDirty()">
+      <div class="pe-section-label" data-i18n="mes_puzzles.edit.indice_label">Indice (facultatif)</div>
+      <input type="text" id="mp-edit-indice" class="cfg-input" oninput="mesPuzzlesEditMarkDirty()">
+      <div class="pe-section-label" data-i18n="mes_puzzles.edit.explication_label">Explication (facultative)</div>
+      <textarea id="mp-edit-explication" class="finale-np-import-textarea" style="min-height:4rem;" oninput="mesPuzzlesEditMarkDirty()"></textarea>
+      <div class="pe-section-label" data-i18n="mes_puzzles.edit.lien_label">Lien (facultatif)</div>
+      <input type="text" id="mp-edit-lien" class="cfg-input" oninput="mesPuzzlesEditMarkDirty()">
+
+      <div id="mp-edit-erreur" class="lichess-info-banner lichess-banner-warning" style="display:none;"></div>
+      <div class="finale-np-actions">
+        <button class="btn btn-reprendre" id="mp-edit-enregistrer-btn" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditEnregistrer()" data-i18n="common.sauvegarder">💾 Sauvegarder</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. « Jouer les coups » — mini échiquier interactif pour saisir la solution (remplace le panneau 3 tant qu'ouvert). -->
+  <div id="mp-edit-jouer-panel" style="display:none;">
+    <p class="finale-aide-desc" id="mp-edit-jouer-trait" style="text-align:center; margin-bottom:0.5rem;"></p>
+    <div class="finale-np-position-panel">
+      <div class="finale-recette-jouer-board-col pos-init-board-col">
+        <div class="pos-init-board-row">
+          <div class="coord-rank" id="mp-edit-jouer-coord-rank"></div>
+          <div id="mp-edit-jouer-board"></div>
+        </div>
+        <div class="coord-file" id="mp-edit-jouer-coord-file"></div>
+      </div>
+      <div class="finale-np-save-panel mp-edit-side-panel" style="margin-top:0; padding-top:0; border-top:none;">
+        <div class="pe-section-label" data-i18n="finales.h2.coups">Coups</div>
+        <div id="mp-edit-jouer-moves" class="finale-moves-list finale-np-moves-list"></div>
+        <div class="finale-np-actions">
+          <button class="btn" id="mp-edit-jouer-back" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditJouerReculer()" data-i18n="finales.recettes.jouer.reculer" disabled>⬅ Reculer d'un coup</button>
+          <button class="btn" id="mp-edit-jouer-restart" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditJouerRecommencer()" data-i18n="finales.recettes.jouer.recommencer" disabled>↺ Recommencer</button>
+        </div>
+        <div id="mp-edit-jouer-erreur" class="finale-recettes-resultat" style="display:none;"></div>
+        <div class="finale-np-actions">
+          <button class="btn btn-reprendre" id="mp-edit-jouer-valider" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditJouerValider()" data-i18n="mes_puzzles.edit.btn.valider_solution" disabled>✅ Valider la solution</button>
+          <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesEditJouerAnnuler()" data-i18n="common.annuler">✖ Annuler</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ── Écran Finale en cours (issue #481) ──
      Issue #498 : grille à 3 colonnes comme #screen-exercice-running —
      réglages d'AVANT la partie (étape d'entraînement) à GAUCHE de
@@ -3427,6 +3618,7 @@
 <script src="/static/app_lichess_puzzles.js?v={{ app_lichess_puzzles_js_version }}"></script>
 <script src="/static/app_finales.js?v={{ app_finales_js_version }}"></script>
 <script src="/static/app_finale_np.js?v={{ app_finale_np_js_version }}"></script>
+<script src="/static/app_mes_puzzles.js?v={{ app_mes_puzzles_js_version }}"></script>
 
 <!-- Overlay de démarrage -->
 <div id="startup-overlay" style="

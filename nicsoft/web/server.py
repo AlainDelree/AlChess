@@ -470,6 +470,7 @@ def index():
         app_lichess_puzzles_js_version=_static_file_version("app_lichess_puzzles.js"),
         app_finales_js_version=_static_file_version("app_finales.js"),
         app_finale_np_js_version=_static_file_version("app_finale_np.js"),
+        app_mes_puzzles_js_version=_static_file_version("app_mes_puzzles.js"),
         i18n_js_version=_static_file_version("i18n.js"),
     )
 
@@ -689,6 +690,16 @@ def on_connect():
             finale_np_verdict = _game_state.get("finale_np_verdict")
         if finale_np_verdict is not None:
             emit("finale_np_verdict", finale_np_verdict)
+    # Rafraîchissement sur les écrans « Mes puzzles » (issue #550) — état en
+    # mémoire process (jamais dans _game_state), même principe que
+    # "finale_np" ci-dessus : un rechargement de page redonne la liste/le
+    # formulaire à jour sans rien relancer.
+    elif _app_state == "mes_puzzles":
+        from nicsoft.core.game_manager_modes import mes_puzzles
+        emit("app_state", {"state": "mes_puzzles", **mes_puzzles.etat_ecran()})
+    elif _app_state == "mes_puzzles_edit":
+        from nicsoft.core.game_manager_modes import mes_puzzles_edit
+        emit("app_state", {"state": "mes_puzzles_edit", **mes_puzzles_edit.etat_ecran()})
 
 
 # Délai avant fermeture après déconnexion de la DERNIÈRE page (secondes).

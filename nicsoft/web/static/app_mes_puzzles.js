@@ -1,0 +1,810 @@
+/**
+ * AlChess — écran « Mes puzzles » (issue #550)
+ *
+ * Liste/ajout/modification/suppression/import PGN de la bibliothèque de
+ * puzzles personnels d'Alain — entièrement hors ligne (aucun échiquier
+ * physique, aucun réseau, aucun moteur). Backend : nicsoft/core/
+ * game_manager_modes/mes_puzzles.py (liste/suppression/import en lot) et
+ * mes_puzzles_edit.py (formulaire d'ajout/modification). Voir docs/
+ * contexte/mes_puzzles.md.
+ *
+ * Position : « Placer les pièces » (éditeur partagé, peOpen — app_position_
+ * editor.js) ou « Importer un PGN » (module générique des Finales,
+ * finale_pgn_import, même principe que l'écran « Nouvelle position » —
+ * app_finale_np.js). Solution saisie en jouant les coups sur un mini
+ * échiquier dédié (_VIRT_BOARDS.mp_jouer, app.js) — même principe que
+ * « Jouer les coups » du panneau Recettes des Finales (app_finales.js).
+ *
+ * Chargé après app_finale_np.js dans index.html. `socket`/`_chessInstance`
+ * sont déclarés dans app.js.
+ */
+
+// ═══════════════════════════════════════════════════════════════════════
+// Écran liste (#screen-mes-puzzles)
+// ═══════════════════════════════════════════════════════════════════════
+
+let _mpData        = null;   // dernier état reçu (app_state, state === "mes_puzzles")
+let _mpImportOuvert = false; // panneau d'import en lot — local, jamais transmis au serveur
+let _mpFiltreAdversaire = ""; // filtre courant (local, perdu au rechargement — simple)
+let _mpVoirBoardBuilt = null;
+
+function mesPuzzlesRender(data) {
+  _mpData = data || {};
+
+  const corrompuEl = document.getElementById("mes-puzzles-corrompu");
+  if (corrompuEl) corrompuEl.style.display = _mpData.corrompu ? "block" : "none";
+
+  const importEl = document.getElementById("mes-puzzles-import-panel");
+  if (importEl) importEl.style.display = _mpImportOuvert ? "block" : "none";
+
+  _mpRenderFiltreOptions();
+  _mpRenderAdversairesDatalist();
+  mesPuzzlesRenderListe();
+}
+
+function _mpRenderFiltreOptions() {
+  const select = document.getElementById("mes-puzzles-filtre-adversaire");
+  if (!select) return;
+  const valeurCourante = select.value;
+  select.querySelectorAll("option:not([value=''])").forEach(o => o.remove());
+  (_mpData.adversaires || []).forEach(nom => {
+    const opt = document.createElement("option");
+    opt.value = nom;
+    opt.textContent = nom;
+    select.appendChild(opt);
+  });
+  select.value = (_mpData.adversaires || []).includes(valeurCourante) ? valeurCourante : "";
+  _mpFiltreAdversaire = select.value;
+}
+
+function _mpRenderAdversairesDatalist() {
+  const list = document.getElementById("mes-puzzles-adversaires-datalist");
+  if (!list) return;
+  list.innerHTML = "";
+  (_mpData.adversaires || []).forEach(nom => {
+    const opt = document.createElement("option");
+    opt.value = nom;
+    list.appendChild(opt);
+  });
+}
+
+// Filtre + liste — purement client, aucun aller-retour serveur (les
+// données complètes sont déjà dans _mpData.puzzles).
+function mesPuzzlesRenderListe() {
+  const select = document.getElementById("mes-puzzles-filtre-adversaire");
+  _mpFiltreAdversaire = (select && select.value) || "";
+
+  const liste = document.getElementById("mes-puzzles-liste");
+  if (!liste) return;
+  liste.innerHTML = "";
+
+  const puzzles = (_mpData.puzzles || []).filter(
+    p => !_mpFiltreAdversaire || p.adversaire === _mpFiltreAdversaire,
+  );
+
+  if (!puzzles.length) {
+    const vide = document.createElement("p");
+    vide.className = "finale-aide-desc";
+    vide.textContent = t("mes_puzzles.liste.vide");
+    liste.appendChild(vide);
+    return;
+  }
+
+  puzzles.forEach(p => {
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; "
+      + "padding:0.5rem 0.75rem; background:#16213e; border-radius:6px; border:1px solid #0f3460;";
+
+    const nom = document.createElement("span");
+    nom.style.cssText = "font-weight:bold; color:#e0e0e0;";
+    nom.textContent = p.nom;
+    row.appendChild(nom);
+
+    const adversaire = document.createElement("span");
+    adversaire.style.cssText = "color:#8aa0b0; font-size:0.85rem;";
+    adversaire.textContent = p.adversaire;
+    row.appendChild(adversaire);
+
+    const typeBadge = document.createElement("span");
+    typeBadge.style.cssText = "color:#e94560; font-size:0.8rem;";
+    typeBadge.textContent = t(p.type === "craintes" ? "mes_puzzles.type.craintes" : "mes_puzzles.type.fautes");
+    row.appendChild(typeBadge);
+
+    const campBadge = document.createElement("span");
+    campBadge.style.cssText = "color:#8aa0b0; font-size:0.8rem;";
+    campBadge.textContent = t(p.camp_alain === "noirs" ? "config.color.noirs" : "config.color.blancs");
+    row.appendChild(campBadge);
+
+    const actions = document.createElement("span");
+    actions.style.cssText = "margin-left:auto; display:flex; gap:0.4rem; flex-wrap:wrap;";
+
+    const voirBtn = document.createElement("button");
+    voirBtn.className = "btn btn-continuer";
+    voirBtn.style.cssText = "flex:0 0 auto; width:auto; padding:0.3rem 0.6rem; font-size:0.8rem;";
+    voirBtn.textContent = t("mes_puzzles.liste.btn.voir");
+    voirBtn.onclick = () => mesPuzzlesVoir(p.id);
+    actions.appendChild(voirBtn);
+
+    const modifierBtn = document.createElement("button");
+    modifierBtn.className = "btn";
+    modifierBtn.style.cssText = "flex:0 0 auto; width:auto; padding:0.3rem 0.6rem; font-size:0.8rem;";
+    modifierBtn.textContent = t("mes_puzzles.liste.btn.modifier");
+    modifierBtn.onclick = () => mesPuzzlesModifier(p.id);
+    actions.appendChild(modifierBtn);
+
+    const supprimerBtn = document.createElement("button");
+    supprimerBtn.className = "btn btn-warning";
+    supprimerBtn.style.cssText = "flex:0 0 auto; width:auto; padding:0.3rem 0.6rem; font-size:0.8rem;";
+    supprimerBtn.textContent = t("mes_puzzles.liste.btn.supprimer");
+    supprimerBtn.onclick = () => mesPuzzlesSupprimer(p.id, p.nom);
+    actions.appendChild(supprimerBtn);
+
+    row.appendChild(actions);
+    liste.appendChild(row);
+  });
+}
+
+// Remet à zéro tout l'état LOCAL (jamais transmis au serveur) d'une
+// précédente session d'édition — sans ce reset, "Changer la position"
+// (_mpEditForceAccueil) ou un import laissé ouvert (_mpEditImportOuvert)
+// dans une session abandonnée resterait collé à la suivante (nouveau
+// puzzle ou puzzle différent), masquant à tort sa position derrière
+// l'accueil.
+function _mpEditResetEtatLocal() {
+  _mpEditDirty        = false;
+  _mpEditForceAccueil = false;
+  _mpEditImportOuvert = false;
+}
+
+function mesPuzzlesAjouter() {
+  _mpEditResetEtatLocal();
+  sendAction({ type: "mes_puzzles_editer" });
+}
+
+function mesPuzzlesModifier(id) {
+  _mpEditResetEtatLocal();
+  sendAction({ type: "mes_puzzles_editer", id: id });
+}
+
+function mesPuzzlesSupprimer(id, nom) {
+  if (!confirm(t("mes_puzzles.liste.confirm_suppression", { nom: nom }))) return;
+  sendAction({ type: "mes_puzzles_supprimer", id: id });
+}
+
+// ── « Voir » : mini échiquier en lecture seule, position déjà reçue avec
+// la liste (p.fen) — aucun aller-retour serveur. ────────────────────────
+
+function mesPuzzlesVoir(id) {
+  const p = (_mpData.puzzles || []).find(x => x.id === id);
+  if (!p) return;
+  document.getElementById("mes-puzzles-liste").style.display = "none";
+  const panel = document.getElementById("mes-puzzles-voir-panel");
+  if (panel) panel.style.display = "block";
+  const titre = document.getElementById("mes-puzzles-voir-titre");
+  if (titre) titre.textContent = `${p.nom} — ${p.adversaire}`;
+  const flip = orientationIsFlipped(p.camp_alain === "noirs" ? "black" : "white");
+  _mpVoirBuildBoard(flip);
+  _mpVoirRenderBoard(p.fen);
+}
+
+function mesPuzzlesVoirFermer() {
+  const panel = document.getElementById("mes-puzzles-voir-panel");
+  if (panel) panel.style.display = "none";
+  document.getElementById("mes-puzzles-liste").style.display = "block";
+}
+
+function _mpVoirBuildBoard(flip) {
+  const board = document.getElementById("mes-puzzles-voir-board");
+  if (!board) return;
+  if (board.children.length && _mpVoirBoardBuilt === flip) return;
+  _mpVoirBoardBuilt = flip;
+  board.innerHTML = "";
+  _setCoordLabels(
+    document.getElementById("mes-puzzles-voir-coord-rank"),
+    document.getElementById("mes-puzzles-voir-coord-file"),
+    flip,
+  );
+  const rankOrder = flip ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
+  const fileOrder = flip ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  for (const rank of rankOrder) {
+    for (const file of fileOrder) {
+      const sq = document.createElement("div");
+      sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
+      sq.id = `mes-puzzles-voir-sq-${file}-${rank}`;
+      board.appendChild(sq);
+    }
+  }
+}
+
+function _mpVoirRenderBoard(fen) {
+  const grid = fenToBoard(fen);
+  for (let rank = 7; rank >= 0; rank--) {
+    for (let file = 0; file < 8; file++) {
+      const id = `${file}-${rank}`;
+      const sq = document.getElementById(`mes-puzzles-voir-sq-${id}`);
+      if (!sq) continue;
+      const piece = grid[id];
+      sq.innerHTML = piece ? (PIECES[piece] || esc(piece)) : "";
+    }
+  }
+}
+
+// ── Import en lot (texte/fichier PGN) ───────────────────────────────────
+
+function mesPuzzlesToggleImport() {
+  _mpImportOuvert = !_mpImportOuvert;
+  if (_mpImportOuvert) {
+    const resultatEl = document.getElementById("mes-puzzles-import-resultat");
+    if (resultatEl) { resultatEl.style.display = "none"; resultatEl.innerHTML = ""; }
+  }
+  mesPuzzlesRender(_mpData);
+}
+
+function mesPuzzlesImportFileSelected(evt) {
+  const file = evt.target.files && evt.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const textarea = document.getElementById("mes-puzzles-import-textarea");
+    if (textarea) textarea.value = reader.result || "";
+  };
+  reader.readAsText(file);
+}
+
+function mesPuzzlesImporter() {
+  const texte = (document.getElementById("mes-puzzles-import-textarea") || {}).value || "";
+  const adversaire = (document.getElementById("mes-puzzles-import-adversaire") || {}).value || "";
+  const noms = (document.getElementById("mes-puzzles-import-noms") || {}).value || "";
+  if (!texte.trim()) {
+    afficherToast(t("mes_puzzles.edit.erreur.pgn_aucune_partie"), "warning");
+    return;
+  }
+  if (!adversaire.trim()) {
+    afficherToast(t("mes_puzzles.erreur.adversaire_requis"), "warning");
+    return;
+  }
+  sendAction({
+    type: "mes_puzzles_import_texte", texte: texte, adversaire: adversaire, noms_adversaire: noms,
+  });
+}
+
+socket.on("mes_puzzles_erreur", (data) => {
+  afficherToast(t((data && data.message_key) || "toast.erreur_inattendue"), "warning");
+});
+
+socket.on("mes_puzzles_import_resultat", (data) => {
+  const el = document.getElementById("mes-puzzles-import-resultat");
+  if (!el) return;
+  el.innerHTML = "";
+  el.style.display = "block";
+
+  const resume = document.createElement("div");
+  resume.textContent = t("mes_puzzles.import.resultat", {
+    ajoutes: (data.ajoutes || []).length,
+    ignores: (data.ignores || []).length,
+    refuses: (data.refuses || []).length,
+  });
+  el.appendChild(resume);
+
+  if ((data.refuses || []).length) {
+    const titre = document.createElement("div");
+    titre.style.cssText = "margin-top:0.4rem; font-weight:bold;";
+    titre.textContent = t("mes_puzzles.import.refuses_titre");
+    el.appendChild(titre);
+    data.refuses.forEach(r => {
+      // `r.raison` est un diagnostic déjà en français produit par
+      // puzzles_import.py (module indépendant) — jamais traduit, voir
+      // _npRenderPartiesListe (app_finale_np.js) pour le même principe.
+      const ligne = document.createElement("div");
+      ligne.style.cssText = "font-size:0.85rem; color:#8aa0b0;";
+      ligne.textContent = `${r.titre} : ${r.raison}`;
+      el.appendChild(ligne);
+    });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// Écran formulaire (#screen-mes-puzzles-edit)
+// ═══════════════════════════════════════════════════════════════════════
+
+let _mpEditData          = null;  // dernier état reçu (app_state, state === "mes_puzzles_edit")
+let _mpEditDirty         = false; // un champ texte a déjà été modifié à la main — ne plus jamais
+                                   // réécraser nom/adversaire/contexte/indice/explication/lien
+                                   // depuis les données serveur (jamais renvoyées au serveur avant
+                                   // "Enregistrer" — voir mes_puzzles_edit_enregistrer, qui lit
+                                   // directement le payload de l'action, pas un état mémorisé).
+let _mpEditType          = "fautes";
+let _mpEditImportOuvert  = false; // panneau d'import PGN générique (choix de position) ouvert ?
+let _mpEditForceAccueil  = false; // "Changer la position" : revenir aux 2 boutons sans effacer le fen côté serveur
+let _mpEditBoardBuilt    = null;
+
+function mesPuzzlesEditRender(data) {
+  _mpEditData = data || {};
+
+  // Une validation de solution réussie ("Jouer les coups" → "Valider")
+  // referme toujours cet écran de saisie local — voir
+  // mesPuzzlesEditJouerValider : un nouvel app_state pendant cet écran ne
+  // peut venir que de là (une erreur, elle, n'en produit jamais un).
+  if (_mpEditJouerActive) {
+    _mpEditJouerFermerEcran();
+  }
+
+  const titreEl = document.getElementById("mp-edit-titre");
+  if (titreEl) titreEl.textContent = t(_mpEditData.edit_id ? "mes_puzzles.edit.titre_modif" : "mes_puzzles.edit.titre_ajout");
+
+  const vueImport = _mpEditImportOuvert;
+  const vuePosition = !!_mpEditData.fen && !vueImport && !_mpEditForceAccueil;
+  const vueAccueil = !vueImport && !vuePosition;
+
+  document.getElementById("mp-edit-accueil").style.display = vueAccueil ? "flex" : "none";
+  document.getElementById("mp-edit-import-panel").style.display = vueImport ? "block" : "none";
+  document.getElementById("mp-edit-position-panel").style.display = (vuePosition && !_mpEditJouerActive) ? "flex" : "none";
+
+  if (vueImport) _mpEditRenderPartiesListe();
+  if (vuePosition) _mpEditRenderPosition();
+
+  _mpEditRenderAdversairesDatalist();
+  if (!_mpEditDirty) _mpEditRemplirChamps();
+}
+
+function _mpEditRenderAdversairesDatalist() {
+  const list = document.getElementById("mp-edit-adversaires-datalist");
+  if (!list) return;
+  list.innerHTML = "";
+  (_mpEditData.adversaires_connus || []).forEach(nom => {
+    const opt = document.createElement("option");
+    opt.value = nom;
+    list.appendChild(opt);
+  });
+}
+
+// Remplit les champs texte/type depuis les données serveur — UNE SEULE
+// fois par session d'édition (voir _mpEditDirty ci-dessus), pour ne jamais
+// écraser une saisie en cours quand un changement de position déclenche un
+// nouvel app_state.
+function _mpEditRemplirChamps() {
+  const d = _mpEditData;
+  const nomEl = document.getElementById("mp-edit-nom");
+  if (nomEl) nomEl.value = d.nom || "";
+  const advEl = document.getElementById("mp-edit-adversaire");
+  if (advEl) advEl.value = d.adversaire || "";
+  const ctxEl = document.getElementById("mp-edit-contexte");
+  if (ctxEl) ctxEl.value = d.contexte || "";
+  const indEl = document.getElementById("mp-edit-indice");
+  if (indEl) indEl.value = d.indice || "";
+  const expEl = document.getElementById("mp-edit-explication");
+  if (expEl) expEl.value = d.explication || "";
+  const lienEl = document.getElementById("mp-edit-lien");
+  if (lienEl) lienEl.value = d.lien || "";
+  _mpEditType = d.type === "craintes" ? "craintes" : "fautes";
+  _mpEditUpdateTypeButtons();
+}
+
+function mesPuzzlesEditMarkDirty() {
+  _mpEditDirty = true;
+}
+
+function mesPuzzlesEditSetType(type) {
+  if (type !== "fautes" && type !== "craintes") return;
+  _mpEditType = type;
+  _mpEditDirty = true;
+  _mpEditUpdateTypeButtons();
+}
+
+function _mpEditUpdateTypeButtons() {
+  document.getElementById("mp-edit-type-fautes")?.classList.toggle("selected", _mpEditType === "fautes");
+  document.getElementById("mp-edit-type-craintes")?.classList.toggle("selected", _mpEditType === "craintes");
+}
+
+function mesPuzzlesEditRetour() {
+  sendAction({ type: "mes_puzzles_edit_retour" });
+}
+
+// ── Accueil : choix de la source de la position ─────────────────────────
+
+function mesPuzzlesEditPlacerPieces() {
+  const fenActuelle = (_mpEditData && _mpEditData.fen) || null;
+  peOpen((fen) => {
+    _mpEditImportOuvert = false;
+    _mpEditForceAccueil = false;
+    sendAction({ type: "mes_puzzles_edit_poser_fen", fen: fen });
+  }, fenActuelle);
+}
+
+function mesPuzzlesEditOuvrirImport() {
+  _mpEditImportOuvert = true;
+  mesPuzzlesEditRender(_mpEditData);
+}
+
+function mesPuzzlesEditAnnulerImport() {
+  _mpEditImportOuvert = false;
+  const textarea = document.getElementById("mp-edit-import-textarea");
+  if (textarea) textarea.value = "";
+  const fileInput = document.getElementById("mp-edit-import-file");
+  if (fileInput) fileInput.value = "";
+  mesPuzzlesEditRender(_mpEditData);
+}
+
+function mesPuzzlesEditChangerPosition() {
+  _mpEditForceAccueil = true;
+  _mpEditImportOuvert = false;
+  mesPuzzlesEditRender(_mpEditData);
+}
+
+function mesPuzzlesEditImportFileSelected(evt) {
+  const file = evt.target.files && evt.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const textarea = document.getElementById("mp-edit-import-textarea");
+    if (textarea) textarea.value = reader.result || "";
+  };
+  reader.readAsText(file);
+}
+
+function mesPuzzlesEditAnalyserTexte() {
+  const textarea = document.getElementById("mp-edit-import-textarea");
+  const texte = (textarea && textarea.value) || "";
+  if (!texte.trim()) {
+    afficherToast(t("mes_puzzles.edit.erreur.pgn_aucune_partie"), "warning");
+    return;
+  }
+  sendAction({ type: "mes_puzzles_edit_import_texte", texte: texte });
+}
+
+function _mpEditRenderPartiesListe() {
+  const list = document.getElementById("mp-edit-parties-liste");
+  if (!list) return;
+  list.innerHTML = "";
+  (_mpEditData.parties || []).forEach((p) => {
+    const row = document.createElement("div");
+    row.className = "finale-np-partie-row" + (p.valide ? "" : " finale-np-partie-invalide");
+    row.style.cssText = "display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; "
+      + "padding:0.5rem 0.75rem; background:#16213e; border-radius:6px; "
+      + "border:1px solid " + (p.index === _mpEditData.partie_index ? "#e94560" : "#0f3460") + ";"
+      + (p.valide ? " cursor:pointer;" : "");
+    if (p.valide) {
+      row.onclick = () => {
+        _mpEditImportOuvert = false;
+        _mpEditForceAccueil = false;
+        sendAction({ type: "mes_puzzles_edit_choisir_partie", index: p.index });
+      };
+    }
+    const titre = document.createElement("span");
+    titre.style.cssText = "font-weight:bold; color:#e0e0e0;";
+    titre.textContent = p.titre || "";
+    row.appendChild(titre);
+    if (p.valide) {
+      const joueurs = document.createElement("span");
+      joueurs.style.cssText = "color:#8aa0b0; font-size:0.8rem;";
+      joueurs.textContent = `${p.blancs || "?"} – ${p.noirs || "?"} (${p.nb_coups})`;
+      row.appendChild(joueurs);
+    } else {
+      const err = document.createElement("span");
+      err.style.cssText = "color:#e94560; font-size:0.8rem;";
+      err.textContent = t("mes_puzzles.edit.erreur.partie_invalide");
+      row.appendChild(err);
+    }
+    list.appendChild(row);
+  });
+  if (_mpEditData.tronque) {
+    const warn = document.createElement("div");
+    warn.style.cssText = "color:#e94560; font-size:0.8rem; margin-top:0.4rem;";
+    warn.textContent = t("mes_puzzles.edit.erreur.pgn_tronque");
+    list.appendChild(warn);
+  }
+}
+
+// ── Position choisie : échiquier (lecture seule) + navigation + solution ─
+
+function _mpEditBuildBoard(flip) {
+  const board = document.getElementById("mp-edit-board");
+  if (!board) return;
+  if (board.children.length && _mpEditBoardBuilt === flip) return;
+  _mpEditBoardBuilt = flip;
+  board.innerHTML = "";
+  _setCoordLabels(
+    document.getElementById("mp-edit-coord-rank"),
+    document.getElementById("mp-edit-coord-file"),
+    flip,
+  );
+  const rankOrder = flip ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
+  const fileOrder = flip ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  for (const rank of rankOrder) {
+    for (const file of fileOrder) {
+      const sq = document.createElement("div");
+      sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
+      sq.id = `mp-edit-sq-${file}-${rank}`;
+      board.appendChild(sq);
+    }
+  }
+}
+
+function _mpEditRenderBoard(fen, flip) {
+  _mpEditBuildBoard(flip);
+  const grid = fenToBoard(fen);
+  for (let rank = 7; rank >= 0; rank--) {
+    for (let file = 0; file < 8; file++) {
+      const id = `${file}-${rank}`;
+      const sq = document.getElementById(`mp-edit-sq-${id}`);
+      if (!sq) continue;
+      const piece = grid[id];
+      sq.innerHTML = piece ? (PIECES[piece] || esc(piece)) : "";
+    }
+  }
+}
+
+function _mpEditRenderPosition() {
+  const data = _mpEditData;
+  const flip = orientationIsFlipped(data.camp_alain === "noirs" ? "black" : "white");
+  _mpEditRenderBoard(data.fen, flip);
+
+  const traitEl = document.getElementById("mp-edit-trait");
+  if (traitEl) {
+    const camp = t(data.camp_alain === "noirs" ? "config.color.noirs" : "config.color.blancs");
+    traitEl.textContent = t("mes_puzzles.edit.trait", { camp: camp });
+  }
+
+  const navEl = document.getElementById("mp-edit-nav");
+  const isImportee = data.source === "importee";
+  if (navEl) navEl.style.display = isImportee ? "block" : "none";
+  if (isImportee) _mpEditRenderNav();
+
+  const solutionVideEl = document.getElementById("mp-edit-solution-vide");
+  const solutionTexteEl = document.getElementById("mp-edit-solution-texte");
+  const aSolution = (data.solution_sans || []).length > 0;
+  if (solutionVideEl) solutionVideEl.style.display = aSolution ? "none" : "block";
+  if (solutionTexteEl) {
+    solutionTexteEl.style.display = aSolution ? "block" : "none";
+    if (aSolution) {
+      finaleRenderMoves("mp-edit-solution-texte", data.solution_sans, data.camp_alain, 1, []);
+    }
+  }
+  const jouerBtn = document.getElementById("mp-edit-jouer-btn");
+  const rejouerBtn = document.getElementById("mp-edit-rejouer-btn");
+  if (jouerBtn) jouerBtn.style.display = aSolution ? "none" : "inline-block";
+  if (rejouerBtn) rejouerBtn.style.display = aSolution ? "inline-block" : "none";
+}
+
+function _mpEditRenderNav() {
+  const data = _mpEditData;
+  const list = document.getElementById("mp-edit-moves-list");
+  if (list) {
+    list.innerHTML = "";
+    (data.sans || []).forEach((san, i) => {
+      const span = document.createElement("span");
+      span.style.cssText = "display:inline-block; margin-right:0.6rem; color:#1a2a3a;";
+      if (i + 1 === data.ply) span.classList.add("finale-np-move-courant");
+      span.textContent = san;
+      span.onclick = () => sendAction({ type: "mes_puzzles_edit_naviguer", ply: i + 1 });
+      list.appendChild(span);
+    });
+  }
+  const peutReculer = (data.ply || 0) > 0;
+  const peutAvancer = (data.ply || 0) < (data.nb_ply || 0);
+  const debutBtn = document.getElementById("mp-edit-nav-debut");
+  const reculerBtn = document.getElementById("mp-edit-nav-reculer");
+  const avancerBtn = document.getElementById("mp-edit-nav-avancer");
+  const finBtn = document.getElementById("mp-edit-nav-fin");
+  if (debutBtn) debutBtn.disabled = !peutReculer;
+  if (reculerBtn) reculerBtn.disabled = !peutReculer;
+  if (avancerBtn) avancerBtn.disabled = !peutAvancer;
+  if (finBtn) finBtn.disabled = !peutAvancer;
+}
+
+function mesPuzzlesEditNaviguer(cmd) {
+  sendAction({ type: "mes_puzzles_edit_naviguer", cmd: cmd });
+}
+
+// ── Champs du formulaire + Enregistrer ───────────────────────────────────
+
+function mesPuzzlesEditEnregistrer() {
+  const nom = (document.getElementById("mp-edit-nom") || {}).value || "";
+  const adversaire = (document.getElementById("mp-edit-adversaire") || {}).value || "";
+  const contexte = (document.getElementById("mp-edit-contexte") || {}).value || "";
+  const indice = (document.getElementById("mp-edit-indice") || {}).value || "";
+  const explication = (document.getElementById("mp-edit-explication") || {}).value || "";
+  const lien = (document.getElementById("mp-edit-lien") || {}).value || "";
+  const erreurEl = document.getElementById("mp-edit-erreur");
+  if (erreurEl) { erreurEl.style.display = "none"; erreurEl.textContent = ""; }
+  sendAction({
+    type: "mes_puzzles_edit_enregistrer",
+    nom: nom, adversaire: adversaire, puzzle_type: _mpEditType,
+    contexte: contexte, indice: indice, explication: explication, lien: lien,
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// « Jouer les coups » — mini échiquier interactif pour saisir la
+// solution (remplace #mp-edit-position-panel tant qu'ouvert). Même
+// principe que finaleRecetteJouer* (app_finales.js, écran "Recettes" des
+// Finales) — Alain joue les deux camps, _VIRT_BOARDS.mp_jouer.onMove remet
+// le coup ici au lieu de l'envoyer au serveur. _chessInstance (position
+// partagée de tous les échiquiers virtuels) est repris TEL QUEL pendant
+// cette saisie, sans risque de résidu : tout retour à un échiquier
+// "normal" le resynchronise de toute façon depuis le FEN du serveur.
+// ─────────────────────────────────────────────────────────────────────
+
+let _mpEditJouerActive    = false;
+let _mpEditJouerFlipped   = false;
+let _mpEditJouerBoardBuilt = null;
+
+function _mpEditJouerHasMoves() {
+  return !!(_chessInstance && _chessInstance.history().length > 0);
+}
+
+function _mpEditJouerGuardQuitter(onConfirme) {
+  if (_mpEditJouerHasMoves() && !confirm(t("finales.recettes.jouer.confirm_quitter"))) return;
+  onConfirme();
+}
+
+function mesPuzzlesEditJouerOuvrir() {
+  const data = _mpEditData;
+  if (!data || !data.fen) return;
+  _mpEditJouerActive  = true;
+  _mpEditJouerFlipped = orientationIsFlipped(data.camp_alain === "noirs" ? "black" : "white");
+
+  _chessInstance = new Chess();
+  _chessInstance.load(data.fen);
+
+  document.getElementById("mp-edit-position-panel").style.display = "none";
+  const panel = document.getElementById("mp-edit-jouer-panel");
+  if (panel) panel.style.display = "block";
+  const erreur = document.getElementById("mp-edit-jouer-erreur");
+  if (erreur) { erreur.style.display = "none"; erreur.textContent = ""; }
+
+  _mpEditJouerBoardBuilt = null;
+  _mpEditJouerBuildBoard();
+  _mpEditJouerRender();
+  _virtActivateVirtBoard("mp_jouer");
+}
+
+function _mpEditJouerFermerEcran() {
+  _mpEditJouerActive = false;
+  const cfg = _VIRT_BOARDS.mp_jouer;
+  const board = document.getElementById(cfg.containerId);
+  if (board) board.removeEventListener("click", cfg.handler);
+  _virtClearBoardHighlights(cfg.containerId);
+  _virtSelected   = null;
+  _virtLegalDests = [];
+  const panel = document.getElementById("mp-edit-jouer-panel");
+  if (panel) panel.style.display = "none";
+  const posPanel = document.getElementById("mp-edit-position-panel");
+  if (posPanel && _mpEditData && _mpEditData.fen) posPanel.style.display = "flex";
+}
+
+function mesPuzzlesEditJouerAnnuler() {
+  _mpEditJouerGuardQuitter(_mpEditJouerFermerEcran);
+}
+
+function _mpEditJouerBuildBoard() {
+  const board = document.getElementById("mp-edit-jouer-board");
+  if (!board) return;
+  if (board.children.length && _mpEditJouerBoardBuilt === _mpEditJouerFlipped) return;
+  _mpEditJouerBoardBuilt = _mpEditJouerFlipped;
+  board.innerHTML = "";
+  _setCoordLabels(
+    document.getElementById("mp-edit-jouer-coord-rank"),
+    document.getElementById("mp-edit-jouer-coord-file"),
+    _mpEditJouerFlipped,
+  );
+  const rankOrder = _mpEditJouerFlipped ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
+  const fileOrder = _mpEditJouerFlipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  for (const rank of rankOrder) {
+    for (const file of fileOrder) {
+      const sq = document.createElement("div");
+      sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
+      sq.id = `mp-edit-jouer-sq-${file}-${rank}`;
+      board.appendChild(sq);
+    }
+  }
+}
+
+function _mpEditJouerRenderBoard() {
+  _mpEditJouerBuildBoard();
+  const grid = fenToBoard(_chessInstance.fen());
+  for (let rank = 7; rank >= 0; rank--) {
+    for (let file = 0; file < 8; file++) {
+      const id = `${file}-${rank}`;
+      const sq = document.getElementById(`mp-edit-jouer-sq-${id}`);
+      if (!sq) continue;
+      const piece = grid[id];
+      sq.innerHTML = piece ? (PIECES[piece] || esc(piece)) : "";
+      sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
+    }
+  }
+}
+
+function _mpEditJouerMarkDernierCoup() {
+  document.querySelectorAll("#mp-edit-jouer-board .finale-dernier-coup").forEach(
+    sq => sq.classList.remove("finale-dernier-coup"),
+  );
+  const hist = _chessInstance.history({ verbose: true });
+  if (!hist.length) return;
+  const dernier = hist[hist.length - 1];
+  [dernier.from, dernier.to].forEach(alg => {
+    const sq = document.getElementById(`mp-edit-jouer-sq-${_algToCoord(alg)}`);
+    if (sq) sq.classList.add("finale-dernier-coup");
+  });
+}
+
+function _mpEditJouerUpdateTrait() {
+  const el = document.getElementById("mp-edit-jouer-trait");
+  if (!el) return;
+  const camp = _chessInstance.turn() === "w" ? t("config.color.blancs") : t("config.color.noirs");
+  el.textContent = t("finales.recettes.jouer.trait", { camp });
+}
+
+function _mpEditJouerUpdateButtons() {
+  const actif = _mpEditJouerHasMoves();
+  ["mp-edit-jouer-back", "mp-edit-jouer-restart", "mp-edit-jouer-valider"].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) btn.disabled = !actif;
+  });
+}
+
+function _mpEditJouerRender() {
+  _mpEditJouerRenderBoard();
+  _mpEditJouerMarkDernierCoup();
+  _mpEditJouerUpdateTrait();
+  _mpEditJouerUpdateButtons();
+  finaleRenderMoves("mp-edit-jouer-moves", _chessInstance.history(), _mpEditData.camp_alain, 1, []);
+}
+
+// Appelée par _VIRT_BOARDS.mp_jouer.onMove (app.js).
+function mesPuzzlesEditJouerHandleMove(uci) {
+  if (!_chessInstance) return;
+  const from = uci.slice(0, 2);
+  const to   = uci.slice(2, 4);
+  const promotion = uci.length > 4 ? uci.slice(4) : undefined;
+  const resultat = _chessInstance.move({ from, to, promotion });
+  if (!resultat) return;
+  const erreur = document.getElementById("mp-edit-jouer-erreur");
+  if (erreur) { erreur.style.display = "none"; erreur.textContent = ""; }
+  _mpEditJouerRender();
+}
+
+function mesPuzzlesEditJouerReculer() {
+  if (!_mpEditJouerHasMoves()) return;
+  _chessInstance.undo();
+  const erreur = document.getElementById("mp-edit-jouer-erreur");
+  if (erreur) { erreur.style.display = "none"; erreur.textContent = ""; }
+  _mpEditJouerRender();
+}
+
+function mesPuzzlesEditJouerRecommencer() {
+  if (!_mpEditJouerHasMoves()) return;
+  _chessInstance = new Chess();
+  _chessInstance.load(_mpEditData.fen);
+  const erreur = document.getElementById("mp-edit-jouer-erreur");
+  if (erreur) { erreur.style.display = "none"; erreur.textContent = ""; }
+  _mpEditJouerRender();
+}
+
+// « Valider la solution » : envoie la liste UCI complète en un seul
+// message, revalidée coup par coup côté serveur (jamais de confiance dans
+// le SAN calculé ici) — voir mes_puzzles_edit_solution_valider. Succès =
+// fermeture automatique (prochain app_state, voir mesPuzzlesEditRender) ;
+// échec = message affiché ICI, écran laissé ouvert pour corriger.
+function mesPuzzlesEditJouerValider() {
+  if (!_mpEditJouerHasMoves()) return;
+  const moves = _chessInstance.history({ verbose: true }).map(
+    m => m.from + m.to + (m.promotion || ""),
+  );
+  sendAction({ type: "mes_puzzles_edit_solution_valider", moves: moves });
+}
+
+// Une seule et même erreur serveur ("mes_puzzles_edit_erreur") peut venir
+// de n'importe quelle action de cet écran (poser une position, importer un
+// PGN, valider une solution...) — affichée dans l'écran de saisie "Jouer
+// les coups" s'il est actif (mp-edit-jouer-erreur), en toast générique
+// sinon.
+socket.on("mes_puzzles_edit_erreur", (data) => {
+  const message = t((data && data.message_key) || "toast.erreur_inattendue");
+  if (_mpEditJouerActive) {
+    const el = document.getElementById("mp-edit-jouer-erreur");
+    if (el) { el.style.display = "block"; el.textContent = message; }
+  } else {
+    afficherToast(message, "warning");
+  }
+});

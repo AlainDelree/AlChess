@@ -1917,6 +1917,26 @@
 }
 .finale-np-accueil { display: flex; gap: 1.25rem; flex-wrap: wrap; justify-content: center; }
 .finale-np-import-panel { width: 100%; max-width: 40rem; }
+
+/* « Puzzles »/« Mes puzzles » (issue #550) — même disposition colonne
+   centrée que #screen-finale-np ci-dessus, réutilisée telle quelle. Les
+   boutons d'en-tête (← Retour/Ajouter/Importer) viennent toujours AVANT
+   une éventuelle longue liste dans l'ordre du document : jamais besoin de
+   défiler la page pour les atteindre, même à 1298×620 — seule la liste
+   elle-même défile (.mp-liste, en interne). */
+#screen-puzzles, #screen-mes-puzzles, #screen-mes-puzzles-edit {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  padding: 1.5rem 1.25rem;
+  gap: 1rem;
+  overflow-y: auto;
+  width: 100%;
+}
+#screen-mes-puzzles, #screen-mes-puzzles-edit { align-items: stretch; }
+#screen-mes-puzzles > *, #screen-mes-puzzles-edit > * { align-self: center; width: 100%; max-width: 48rem; }
+#screen-mes-puzzles .finale-np-position-panel, #screen-mes-puzzles-edit .finale-np-position-panel,
+#screen-mes-puzzles-edit .finale-np-accueil { max-width: none; }
 .finale-np-import-file { margin-bottom: 0.75rem; display: block; }
 .finale-np-import-textarea { width: 100%; min-height: 8rem; box-sizing: border-box; font-family: monospace; font-size: 0.82rem; margin-bottom: 0.75rem; }
 .finale-np-import-actions { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
@@ -2000,6 +2020,48 @@
    coord-rank+échiquier. */
 #finale-recette-jouer-panel .coord-rank { height: 20rem; }
 #finale-recette-jouer-panel .coord-file { width: 20rem; }
+
+/* « Mes puzzles » (issue #550) : liste/ajout/modification/import — hors
+   ligne, sans échiquier physique. Trois mini-échiquiers ("voir la
+   position", "poser/importer la position" dans le formulaire, "jouer les
+   coups" pour saisir la solution) à taille FIXE 20rem, même motif que
+   #pe-board/#finale-recette-board ci-dessus (mini-cartes dans un panneau
+   de contrôle, pas un écran de jeu — hors du groupe "taille identique",
+   --bd-size). */
+#mes-puzzles-voir-board, #mp-edit-board, #mp-edit-jouer-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  width: 20rem;
+  height: 20rem;
+  border: 2px solid #0f3460;
+  border-radius: 0.25rem;
+  overflow: hidden;
+}
+#mp-edit-jouer-board .square { cursor: pointer; }
+#mes-puzzles-voir-panel .coord-rank, #mp-edit-position-panel .coord-rank,
+#mp-edit-jouer-panel .coord-rank { height: 20rem; }
+#mes-puzzles-voir-panel .coord-file, #mp-edit-position-panel .coord-file,
+#mp-edit-jouer-panel .coord-file { width: 20rem; }
+
+/* Liste des puzzles (issue #550, point « 60 puzzles ») : défilement
+   INTERNE (même motif que .finale-np-parties-liste) — jamais la page
+   elle-même, pour que les boutons d'en-tête (← Retour/Ajouter/Importer)
+   restent atteignables sans défiler à 1298×620 (plus petite résolution
+   testée). */
+.mp-liste { display: flex; flex-direction: column; gap: 0.4rem; max-height: 60vh; overflow-y: auto; }
+
+/* Panneau latéral du formulaire d'édition (issue #550) : beaucoup plus de
+   champs que les autres panneaux .pos-init-panel/.finale-np-save-panel
+   (nom/adversaire/type/contexte/indice/explication/lien, en plus de la
+   solution) — défilement interne pour ne jamais pousser l'échiquier/les
+   boutons hors de la fenêtre à 1298×620 (même raisonnement que .mp-liste
+   ci-dessus et que .pe-box, éditeur de position). */
+.mp-edit-side-panel { max-height: calc(100vh - 9rem); overflow-y: auto; }
+
+/* « Mes puzzles » (issue #550) : affichage riche des coups d'une solution
+   déjà saisie (lecture seule) — mêmes contraintes de hauteur que
+   .finale-moves-list, défilement interne si la ligne est longue. */
+#mp-edit-solution-texte { max-height: 5rem; overflow-y: auto; }
 
 /* « Tirer au hasard » (issue #508) : même panneau "card" que les autres
    réglages de cet écran, boutons compacts à largeur bornée (modèle

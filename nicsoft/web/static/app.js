@@ -205,6 +205,20 @@ document.addEventListener("click", (e) => {
     case "finale_np_tirage_remettre_zero":
       finaleNpTirageRemettreAZero();
       break;
+    // ── Écran « Mes puzzles » (issue #550) — fonctions dans
+    // app_mes_puzzles.js, jamais ici (découpage par écran).
+    case "mes_puzzles_retour":
+      sendAction({ type: "mes_puzzles_retour" });
+      break;
+    case "mes_puzzles_ajouter":
+      mesPuzzlesAjouter();
+      break;
+    case "mes_puzzles_toggle_import":
+      mesPuzzlesToggleImport();
+      break;
+    case "mes_puzzles_importer":
+      mesPuzzlesImporter();
+      break;
     case "back_menu":
       sendAction({ type: "back_menu" });
       break;
@@ -1768,6 +1782,18 @@ socket.on("app_state", (data) => {
   if (data.state === "finales") finaleRenderListes(data);
   if (data.state === "finale_playing") finaleInitPlaying(data);
   if (data.state === "finale_np") finaleNpRender(data);
+
+  // « Puzzles »/« Mes puzzles » (issue #550) — écran de choix (Puzzles
+  // Lichess inchangé/Mes puzzles, nouveau), liste et formulaire d'ajout/
+  // modification, tous trois fonctionnant hors ligne.
+  const puzzlesChoixEl = document.getElementById("screen-puzzles");
+  if (puzzlesChoixEl) puzzlesChoixEl.style.display = data.state === "puzzles" ? "flex" : "none";
+  const mesPuzzlesEl = document.getElementById("screen-mes-puzzles");
+  if (mesPuzzlesEl) mesPuzzlesEl.style.display = data.state === "mes_puzzles" ? "flex" : "none";
+  const mesPuzzlesEditEl = document.getElementById("screen-mes-puzzles-edit");
+  if (mesPuzzlesEditEl) mesPuzzlesEditEl.style.display = data.state === "mes_puzzles_edit" ? "flex" : "none";
+  if (data.state === "mes_puzzles") mesPuzzlesRender(data);
+  if (data.state === "mes_puzzles_edit") mesPuzzlesEditRender(data);
 
   // Écran "Mes statistiques" (issue #442) : purement client, jamais
   // piloté par app_state — on le referme dès qu'on quitte Exercices pour
@@ -4031,6 +4057,16 @@ const _VIRT_BOARDS = {
     idPrefix:        "finale-recette-sq-",
     firstClickColor: () => _chessInstance.turn(),
     onMove:          (uci) => finaleRecetteJouerHandleMove(uci),
+  },
+  // Issue #550 : écran de saisie "Jouer les coups" du formulaire « Mes
+  // puzzles » — même principe que "recette" ci-dessus (Alain joue les deux
+  // camps, onMove remet le coup à l'écran de saisie au lieu de l'envoyer
+  // au serveur).
+  mp_jouer: {
+    containerId:     "mp-edit-jouer-board",
+    idPrefix:        "mp-edit-jouer-sq-",
+    firstClickColor: () => _chessInstance.turn(),
+    onMove:          (uci) => mesPuzzlesEditJouerHandleMove(uci),
   },
 };
 Object.values(_VIRT_BOARDS).forEach(cfg => { cfg.handler = _virtMakeSquareClickHandler(cfg); });

@@ -92,6 +92,11 @@ FINALE_STOCKFISH_MARGE_ERREUR = 150
 FINALES_PATH = DATA_DIR / "finales" / "finales.json"
 FINALE_DEMOS_DIR = DATA_DIR / "finales" / "demos"
 
+# Mode "Mes puzzles" (issue #550) : bibliothèque JSON des puzzles personnels
+# d'Alain (distincte des puzzles Lichess, jamais mélangées) — hors Git,
+# comme le reste de DATA_DIR.
+MES_PUZZLES_PATH = DATA_DIR / "mes_puzzles" / "mes_puzzles.json"
+
 # Import PGN du mode "Travail de finales" : en dehors du périmètre des
 # tables Syzygy, en-dessous de ce seuil (centipawns, valeur absolue, du
 # point de vue du camp d'Alain), la position est considérée comme une

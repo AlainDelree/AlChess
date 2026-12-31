@@ -1,0 +1,112 @@
+# AlChess — Mode « Mes puzzles » (`nicsoft/modes/puzzles_perso/`)
+
+Lire avant toute tâche sur `modes/puzzles_perso/`, sur
+`core/game_manager_modes/mes_puzzles*.py`, ou sur l'écran « Mes puzzles »
+(`app_mes_puzzles.js`, `#screen-puzzles`/`#screen-mes-puzzles`/
+`#screen-mes-puzzles-edit`).
+
+## But
+
+Issue #550 : puzzles personnels préparés par Alain à partir des parties d'un
+adversaire précis — liste, ajout/modification/suppression à la main,
+import en lot d'un PGN préparé. Entièrement hors ligne (aucun réseau, aucun
+échiquier physique, aucun moteur) — fonctionne même sans jeton Lichess ni
+connexion. Jouer les puzzles et compter réussites/ratés : hors périmètre
+de cette issue (prévu ensuite, voir champ `essais`, toujours vide ici).
+
+## Menu et écrans (`_app_state`)
+
+Le menu principal garde une seule entrée « Puzzles » (toujours active,
+`data-mode="puzzles"`) qui ouvre un écran de choix intermédiaire
+`"puzzles"` (`#screen-puzzles`) : « Puzzles Lichess » (`data-mode=
+"lichess_puzzle"`, comportement de l'écran `config_lichess_puzzle`
+INCHANGÉ — seul son point d'entrée a bougé, toujours grisé sans jeton via
+`_applyLichessPuzzleCardState()`, sélecteur CSS inchangé) et « Mes
+puzzles » (`data-mode="mes_puzzles"`, toujours actif).
+
+- `"mes_puzzles"` : écran liste (`core/game_manager_modes/mes_puzzles.py`,
+  `etat_ecran()` = `{"puzzles": [...], "adversaires": [...], "corrompu":
+  bool}`) — filtre par adversaire et « voir la position » purement
+  côté client (la FEN de chaque puzzle est déjà dans la liste reçue,
+  aucun aller-retour serveur). Panneau d'import en lot intégré à cet
+  écran (pas un `_app_state` séparé).
+- `"mes_puzzles_edit"` : formulaire d'ajout/modification
+  (`core/game_manager_modes/mes_puzzles_edit.py`) — choix de la position en
+  réutilisant TEL QUEL `nicsoft.modes.finales.finale_pgn_import` (« Placer
+  les pièces », éditeur partagé `app_position_editor.js`, ou « Importer un
+  PGN » générique + navigation ply par ply, même module que l'écran
+  « Nouvelle position » des Finales, écrit par #505 précisément pour cette
+  réutilisation). AUCUN réglage « Je joue »/« Trait » séparé : le camp
+  d'Alain est TOUJOURS celui au trait de la FEN affichée
+  (`etat_ecran()["camp_alain"]`/`["trait"]`, identiques, dérivés à la
+  volée — jamais mémorisés à part). Changer de position (placer/importer/
+  naviguer) efface toujours la solution déjà saisie.
+
+État de session (`_mp`, module-level, mémoire PROCESS, jamais persisté ni
+partagé entre connexions — même principe que `_np` de `finale_np.py`).
+Aucun thread/arrière-plan nécessaire ici (contrairement à Finales/
+Lichess) : tout est synchrone, pas de moteur à attendre.
+
+## « Jouer les coups » (solution)
+
+Même principe que le panneau « Recettes » des Finales (« Jouer les
+coups », issues #527/#528, voir `finales.md`) : mini-échiquier dédié,
+Alain joue les deux camps avec chess.js côté client. Différence
+délibérée : au lieu d'un texte PGN complet, le client envoie directement
+la liste UCI des coups (`mes_puzzles_edit_solution_valider`, `{moves:
+[uci,...]}`) — le serveur revalide chaque coup depuis la FEN courante et
+calcule le SAN anglais (`board_utils.san_ep`) à stocker. Au moins un coup
+requis.
+
+## Données (`nicsoft.modes.puzzles_perso.mes_puzzles_data`)
+
+`config.MES_PUZZLES_PATH` (= `DATA_DIR/"mes_puzzles"/"mes_puzzles.json"`,
+hors Git) — écriture atomique (fichier temporaire + `os.replace`, même
+convention que `finales.py::_save`) précédée d'une sauvegarde datée avant
+toute MODIFICATION/SUPPRESSION (jamais pour un simple ajout). **Fichier
+abîmé (JSON illisible) : `lister()` renvoie `[]`, `est_corrompu()` devient
+vrai, et `ajouter()`/`modifier()`/`supprimer()` refusent toute écriture
+tant que cet état persiste — le fichier abîmé n'est donc jamais écrasé**
+(restauration à la main par Alain, hors périmètre).
+
+Champs d'une entrée : `id` (slug du nom + suffixe sur collision), `nom`,
+`adversaire`, `type` (`"fautes"` = « Ses fautes à punir », `"craintes"` =
+« Ses coups à craindre »), `fen`, `camp_alain`, `solution_sans` (SAN
+anglais `san_ep`, ≥1), `solution_uci` (réservé à l'issue suivante — jouer
+les puzzles —, jamais utilisé ici), `contexte`/`indice`/`explication`/
+`lien` (facultatifs), `date_creation`, `essais` (toujours `[]` ici).
+Obligatoires : nom, adversaire, type, ≥1 coup de solution.
+
+## Import en lot (`nicsoft.modes.puzzles_perso.puzzles_import`)
+
+Module INDÉPENDANT de `finale_pgn_import` (sémantique différente : en-tête
+FEN obligatoire, Event/Site/White/Black utilisés, contexte/indice/
+explication extraits des commentaires) — une partie PGN = un puzzle.
+En-têtes lus : `Event` (nom, `"Puzzle N"` si absent), `Site` (lien, gardé
+SEULEMENT s'il commence par `"https://"`), `Date` (lue, jamais stockée —
+aucun champ ne la porte, choix simple assumé), `White`/`Black`, `SetUp`+
+`FEN` (OBLIGATOIRE : une partie sans position de départ est refusée).
+Contexte = commentaire avant le 1er coup (`game.comment`), coupé à
+`"Indice :"` (insensible à la casse) pour en extraire l'indice ;
+explication = commentaires de chaque coup de la ligne principale
+(`game.mainline()`, variantes déjà ignorées par python-chess), réunis par
+des retours à la ligne.
+
+Type déduit du camp au trait dans le PGN : `"craintes"` si c'est celui de
+l'adversaire (reconnu par normalisation accent/casse de White/Black contre
+l'ensemble `{adversaire} ∪ noms_adversaire`, fourni par Alain au moment de
+l'import — **choix simple assumé** pour « prévoir plusieurs orthographes
+du même nom dans un fichier » : un champ texte libre d'orthographes
+alternatives, pas un second aller-retour serveur pour choisir parmi les
+noms détectés dans le fichier), `"fautes"` sinon. Le dernier coup de la
+solution est retiré s'il n'est pas celui d'Alain (comparaison par couleur
+du coup, jamais par parité d'index — la solution peut commencer par les
+Noirs). Aucune vérification par un moteur.
+
+Doublon = même adversaire (nom canonique fourni à l'import, comparaison
+insensible accent/casse) + même position (`mes_puzzles_data.position_cle`
+= disposition des pièces + trait, sans compteurs) — déjà présent dans la
+bibliothèque OU plus tôt dans le MÊME lot : ignoré, jamais réécrit. Partie
+sans position de départ/position illégale/coup impossible : refusée avec
+la raison, sans bloquer les autres. `importer_puzzles()` retourne
+toujours `{"ajoutes","ignores","refuses","tronque"}`.

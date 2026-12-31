@@ -708,6 +708,40 @@ def _handle_menu_action(action):
         gm.finale_np_tirage_remettre_zero(action)
     elif atype == "finale_np_tirage_annuler":
         gm.finale_np_tirage_annuler(action)
+    elif atype == "mode" and action.get("value") == "puzzles":
+        # Issue #550 : nouvel écran de choix « Puzzles » — toujours
+        # accessible (jamais grisé), contrairement à "lichess_puzzle"
+        # ci-dessous qui reste géré tel quel par l'écran "Puzzles Lichess"
+        # (inchangé, voir docs/contexte/mes_puzzles.md).
+        set_app_state("puzzles")
+    elif atype == "mode" and action.get("value") == "mes_puzzles":
+        gm.launch_mes_puzzles()
+    elif atype == "mes_puzzles_retour":
+        # Retour d'un niveau (écran de choix « Puzzles »), jamais "menu"
+        # directement — distinct de "back_menu", générique.
+        set_app_state("puzzles")
+    elif atype == "mes_puzzles_supprimer":
+        gm.mes_puzzles_supprimer(action)
+    elif atype == "mes_puzzles_import_texte":
+        gm.mes_puzzles_import_texte(action)
+    elif atype == "mes_puzzles_editer":
+        gm.mes_puzzles_editer(action)
+    elif atype == "mes_puzzles_edit_retour":
+        gm.mes_puzzles_edit_retour(action)
+    elif atype == "mes_puzzles_edit_poser_fen":
+        gm.mes_puzzles_edit_poser_fen(action)
+    elif atype == "mes_puzzles_edit_import_texte":
+        gm.mes_puzzles_edit_import_texte(action)
+    elif atype == "mes_puzzles_edit_choisir_partie":
+        gm.mes_puzzles_edit_choisir_partie(action)
+    elif atype == "mes_puzzles_edit_naviguer":
+        gm.mes_puzzles_edit_naviguer(action)
+    elif atype == "mes_puzzles_edit_solution_valider":
+        gm.mes_puzzles_edit_solution_valider(action)
+    elif atype == "mes_puzzles_edit_solution_effacer":
+        gm.mes_puzzles_edit_solution_effacer(action)
+    elif atype == "mes_puzzles_edit_enregistrer":
+        gm.mes_puzzles_edit_enregistrer(action)
     elif atype == "start_exercice":
         gm.start_exercice(action)
     elif atype == "start_drill":

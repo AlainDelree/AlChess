@@ -186,6 +186,14 @@ régression détaillée (comportement du raté continué, mesures d'écran par
 résolution/langue) : test_issue546_puzzle_continue_after_fail_e2e.py — ce
 fichier-ci ne vérifie que l'ABSENCE d'erreur JS pendant ces échanges.
 
+Issue #550 : nouveau scénario dédié "mes_puzzles" (`app_mes_puzzles.js`,
+écrans `#screen-puzzles`/`#screen-mes-puzzles`/`#screen-mes-puzzles-edit`)
+— bibliothèque de puzzles personnels d'Alain, entièrement hors ligne (voir
+docs/contexte/mes_puzzles.md). Parcourt liste/ajout (position par import
+PGN générique + solution jouée sur l'échiquier dédié `_VIRT_BOARDS.
+mp_jouer`)/voir/modifier/suppression/import en lot/filtre par adversaire ;
+n'y laisse aucun puzzle à la fin (bibliothèque isolée du dossier de test).
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -3013,6 +3021,124 @@ def _open_finale_np_tirage_onglets(page):
     ) != "none"
 
 
+def _open_mes_puzzles(page):
+    """Menu → « Puzzles » → « Mes puzzles » (issue #550) — écran de choix
+    intermédiaire (`#screen-puzzles`, « Puzzles Lichess »/« Mes puzzles »),
+    puis « Mes puzzles », toujours actif (contrairement à « Puzzles
+    Lichess », grisé sur ce serveur de test sans jeton — voir
+    `_applyLichessPuzzleCardState`)."""
+    _go_menu(page)
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-puzzles", state="visible", timeout=5000)
+    page.locator('[data-mode="mes_puzzles"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+
+
+def _open_mes_puzzles_onglets(page):
+    """Parcourt l'écran « Mes puzzles » (`app_mes_puzzles.js`) de bout en
+    bout : écran vide au premier passage, ajout d'un puzzle (position
+    choisie par import PGN générique — même module que « Nouvelle
+    position » des Finales — puis solution jouée à la main sur l'échiquier
+    dédié, `_VIRT_BOARDS.mp_jouer`), liste/voir/modifier (préremplissage)/
+    supprimer (confirmation), import en lot (texte collé) et filtre par
+    adversaire. Bibliothèque isolée du dossier de test (jamais les données
+    d'Alain, voir `_build_isolated_alchess_dir`) — état de base restauré à
+    la fin (aucun puzzle laissé), retour au menu laissé au `finally`
+    générique de `test_ecran_sans_erreur_js_console`."""
+    # 1. Écran vide au premier passage de cette session de test.
+    assert page.evaluate("() => (_mpData.puzzles || []).length") == 0
+
+    # 2. Ajouter — position par import PGN générique, solution jouée à la main.
+    page.locator('[data-action="mes_puzzles_ajouter"]').click()
+    page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
+    page.locator("#mp-edit-accueil button").nth(1).click()
+    page.wait_for_selector("#mp-edit-import-panel", state="visible", timeout=5000)
+    pgn_texte = '[Event "Partie"]\n[White "A"]\n[Black "B"]\n\n1. e4 e5 2. Nf3 Nc6 *\n'
+    page.fill("#mp-edit-import-textarea", pgn_texte)
+    page.locator("#mp-edit-import-panel .btn-reprendre").click()
+    # Scopé à #mp-edit-parties-liste : le scénario "finale_np" laisse sa
+    # propre liste (#finale-np-parties-liste) dans le DOM, bien que masquée
+    # — un sélecteur non scopé y verrait un second ".finale-np-partie-row".
+    page.wait_for_selector("#mp-edit-parties-liste .finale-np-partie-row", state="visible", timeout=5000)
+    page.locator("#mp-edit-parties-liste .finale-np-partie-row").nth(0).click()
+    page.wait_for_selector("#mp-edit-position-panel", state="visible", timeout=5000)
+
+    page.locator("#mp-edit-jouer-btn").click()
+    page.wait_for_selector("#mp-edit-jouer-panel", state="visible", timeout=5000)
+    fen = page.evaluate("() => _mpEditData.fen")
+    board = chess.Board(fen)
+    move = next(iter(board.legal_moves))
+    from_sq, to_sq = chess.square_name(move.from_square), chess.square_name(move.to_square)
+
+    def _alg_to_id(alg):
+        return f"mp-edit-jouer-sq-{ord(alg[0]) - ord('a')}-{int(alg[1]) - 1}"
+
+    page.locator(f"#{_alg_to_id(from_sq)}").click()
+    page.locator(f"#{_alg_to_id(to_sq)}").click()
+    page.wait_for_function(
+        "() => !document.getElementById('mp-edit-jouer-valider').disabled", timeout=5000,
+    )
+    page.locator("#mp-edit-jouer-valider").click()
+    page.wait_for_selector("#mp-edit-position-panel", state="visible", timeout=5000)
+
+    page.fill("#mp-edit-nom", "Test e2e #550")
+    page.fill("#mp-edit-adversaire", "Adversaire e2e")
+    page.locator("#mp-edit-enregistrer-btn").click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    assert "Test e2e #550" in page.locator("#mes-puzzles-liste").inner_text()
+
+    # 3. Voir / Modifier (préremplissage) / Retour (sans enregistrer).
+    page.locator("#mes-puzzles-liste button.btn-continuer").first.click()
+    page.wait_for_selector("#mes-puzzles-voir-panel", state="visible", timeout=5000)
+    page.locator("#mes-puzzles-voir-panel button.btn-continuer").click()
+    page.wait_for_selector("#mes-puzzles-voir-panel", state="hidden", timeout=5000)
+
+    page.locator("#mes-puzzles-liste button:not(.btn-continuer):not(.btn-warning)").first.click()
+    page.wait_for_selector("#screen-mes-puzzles-edit", state="visible", timeout=5000)
+    page.wait_for_function(
+        "() => document.getElementById('mp-edit-nom').value === 'Test e2e #550'", timeout=5000,
+    )
+    page.locator('[onclick="mesPuzzlesEditRetour()"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+
+    # 4. Supprimer (confirmation).
+    def _accepter_dialogue(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter_dialogue)
+    try:
+        page.locator("#mes-puzzles-liste button.btn-warning").first.click()
+        page.wait_for_function(
+            "() => (_mpData.puzzles || []).every(p => p.nom !== 'Test e2e #550')", timeout=5000,
+        )
+
+        # 5. Import en lot (texte collé) + filtre par adversaire.
+        # Premier des deux boutons portant cette action (l'autre, "Annuler",
+        # vit DANS le panneau qu'il referme — voir index.html).
+        page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
+        page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
+        pgn_lot = (
+            '[Event "Puzzle import e2e"]\n[White "Alain"]\n[Black "Dupont e2e"]\n[SetUp "1"]\n'
+            '[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]\n\n1. e4 *\n'
+        )
+        page.fill("#mes-puzzles-import-textarea", pgn_lot)
+        page.fill("#mes-puzzles-import-adversaire", "Dupont e2e")
+        page.locator('[data-action="mes_puzzles_importer"]').click()
+        page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
+        assert "Puzzle import e2e" in page.locator("#mes-puzzles-liste").inner_text()
+
+        page.select_option("#mes-puzzles-filtre-adversaire", "Dupont e2e")
+        page.wait_for_function(
+            "() => document.getElementById('mes-puzzles-liste').children.length === 1", timeout=5000,
+        )
+        page.select_option("#mes-puzzles-filtre-adversaire", "")
+
+        # État de base : n'y laisse aucun puzzle.
+        page.locator("#mes-puzzles-liste button.btn-warning").first.click()
+        page.wait_for_function("() => (_mpData.puzzles || []).length === 0", timeout=5000)
+    finally:
+        page.remove_listener("dialog", _accepter_dialogue)
+
+
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
 # nouvelle étape du découpage d'app.js plutôt que de dupliquer le mécanisme
 # de capture console/pageerror ci-dessous.
@@ -3033,6 +3159,7 @@ SCENARIOS = [
     ("finales", _open_finales, _open_finales_onglets),
     ("finale_np", _open_finale_np, _open_finale_np_onglets),
     ("finale_np_tirage", _open_finale_np, _open_finale_np_tirage_onglets),
+    ("mes_puzzles", _open_mes_puzzles, _open_mes_puzzles_onglets),
 ]
 
 
