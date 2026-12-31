@@ -2831,7 +2831,7 @@
   </div>
   <div class="finale-np-accueil">
     <button class="menu-btn menu-btn-secondary" disabled data-action="send_mode" data-mode="lichess_puzzle" data-i18n="menu.btn.puzzles_lichess">🧩 Puzzles Lichess</button>
-    <button class="btn" style="width:auto; padding:1rem 1.5rem;" data-action="send_mode" data-mode="mes_puzzles" data-i18n="menu.btn.mes_puzzles">🧩 Mes puzzles</button>
+    <button class="menu-btn menu-btn-primary" data-action="send_mode" data-mode="mes_puzzles" data-i18n="menu.btn.mes_puzzles">🧩 Mes puzzles</button>
   </div>
 </div>
 
@@ -2846,48 +2846,70 @@
 
   <div id="mes-puzzles-corrompu" class="lichess-info-banner lichess-banner-warning" style="display:none;" data-i18n="mes_puzzles.liste.corrompu"></div>
 
-  <div class="finale-np-import-actions">
-    <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_ajouter" data-i18n="mes_puzzles.liste.btn.ajouter">➕ Ajouter un puzzle</button>
-    <button class="btn" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_toggle_import" data-i18n="mes_puzzles.liste.btn.importer">📥 Importer des puzzles</button>
-  </div>
-
-  <!-- Import en lot (texte/fichier PGN) — reste sur cet écran, jamais un nouvel app_state. -->
-  <div class="finale-np-import-panel" id="mes-puzzles-import-panel" style="display:none; max-width:none;">
-    <h3 data-i18n="mes_puzzles.import.titre">Importer des puzzles (PGN)</h3>
-    <p class="finale-aide-desc" data-i18n="mes_puzzles.import.limites">Texte ou fichier .pgn — 1 Mo et 500 parties au maximum. Chaque partie = un puzzle, avec sa position de départ (étiquette FEN).</p>
-    <input type="file" id="mes-puzzles-import-file" accept=".pgn,.txt" class="finale-np-import-file" onchange="mesPuzzlesImportFileSelected(event)">
-    <textarea id="mes-puzzles-import-textarea" class="finale-np-import-textarea" data-i18n-placeholder="finales.np.import.placeholder" placeholder="Collez un PGN ici…"></textarea>
-    <div class="pe-section-label" data-i18n="mes_puzzles.import.adversaire_label">Adversaire</div>
-    <input type="text" id="mes-puzzles-import-adversaire" class="cfg-input" list="mes-puzzles-adversaires-datalist">
-    <datalist id="mes-puzzles-adversaires-datalist"></datalist>
-    <div class="pe-section-label" data-i18n="mes_puzzles.import.noms_label">Autres orthographes possibles de son nom dans ce fichier (facultatif)</div>
-    <input type="text" id="mes-puzzles-import-noms" class="cfg-input" data-i18n-placeholder="mes_puzzles.import.noms_placeholder" placeholder="ex. Dupont, J. Dupont">
+  <!-- Tout le reste de l'écran (import, filtre, liste, boutons Ajouter/
+       Importer) — un seul bloc à masquer quand « Voir » (ci-dessous) est
+       ouvert, pour que la vue d'un puzzle remplace entièrement le reste de
+       l'écran plutôt que de s'ajouter en dessous (issue #551). -->
+  <div id="mes-puzzles-main">
     <div class="finale-np-import-actions">
-      <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_importer" data-i18n="mes_puzzles.import.btn.importer">📥 Importer</button>
-      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_toggle_import" data-i18n="common.annuler">✖ Annuler</button>
+      <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_ajouter" data-i18n="mes_puzzles.liste.btn.ajouter">➕ Ajouter un puzzle</button>
+      <button class="btn" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_toggle_import" data-i18n="mes_puzzles.liste.btn.importer">📥 Importer des puzzles</button>
     </div>
-    <div id="mes-puzzles-import-resultat" class="finale-recettes-resultat" style="display:none;"></div>
+
+    <!-- Import en lot (texte/fichier PGN) — reste sur cet écran, jamais un
+         nouvel app_state. Issue #551 : max-width:none retiré — s'étalait
+         sur toute la largeur de la fenêtre au lieu de rester dans la même
+         colonne que le reste (.finale-np-import-panel : max-width 40rem,
+         déjà centrée par #mes-puzzles-main ci-dessus). -->
+    <div class="finale-np-import-panel" id="mes-puzzles-import-panel" style="display:none;">
+      <h3 data-i18n="mes_puzzles.import.titre">Importer des puzzles (PGN)</h3>
+      <p class="finale-aide-desc" data-i18n="mes_puzzles.import.limites">Texte ou fichier .pgn — 1 Mo et 500 parties au maximum. Chaque partie = un puzzle, avec sa position de départ (étiquette FEN).</p>
+      <input type="file" id="mes-puzzles-import-file" accept=".pgn,.txt" class="finale-np-import-file" onchange="mesPuzzlesImportFileSelected(event)">
+      <textarea id="mes-puzzles-import-textarea" class="finale-np-import-textarea" data-i18n-placeholder="finales.np.import.placeholder" placeholder="Collez un PGN ici…" oninput="mesPuzzlesImportTexteChange()"></textarea>
+      <div class="pe-section-label" data-i18n="mes_puzzles.import.adversaire_label">Adversaire</div>
+      <input type="text" id="mes-puzzles-import-adversaire" class="cfg-input" list="mes-puzzles-adversaires-datalist" oninput="mesPuzzlesImportAdversaireMarkManual()">
+      <datalist id="mes-puzzles-adversaires-datalist"></datalist>
+      <div class="pe-section-label" data-i18n="mes_puzzles.import.noms_label">Autres orthographes possibles de son nom dans ce fichier (facultatif)</div>
+      <input type="text" id="mes-puzzles-import-noms" class="cfg-input" data-i18n-placeholder="mes_puzzles.import.noms_placeholder" placeholder="ex. Dupont, J. Dupont">
+      <div class="finale-np-import-actions">
+        <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_importer" data-i18n="mes_puzzles.import.btn.importer">📥 Importer</button>
+        <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_toggle_import" data-i18n="common.annuler">✖ Annuler</button>
+      </div>
+      <div id="mes-puzzles-import-resultat" class="finale-recettes-resultat" style="display:none;"></div>
+    </div>
+
+    <div class="pe-section-label" data-i18n="mes_puzzles.liste.filtre_label">Adversaire</div>
+    <select id="mes-puzzles-filtre-adversaire" class="cfg-input" style="max-width:20rem;" onchange="mesPuzzlesRenderListe()">
+      <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
+    </select>
+
+    <div id="mes-puzzles-liste" class="mp-liste"></div>
   </div>
 
-  <div class="pe-section-label" data-i18n="mes_puzzles.liste.filtre_label">Adversaire</div>
-  <select id="mes-puzzles-filtre-adversaire" class="cfg-input" style="max-width:20rem;" onchange="mesPuzzlesRenderListe()">
-    <option value="" data-i18n="mes_puzzles.liste.filtre_tous">Tous</option>
-  </select>
-
-  <div id="mes-puzzles-liste" class="mp-liste"></div>
-
-  <!-- « Voir » — mini échiquier statique en lecture seule, position déjà reçue (data.puzzles[i].fen), aucun aller-retour serveur. -->
+  <!-- « Voir » — mini échiquier statique en lecture seule, position déjà
+       reçue (data.puzzles[i].fen), aucun aller-retour serveur. Remplace
+       #mes-puzzles-main ci-dessus tant qu'ouvert (issue #551) — jamais
+       ajouté en dessous. .finale-np-position-panel (même motif que
+       l'écran « Nouvelle position ») : sans ce wrapper, .pos-init-board-col
+       (display:flex, enfant direct d'un bloc normal plutôt que d'une
+       rangée flex centrée) s'étale sur toute la largeur de ce panneau
+       (48rem) au lieu de la largeur de l'échiquier — la bande des lettres
+       a-h (align-self:flex-end, docs/contexte/interface.md) se retrouvait
+       alors collée au bord DROIT de ces 48rem, loin à droite de
+       l'échiquier. -->
   <div id="mes-puzzles-voir-panel" style="display:none;">
     <div class="ouvertures-header">
       <h3 id="mes-puzzles-voir-titre" style="color:#e94560; font-size:0.9rem; margin:0.5rem 0;"></h3>
       <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesVoirFermer()" data-i18n="common.fermer">Fermer</button>
     </div>
-    <div class="pos-init-board-col">
-      <div class="pos-init-board-row">
-        <div class="coord-rank" id="mes-puzzles-voir-coord-rank"></div>
-        <div id="mes-puzzles-voir-board"></div>
+    <div class="finale-np-position-panel">
+      <div class="pos-init-board-col">
+        <div class="pos-init-board-row">
+          <div class="coord-rank" id="mes-puzzles-voir-coord-rank"></div>
+          <div id="mes-puzzles-voir-board"></div>
+        </div>
+        <div class="coord-file" id="mes-puzzles-voir-coord-file"></div>
       </div>
-      <div class="coord-file" id="mes-puzzles-voir-coord-file"></div>
     </div>
   </div>
 </div>

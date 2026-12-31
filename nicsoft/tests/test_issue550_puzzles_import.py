@@ -96,7 +96,12 @@ def test_position_de_depart_illegale_refusee():
     assert "illégale" in p.erreur
 
 
-def test_craintes_quand_adversaire_au_trait_garde_coup_final_alain():
+def test_craintes_alain_joue_toujours_la_couleur_au_trait():
+    # Issue #551 : Alain joue TOUJOURS la couleur au trait de la position de
+    # départ, même pour un puzzle "craintes" (il joue à la place de
+    # l'adversaire) — ici les Noirs (Dupont au trait). Le dernier coup
+    # (Bb5, Blancs = l'« adversaire » dans cette fiction) n'est donc pas
+    # celui d'Alain et doit être retiré.
     pgn = f'''
 [Event "Ses coups a craindre"]
 [White "Alain"]
@@ -110,11 +115,13 @@ def test_craintes_quand_adversaire_au_trait_garde_coup_final_alain():
     p = pi.analyser_partie(parties[0], 0, {"dupont"})
     assert p.valide
     assert p.type_ == "craintes"
-    assert p.camp_alain == "blancs"
-    assert p.solution_sans == ["e5", "Nf3", "Nc6", "Bb5"]
+    assert p.camp_alain == "noirs"
+    assert p.solution_sans == ["e5", "Nf3", "Nc6"]
 
 
-def test_craintes_retire_le_dernier_coup_adverse():
+def test_craintes_garde_le_dernier_coup_quand_il_est_deja_celui_dalain():
+    # Même position, solution plus courte se terminant déjà par un coup de
+    # la couleur au trait (Noirs, Nc6) : rien à retirer.
     pgn = f'''
 [Event "Ses coups a craindre"]
 [White "Alain"]
@@ -127,7 +134,29 @@ def test_craintes_retire_le_dernier_coup_adverse():
     parties, _ = pi.lister_parties_brutes(pgn)
     p = pi.analyser_partie(parties[0], 0, {"dupont"})
     assert p.valide
-    assert p.solution_sans == ["e5", "Nf3"]
+    assert p.camp_alain == "noirs"
+    assert p.solution_sans == ["e5", "Nf3", "Nc6"]
+
+
+def test_craintes_un_seul_coup_accepte():
+    # Issue #551 : un puzzle "craintes" d'un seul coup était refusé à tort
+    # ("aucun coup de solution") — ce coup unique est toujours celui de la
+    # couleur au trait, donc toujours celui d'Alain, jamais retiré.
+    pgn = f'''
+[Event "Ses coups a craindre"]
+[White "Alain"]
+[Black "Dupont"]
+[SetUp "1"]
+[FEN "{_FEN_NOIRS_AU_TRAIT}"]
+
+1... e5 *
+'''
+    parties, _ = pi.lister_parties_brutes(pgn)
+    p = pi.analyser_partie(parties[0], 0, {"dupont"})
+    assert p.valide
+    assert p.type_ == "craintes"
+    assert p.camp_alain == "noirs"
+    assert p.solution_sans == ["e5"]
 
 
 def test_plusieurs_orthographes_de_ladversaire():
@@ -146,20 +175,31 @@ def test_coup_impossible_refuse_avec_raison():
     assert "coup impossible" in p.erreur
 
 
-def test_aucun_coup_apres_retrait_du_dernier_coup_adverse_refuse():
+# Note (issue #551) : l'ancien test ici (« un seul coup adverse refusé »)
+# encodait le défaut corrigé ci-dessus (test_craintes_un_seul_coup_accepte) —
+# depuis la correction, le premier coup de la solution est toujours celui de
+# la couleur au trait (= camp_alain), donc toujours celui d'Alain : ce
+# chemin d'erreur ("aucun coup de solution pour Alain") ne peut plus être
+# atteint par analyser_partie (seul le dernier coup peut être retiré, et
+# jamais en dessous d'un coup restant). Le garde-fou reste dans le code par
+# prudence, sans qu'un test direct de ce chemin soit possible ici.
+
+
+def test_fen_sans_setup_acceptee():
+    # Issue #551 : une partie avec l'étiquette FEN mais sans SetUp était
+    # refusée à tort comme « sans position de départ ».
     pgn = f'''
-[Event "Seul un coup adverse"]
+[Event "FEN sans SetUp"]
 [White "Alain"]
 [Black "Dupont"]
-[SetUp "1"]
-[FEN "{_FEN_NOIRS_AU_TRAIT}"]
+[FEN "{_FEN_APRES_3_CAVALIER}"]
 
-1... e5 *
+3. Nxe5 Nxe5 4. d4 *
 '''
     parties, _ = pi.lister_parties_brutes(pgn)
     p = pi.analyser_partie(parties[0], 0, {"dupont"})
-    assert not p.valide
-    assert "aucun coup de solution" in p.erreur
+    assert p.valide
+    assert p.fen_depart == _FEN_APRES_3_CAVALIER
 
 
 # ── importer_puzzles (orchestration complète, écrit dans la bibliothèque) ──

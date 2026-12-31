@@ -29,7 +29,22 @@ puzzles » (`data-mode="mes_puzzles"`, toujours actif).
   bool}`) — filtre par adversaire et « voir la position » purement
   côté client (la FEN de chaque puzzle est déjà dans la liste reçue,
   aucun aller-retour serveur). Panneau d'import en lot intégré à cet
-  écran (pas un `_app_state` séparé).
+  écran (pas un `_app_state` séparé). Import/filtre/liste/boutons Ajouter+
+  Importer regroupés dans `#mes-puzzles-main` (depuis #551) : « Voir »
+  masque ce bloc entier le temps d'afficher `#mes-puzzles-voir-panel`
+  (mini-échiquier dans un `.finale-np-position-panel`, sinon
+  `.pos-init-board-col` — `display:flex` enfant d'un bloc normal plutôt
+  que d'une rangée flex — s'étale sur toute la largeur du panneau et
+  décale la bande de lettres a-h hors de l'échiquier, voir
+  `docs/contexte/interface.md`) plutôt que de s'y ajouter en dessous.
+  « Adversaire » de l'import en lot est proposé automatiquement (#551) :
+  `app_mes_puzzles.js::_mpProposerAdversaire`, appelée au choix d'un
+  fichier ou à la saisie du texte, lit les en-têtes White/Black de TOUTES
+  les parties collées, écarte les noms d'Alain (`_knownUserNames`, déjà
+  alimenté par « Mes noms de joueur »/`config_data`, voir app.js #451/
+  #454 — comparaison accent/casse normalisée localement) et remplit le
+  champ s'il n'en reste qu'un seul ; jamais si le champ a déjà été saisi à
+  la main (jusqu'à la prochaine ouverture du panneau).
 - `"mes_puzzles_edit"` : formulaire d'ajout/modification
   (`core/game_manager_modes/mes_puzzles_edit.py`) — choix de la position en
   réutilisant TEL QUEL `nicsoft.modes.finales.finale_pgn_import` (« Placer
@@ -84,13 +99,14 @@ FEN obligatoire, Event/Site/White/Black utilisés, contexte/indice/
 explication extraits des commentaires) — une partie PGN = un puzzle.
 En-têtes lus : `Event` (nom, `"Puzzle N"` si absent), `Site` (lien, gardé
 SEULEMENT s'il commence par `"https://"`), `Date` (lue, jamais stockée —
-aucun champ ne la porte, choix simple assumé), `White`/`Black`, `SetUp`+
-`FEN` (OBLIGATOIRE : une partie sans position de départ est refusée).
-Contexte = commentaire avant le 1er coup (`game.comment`), coupé à
-`"Indice :"` (insensible à la casse) pour en extraire l'indice ;
-explication = commentaires de chaque coup de la ligne principale
-(`game.mainline()`, variantes déjà ignorées par python-chess), réunis par
-des retours à la ligne.
+aucun champ ne la porte, choix simple assumé), `White`/`Black`, `FEN`
+(OBLIGATOIRE : une partie sans position de départ est refusée — `SetUp`
+n'est PAS exigé en plus depuis #551, `chess.pgn.Headers.board()` se fiant
+déjà à `FEN` seule). Contexte = commentaire avant le 1er coup
+(`game.comment`), coupé à `"Indice :"` (insensible à la casse) pour en
+extraire l'indice ; explication = commentaires de chaque coup de la ligne
+principale (`game.mainline()`, variantes déjà ignorées par python-chess),
+réunis par des retours à la ligne.
 
 Type déduit du camp au trait dans le PGN : `"craintes"` si c'est celui de
 l'adversaire (reconnu par normalisation accent/casse de White/Black contre
@@ -98,10 +114,13 @@ l'ensemble `{adversaire} ∪ noms_adversaire`, fourni par Alain au moment de
 l'import — **choix simple assumé** pour « prévoir plusieurs orthographes
 du même nom dans un fichier » : un champ texte libre d'orthographes
 alternatives, pas un second aller-retour serveur pour choisir parmi les
-noms détectés dans le fichier), `"fautes"` sinon. Le dernier coup de la
-solution est retiré s'il n'est pas celui d'Alain (comparaison par couleur
-du coup, jamais par parité d'index — la solution peut commencer par les
-Noirs). Aucune vérification par un moteur.
+noms détectés dans le fichier), `"fautes"` sinon. Alain joue TOUJOURS la
+couleur au trait de la position de départ, quel que soit le type (#551 —
+même règle que l'ajout à la main, `camp_alain` ne dépend jamais de
+`type_`) ; le dernier coup de la solution est retiré s'il n'est pas de
+cette couleur (comparaison par couleur du coup, jamais par parité d'index
+— la solution peut commencer par les Noirs). Aucune vérification par un
+moteur.
 
 Doublon = même adversaire (nom canonique fourni à l'import, comparaison
 insensible accent/casse) + même position (`mes_puzzles_data.position_cle`

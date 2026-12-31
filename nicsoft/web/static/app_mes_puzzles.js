@@ -92,16 +92,15 @@ function mesPuzzlesRenderListe() {
 
   puzzles.forEach(p => {
     const row = document.createElement("div");
-    row.style.cssText = "display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; "
-      + "padding:0.5rem 0.75rem; background:#16213e; border-radius:6px; border:1px solid #0f3460;";
+    row.className = "mp-liste-row";
 
     const nom = document.createElement("span");
-    nom.style.cssText = "font-weight:bold; color:#e0e0e0;";
+    nom.style.cssText = "font-weight:bold; color:#1a2a3a;";
     nom.textContent = p.nom;
     row.appendChild(nom);
 
     const adversaire = document.createElement("span");
-    adversaire.style.cssText = "color:#8aa0b0; font-size:0.85rem;";
+    adversaire.style.cssText = "color:#3a5a7a; font-size:0.85rem;";
     adversaire.textContent = p.adversaire;
     row.appendChild(adversaire);
 
@@ -111,7 +110,7 @@ function mesPuzzlesRenderListe() {
     row.appendChild(typeBadge);
 
     const campBadge = document.createElement("span");
-    campBadge.style.cssText = "color:#8aa0b0; font-size:0.8rem;";
+    campBadge.style.cssText = "color:#3a5a7a; font-size:0.8rem;";
     campBadge.textContent = t(p.camp_alain === "noirs" ? "config.color.noirs" : "config.color.blancs");
     row.appendChild(campBadge);
 
@@ -177,7 +176,13 @@ function mesPuzzlesSupprimer(id, nom) {
 function mesPuzzlesVoir(id) {
   const p = (_mpData.puzzles || []).find(x => x.id === id);
   if (!p) return;
-  document.getElementById("mes-puzzles-liste").style.display = "none";
+  // Remplace tout le reste de l'écran (import/filtre/liste/boutons Ajouter
+  // et Importer, voir #mes-puzzles-main) plutôt que de s'ajouter en
+  // dessous (issue #551) — même filtre conservé, retrouvé tel quel par
+  // "Fermer" (mesPuzzlesVoirFermer), #mes-puzzles-main n'étant jamais
+  // re-rendu entre les deux.
+  const main = document.getElementById("mes-puzzles-main");
+  if (main) main.style.display = "none";
   const panel = document.getElementById("mes-puzzles-voir-panel");
   if (panel) panel.style.display = "block";
   const titre = document.getElementById("mes-puzzles-voir-titre");
@@ -190,7 +195,8 @@ function mesPuzzlesVoir(id) {
 function mesPuzzlesVoirFermer() {
   const panel = document.getElementById("mes-puzzles-voir-panel");
   if (panel) panel.style.display = "none";
-  document.getElementById("mes-puzzles-liste").style.display = "block";
+  const main = document.getElementById("mes-puzzles-main");
+  if (main) main.style.display = "block";
 }
 
 function _mpVoirBuildBoard(flip) {
@@ -236,6 +242,10 @@ function mesPuzzlesToggleImport() {
   if (_mpImportOuvert) {
     const resultatEl = document.getElementById("mes-puzzles-import-resultat");
     if (resultatEl) { resultatEl.style.display = "none"; resultatEl.innerHTML = ""; }
+    // Nouvelle session d'import : l'adversaire proposé automatiquement
+    // (voir _mpProposerAdversaire) peut à nouveau remplir le champ, même
+    // si une précédente session ouverte avait été saisie à la main.
+    _mpImportAdversaireAuto = true;
   }
   mesPuzzlesRender(_mpData);
 }
@@ -247,8 +257,73 @@ function mesPuzzlesImportFileSelected(evt) {
   reader.onload = () => {
     const textarea = document.getElementById("mes-puzzles-import-textarea");
     if (textarea) textarea.value = reader.result || "";
+    _mpProposerAdversaire(reader.result || "");
   };
   reader.readAsText(file);
+}
+
+function mesPuzzlesImportTexteChange() {
+  const textarea = document.getElementById("mes-puzzles-import-textarea");
+  _mpProposerAdversaire((textarea && textarea.value) || "");
+}
+
+// ── Adversaire proposé à l'import (issue #551) ──────────────────────────
+// "Mes noms de joueur" (paramètres) alimente _knownUserNames (#451/#454,
+// app.js) dès le chargement de l'app (config_data) — réutilisé tel quel
+// plutôt que de relire data/config.json séparément ici. Comparaison
+// insensible à la casse ET aux accents (_knownUserNames ne l'est déjà
+// qu'à la casse) : normalisation locale, propre à cette fonctionnalité,
+// jamais appliquée à _knownUserNames lui-même (ne doit rien changer à
+// l'orientation d'échiquier #451, hors périmètre de cette issue).
+
+let _mpImportAdversaireAuto = true; // true tant que le champ n'a jamais été saisi à la main
+
+function _mpNormalizeNom(nom) {
+  return (nom || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function _mpNomEstAlain(nom) {
+  const n = _mpNormalizeNom(nom);
+  if (!n) return false;
+  for (const connu of _knownUserNames) {
+    if (_mpNormalizeNom(connu) === n) return true;
+  }
+  return false;
+}
+
+// Noms distincts des étiquettes White/Black de TOUTES les parties du
+// texte (un ou plusieurs puzzles) — simple lecture d'en-têtes par motif,
+// jamais une analyse PGN complète (inutile ici, et tolère un texte encore
+// incomplet pendant la saisie).
+function _mpExtraireNomsPgn(texte) {
+  const noms = [];
+  const vus = new Set();
+  const re = /\[(?:White|Black)\s+"([^"]*)"\]/g;
+  let m;
+  while ((m = re.exec(texte || "")) !== null) {
+    const nom = (m[1] || "").trim();
+    if (!nom || nom === "?") continue;
+    const cle = _mpNormalizeNom(nom);
+    if (vus.has(cle)) continue;
+    vus.add(cle);
+    noms.push(nom);
+  }
+  return noms;
+}
+
+function mesPuzzlesImportAdversaireMarkManual() {
+  _mpImportAdversaireAuto = false;
+}
+
+// Remplit « Adversaire » s'il reste exactement un nom non reconnu comme
+// celui d'Alain — jamais si le champ contient déjà une saisie manuelle
+// (voir mesPuzzlesImportAdversaireMarkManual ci-dessus) ; un nouveau texte
+// met à jour un nom qui avait lui-même été rempli automatiquement.
+function _mpProposerAdversaire(texte) {
+  const advEl = document.getElementById("mes-puzzles-import-adversaire");
+  if (!advEl || !_mpImportAdversaireAuto) return;
+  const autres = _mpExtraireNomsPgn(texte).filter(n => !_mpNomEstAlain(n));
+  advEl.value = autres.length === 1 ? autres[0] : "";
 }
 
 function mesPuzzlesImporter() {

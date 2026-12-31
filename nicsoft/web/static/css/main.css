@@ -2049,6 +2049,16 @@
    restent atteignables sans défiler à 1298×620 (plus petite résolution
    testée). */
 .mp-liste { display: flex; flex-direction: column; gap: 0.4rem; max-height: 60vh; overflow-y: auto; }
+/* Ligne de la liste (issue #551) : reprend le style clair des cartes des
+   autres écrans (.outil-card ci-dessus) — remplace le fond bleu nuit
+   (#16213e) d'origine, à part du reste de l'interface claire d'AlChess. */
+.mp-liste-row {
+  display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
+  padding: 0.5rem 0.75rem;
+  background: #fff;
+  border: 1px solid #a0b8d0;
+  border-radius: 0.375rem;
+}
 
 /* Panneau latéral du formulaire d'édition (issue #550) : beaucoup plus de
    champs que les autres panneaux .pos-init-panel/.finale-np-save-panel

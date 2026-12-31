@@ -4,14 +4,15 @@ nicsoft/modes/puzzles_perso/puzzles_import.py — AlChess (issue #550)
 Import d'un lot de puzzles personnels depuis un texte PGN (fichier lu côté
 navigateur ou texte collé — jamais un chemin transmis au serveur, même
 règle que nicsoft.modes.finales.finale_pgn_import). Une partie = un puzzle,
-avec une position de départ explicite (étiquettes SetUp/FEN) et une ligne
-courte (sans variante) :
+avec une position de départ explicite (étiquette FEN) et une ligne courte
+(sans variante) :
 
   - en-têtes utilisés : Event (nom du puzzle, "Puzzle N" si absente),
     Site (lien — gardé seulement s'il commence par "https://"), Date
     (lue mais non stockée, aucun champ de l'entrée ne la porte), White,
     Black, FEN (obligatoire — une partie sans position de départ est
-    refusée) ;
+    refusée ; SetUp n'est PAS exigé en plus, issue #551 — une partie avec
+    FEN mais sans SetUp était refusée à tort) ;
   - le commentaire avant le premier coup (`game.comment`) est le contexte ;
     ce qui suit "Indice :" dans ce commentaire (insensible à la casse) en
     est extrait comme indice, le reste restant le contexte ;
@@ -21,6 +22,16 @@ courte (sans variante) :
     variantes via game.mainline()), à partir du premier coup ; si elle finit
     par un coup qui n'est pas celui d'Alain (voir _camp_alain ci-dessous),
     ce dernier coup n'est pas gardé.
+
+Alain joue TOUJOURS la couleur au trait dans la position de départ, quel
+que soit le type ("craintes" veut dire qu'il joue à la place de
+l'adversaire) — même règle que l'ajout à la main (docs/contexte/
+mes_puzzles.md). Issue #551 : la version précédente attribuait à Alain la
+couleur OPPOSÉE au trait pour un puzzle "craintes", ce qui rejetait à tort
+tout puzzle "craintes" d'un seul coup ("aucun coup de solution") et
+tronquait/enregistrait avec la mauvaise couleur les puzzles plus longs.
+Les puzzles "craintes" déjà enregistrés avec la mauvaise couleur ne sont
+PAS migrés par cette correction.
 
 L'adversaire est indiqué par Alain au moment d'importer (nom canonique,
 utilisé pour la sauvegarde ET la détection de doublon) — une ou plusieurs
@@ -154,7 +165,7 @@ def analyser_partie(game: "chess.pgn.Game", index: int, noms_adversaire_norm: se
     headers = game.headers
     titre = _champ_ou_none(headers, "Event") or f"Puzzle {index + 1}"
 
-    if (headers.get("SetUp") or "").strip() != "1" or not _champ_ou_none(headers, "FEN"):
+    if not _champ_ou_none(headers, "FEN"):
         return PuzzleImporte(index, titre, False, erreur="sans position de départ (étiquette FEN absente)")
 
     try:
@@ -202,7 +213,11 @@ def analyser_partie(game: "chess.pgn.Game", index: int, noms_adversaire_norm: se
         or (board.turn == chess.BLACK and adversaire_est_noirs)
     )
     type_ = "craintes" if trait_est_adversaire else "fautes"
-    camp_alain_blancs = (not board.turn) if type_ == "craintes" else board.turn
+    # Alain joue TOUJOURS la couleur au trait dans la position de départ,
+    # quel que soit le type ("craintes" = il joue à la place de
+    # l'adversaire) — même règle que l'ajout à la main (camp_alain_blancs
+    # ne doit jamais dépendre de `type_`, voir docs/contexte/mes_puzzles.md).
+    camp_alain_blancs = board.turn
 
     # Le dernier coup n'est gardé que s'il est celui d'Alain (voir docstring
     # de module) — comparaison par couleur, pas par index pair/impair : la

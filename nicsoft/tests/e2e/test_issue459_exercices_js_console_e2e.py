@@ -194,6 +194,15 @@ PGN générique + solution jouée sur l'échiquier dédié `_VIRT_BOARDS.
 mp_jouer`)/voir/modifier/suppression/import en lot/filtre par adversaire ;
 n'y laisse aucun puzzle à la fin (bibliothèque isolée du dossier de test).
 
+Issue #551 (mise en page + adversaire proposé) : aucun nouvel `_app_state`
+(toujours "puzzles"/"mes_puzzles"/"mes_puzzles_edit"), donc aucune nouvelle
+entrée `SCENARIOS` — le scénario "mes_puzzles" existant est complété pour
+couvrir : « Voir » qui remplace désormais tout le reste de l'écran
+(`#mes-puzzles-main` masqué, voir app_mes_puzzles.js) plutôt que de
+s'ajouter en dessous, et l'adversaire proposé automatiquement à l'import en
+lot à partir des en-têtes White/Black du PGN collé (noms d'Alain écartés
+via `_knownUserNames`, alimenté par `config_data`/« Mes noms de joueur »).
+
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
 fonction d'ouverture de ses onglets/sous-écrans) — `test_ecran_sans_erreur_js`
@@ -3087,11 +3096,14 @@ def _open_mes_puzzles_onglets(page):
     page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
     assert "Test e2e #550" in page.locator("#mes-puzzles-liste").inner_text()
 
-    # 3. Voir / Modifier (préremplissage) / Retour (sans enregistrer).
+    # 3. Voir (remplace tout le reste de l'écran, issue #551) / Modifier
+    # (préremplissage) / Retour (sans enregistrer).
     page.locator("#mes-puzzles-liste button.btn-continuer").first.click()
     page.wait_for_selector("#mes-puzzles-voir-panel", state="visible", timeout=5000)
+    assert not page.locator("#mes-puzzles-main").is_visible()
     page.locator("#mes-puzzles-voir-panel button.btn-continuer").click()
     page.wait_for_selector("#mes-puzzles-voir-panel", state="hidden", timeout=5000)
+    assert page.locator("#mes-puzzles-main").is_visible()
 
     page.locator("#mes-puzzles-liste button:not(.btn-continuer):not(.btn-warning)").first.click()
     page.wait_for_selector("#screen-mes-puzzles-edit", state="visible", timeout=5000)
@@ -3111,17 +3123,26 @@ def _open_mes_puzzles_onglets(page):
             "() => (_mpData.puzzles || []).every(p => p.nom !== 'Test e2e #550')", timeout=5000,
         )
 
-        # 5. Import en lot (texte collé) + filtre par adversaire.
-        # Premier des deux boutons portant cette action (l'autre, "Annuler",
-        # vit DANS le panneau qu'il referme — voir index.html).
+        # 5. Import en lot (texte collé) + adversaire proposé (issue #551)
+        # + filtre par adversaire. Premier des deux boutons portant cette
+        # action (l'autre, "Annuler", vit DANS le panneau qu'il referme —
+        # voir index.html).
         page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
         page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
+        # "Alain" simulé connu (normalement « Mes noms de joueur », voir
+        # config_data/_reviewRegisterKnownName, app.js) — le texte collé
+        # ci-dessous l'oppose à un seul autre nom (Dupont e2e), qui doit
+        # remplir seul « Adversaire » SANS saisie manuelle.
+        page.evaluate("() => _reviewRegisterKnownName('Alain')")
         pgn_lot = (
             '[Event "Puzzle import e2e"]\n[White "Alain"]\n[Black "Dupont e2e"]\n[SetUp "1"]\n'
             '[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]\n\n1. e4 *\n'
         )
         page.fill("#mes-puzzles-import-textarea", pgn_lot)
-        page.fill("#mes-puzzles-import-adversaire", "Dupont e2e")
+        page.wait_for_function(
+            "() => document.getElementById('mes-puzzles-import-adversaire').value === 'Dupont e2e'",
+            timeout=5000,
+        )
         page.locator('[data-action="mes_puzzles_importer"]').click()
         page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
         assert "Puzzle import e2e" in page.locator("#mes-puzzles-liste").inner_text()
