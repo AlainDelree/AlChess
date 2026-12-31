@@ -65,9 +65,11 @@ def _mes_puzzles_isolee(tmp_path, monkeypatch):
     ihm_port.register_backend(backend)
     mpe_mod._mp.clear()
     mpe_mod._mp.update(mpe_mod._etat_initial())
+    mp_mod._mpv_id = None
     yield backend
     mpe_mod._mp.clear()
     mpe_mod._mp.update(mpe_mod._etat_initial())
+    mp_mod._mpv_id = None
     ihm_port.register_backend(old_backend)
 
 
@@ -76,6 +78,7 @@ def _mes_puzzles_isolee(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("nom", [
     "launch_mes_puzzles", "mes_puzzles_supprimer", "mes_puzzles_import_texte",
+    "mes_puzzles_voir", "mes_puzzles_voir_retour",
     "mes_puzzles_editer", "mes_puzzles_edit_retour", "mes_puzzles_edit_poser_fen",
     "mes_puzzles_edit_import_texte", "mes_puzzles_edit_choisir_partie", "mes_puzzles_edit_naviguer",
     "mes_puzzles_edit_solution_valider", "mes_puzzles_edit_solution_effacer", "mes_puzzles_edit_enregistrer",
@@ -110,6 +113,53 @@ def test_mes_puzzles_supprimer_id_inconnu_envoie_erreur(_mes_puzzles_isolee):
     mp_mod.mes_puzzles_supprimer({"id": "inconnu"})
     erreurs = _evenements(backend, "mes_puzzles_erreur")
     assert len(erreurs) == 1
+
+
+# ── « Voir » (issue #554) ────────────────────────────────────────────────
+
+def test_mes_puzzles_voir_puzzle_connu(_mes_puzzles_isolee):
+    backend = _mes_puzzles_isolee
+    entree = data_mod.ajouter(
+        nom="P1", adversaire="Dupont", type_="fautes", fen=FEN_DEPART,
+        camp_alain="blancs", solution_sans=["e4"],
+    )
+    mp_mod.mes_puzzles_voir({"id": entree["id"]})
+    etat = _dernier_etat(backend, "mes_puzzles_voir")
+    assert etat == {
+        "nom": "P1", "adversaire": "Dupont", "fen": FEN_DEPART, "camp_alain": "blancs",
+    }
+
+
+def test_mes_puzzles_voir_id_inconnu_retombe_sur_liste(_mes_puzzles_isolee):
+    backend = _mes_puzzles_isolee
+    mp_mod.mes_puzzles_voir({"id": "inconnu"})
+    assert _dernier_etat(backend, "mes_puzzles_voir") is None
+    assert _dernier_etat(backend, "mes_puzzles") is not None
+
+
+def test_mes_puzzles_voir_retour_navigue_vers_liste(_mes_puzzles_isolee):
+    backend = _mes_puzzles_isolee
+    entree = data_mod.ajouter(
+        nom="P1", adversaire="Dupont", type_="fautes", fen=FEN_DEPART,
+        camp_alain="blancs", solution_sans=["e4"],
+    )
+    mp_mod.mes_puzzles_voir({"id": entree["id"]})
+    mp_mod.mes_puzzles_voir_retour()
+    assert _dernier_etat(backend, "mes_puzzles") is not None
+
+
+def test_mes_puzzles_voir_etat_oublie_apres_retour_a_la_liste(_mes_puzzles_isolee):
+    """Bug #554 : revenir sur « Mes puzzles » doit toujours retomber sur la
+    liste, jamais sur une vue restée ouverte — `launch_mes_puzzles()` doit
+    donc oublier `_mpv_id`, y compris appelée depuis un autre chemin que
+    `mes_puzzles_voir_retour` (ex. retour depuis le formulaire d'édition)."""
+    entree = data_mod.ajouter(
+        nom="P1", adversaire="Dupont", type_="fautes", fen=FEN_DEPART,
+        camp_alain="blancs", solution_sans=["e4"],
+    )
+    mp_mod.mes_puzzles_voir({"id": entree["id"]})
+    mp_mod.launch_mes_puzzles()
+    assert mp_mod.voir_etat_ecran() == {}
 
 
 def test_mes_puzzles_import_texte_ajoute_et_rafraichit(_mes_puzzles_isolee):

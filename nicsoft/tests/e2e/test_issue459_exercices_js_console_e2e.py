@@ -187,7 +187,7 @@ résolution/langue) : test_issue546_puzzle_continue_after_fail_e2e.py — ce
 fichier-ci ne vérifie que l'ABSENCE d'erreur JS pendant ces échanges.
 
 Issue #550 : nouveau scénario dédié "mes_puzzles" (`app_mes_puzzles.js`,
-écrans `#screen-puzzles`/`#screen-mes-puzzles`/`#screen-mes-puzzles-edit`)
+écrans `#screen-mes-puzzles`/`#screen-mes-puzzles-edit`/`#screen-mes-puzzles-voir`)
 — bibliothèque de puzzles personnels d'Alain, entièrement hors ligne (voir
 docs/contexte/mes_puzzles.md). Parcourt liste/ajout (position par import
 PGN générique + solution jouée sur l'échiquier dédié `_VIRT_BOARDS.
@@ -202,6 +202,13 @@ couvrir : « Voir » qui remplace désormais tout le reste de l'écran
 s'ajouter en dessous, et l'adversaire proposé automatiquement à l'import en
 lot à partir des en-têtes White/Black du PGN collé (noms d'Alain écartés
 via `_knownUserNames`, alimenté par `config_data`/« Mes noms de joueur »).
+
+Issue #554 : l'écran de choix intermédiaire "puzzles" est retiré (onglets
+« Puzzles Lichess »/« Mes puzzles » en haut de #screen-mes-puzzles/
+#screen-config-lichess-puzzle à la place) ; « Voir » devient l'écran séparé
+`#screen-mes-puzzles-voir` (`_app_state` "mes_puzzles_voir", nouveau) —
+le scénario "mes_puzzles" existant est à nouveau complété ci-dessous pour
+suivre ce nouveau chemin.
 
 Conçu pour être réutilisé aux prochaines étapes du découpage : il suffit
 d'ajouter une entrée à `SCENARIOS` (nom, fonction d'ouverture de l'écran,
@@ -3031,16 +3038,25 @@ def _open_finale_np_tirage_onglets(page):
 
 
 def _open_mes_puzzles(page):
-    """Menu → « Puzzles » → « Mes puzzles » (issue #550) — écran de choix
-    intermédiaire (`#screen-puzzles`, « Puzzles Lichess »/« Mes puzzles »),
-    puis « Mes puzzles », toujours actif (contrairement à « Puzzles
-    Lichess », grisé sur ce serveur de test sans jeton — voir
-    `_applyLichessPuzzleCardState`)."""
+    """Menu → « Puzzles » (issue #554 : ouvre directement le dernier onglet
+    utilisé, plus d'écran de choix intermédiaire) → onglet « Mes puzzles »
+    s'il n'est pas déjà celui ouvert — « Puzzles Lichess » reste grisé sur
+    ce serveur de test sans jeton (voir `_applyLichessPuzzleCardState`),
+    donc "mes_puzzles" est toujours atteignable."""
     _go_menu(page)
     page.locator('[data-mode="puzzles"]').click()
-    page.wait_for_selector("#screen-puzzles", state="visible", timeout=5000)
-    page.locator('[data-mode="mes_puzzles"]').click()
-    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    # Jamais `wait_for_selector("#a, #b")` : un sélecteur combiné ne garde que
+    # le premier nœud rencontré dans l'ORDRE DU DOM (#screen-config-lichess-
+    # puzzle précède #screen-mes-puzzles dans index.html), pas forcément celui
+    # qui devient visible — on attend donc explicitement l'un OU l'autre.
+    page.wait_for_function(
+        "() => document.getElementById('screen-mes-puzzles')?.offsetParent "
+        "|| document.getElementById('screen-config-lichess-puzzle')?.offsetParent",
+        timeout=5000,
+    )
+    if not page.locator("#screen-mes-puzzles").is_visible():
+        page.locator('[data-mode="mes_puzzles"]').first.click()
+        page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
 
 
 def _open_mes_puzzles_onglets(page):
@@ -3097,13 +3113,15 @@ def _open_mes_puzzles_onglets(page):
     assert "Test e2e #550" in page.locator("#mes-puzzles-liste").inner_text()
 
     # 3. Voir (remplace tout le reste de l'écran, issue #551) / Modifier
-    # (préremplissage) / Retour (sans enregistrer).
+    # (préremplissage) / Retour (sans enregistrer). Issue #554 : « Voir »
+    # est désormais un écran séparé (#screen-mes-puzzles-voir), jamais un
+    # panneau masquant #screen-mes-puzzles.
     page.locator("#mes-puzzles-liste button.btn-continuer").first.click()
-    page.wait_for_selector("#mes-puzzles-voir-panel", state="visible", timeout=5000)
-    assert not page.locator("#mes-puzzles-main").is_visible()
-    page.locator("#mes-puzzles-voir-panel button.btn-continuer").click()
-    page.wait_for_selector("#mes-puzzles-voir-panel", state="hidden", timeout=5000)
-    assert page.locator("#mes-puzzles-main").is_visible()
+    page.wait_for_selector("#screen-mes-puzzles-voir", state="visible", timeout=5000)
+    assert not page.locator("#screen-mes-puzzles").is_visible()
+    page.locator("#screen-mes-puzzles-voir button.btn-continuer").click()
+    page.wait_for_selector("#screen-mes-puzzles-voir", state="hidden", timeout=5000)
+    assert page.locator("#screen-mes-puzzles").is_visible()
 
     page.locator("#mes-puzzles-liste button:not(.btn-continuer):not(.btn-warning)").first.click()
     page.wait_for_selector("#screen-mes-puzzles-edit", state="visible", timeout=5000)

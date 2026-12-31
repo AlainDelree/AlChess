@@ -2,9 +2,9 @@
 
 Lire avant toute tâche sur `modes/puzzles_perso/`, sur
 `core/game_manager_modes/mes_puzzles*.py`, ou sur l'écran « Mes puzzles »
-(`app_mes_puzzles.js`/`app_mes_puzzles_jouer.js`, `#screen-puzzles`/
-`#screen-mes-puzzles`/`#screen-mes-puzzles-edit`/`#screen-mes-puzzles-jouer`/
-`#screen-mes-puzzles-jouer-bilan`).
+(`app_mes_puzzles.js`/`app_mes_puzzles_jouer.js`, `#screen-mes-puzzles`/
+`#screen-mes-puzzles-voir`/`#screen-mes-puzzles-edit`/
+`#screen-mes-puzzles-jouer`/`#screen-mes-puzzles-jouer-bilan`).
 
 ## But
 
@@ -19,12 +19,18 @@ connexion.
 ## Menu et écrans (`_app_state`)
 
 Le menu principal garde une seule entrée « Puzzles » (toujours active,
-`data-mode="puzzles"`) qui ouvre un écran de choix intermédiaire
-`"puzzles"` (`#screen-puzzles`) : « Puzzles Lichess » (`data-mode=
-"lichess_puzzle"`, comportement de l'écran `config_lichess_puzzle`
-INCHANGÉ — seul son point d'entrée a bougé, toujours grisé sans jeton via
-`_applyLichessPuzzleCardState()`, sélecteur CSS inchangé) et « Mes
-puzzles » (`data-mode="mes_puzzles"`, toujours actif).
+`data-mode="puzzles"`, `data-action="open_puzzles"`) — issue #554 : plus
+d'écran de choix intermédiaire (`#screen-puzzles`, retiré) ; `openPuzzlesMenu()`
+(app.js) ouvre directement l'onglet le plus récemment utilisé (`localStorage`
+`niclink_puzzles_last_tab`, "mes_puzzles" par défaut ou si l'onglet Lichess
+est grisé — `_lichessHasToken` faux). Onglets « Puzzles Lichess »/« Mes
+puzzles » (`.puzzles-tab-lichess`/`data-action="puzzles_tab"`, réutilisent
+`.color-btns`/`.color-btn`) en haut de `#screen-mes-puzzles` ET de
+`#screen-config-lichess-puzzle` (comportement de cet écran INCHANGÉ — seul
+son point d'entrée a bougé, toujours grisé sans jeton via
+`_applyLichessPuzzleCardState()`, qui gère désormais LES DEUX instances de
+cet onglet). « Retour » des deux écrans ramène au menu principal
+(`back_menu`).
 
 - `"mes_puzzles"` : écran liste (`core/game_manager_modes/mes_puzzles.py`,
   `etat_ecran()` = `{"puzzles": [...], "adversaires": [...], "corrompu":
@@ -32,13 +38,14 @@ puzzles » (`data-mode="mes_puzzles"`, toujours actif).
   côté client (la FEN de chaque puzzle est déjà dans la liste reçue,
   aucun aller-retour serveur). Panneau d'import en lot intégré à cet
   écran (pas un `_app_state` séparé). Import/filtre/liste/boutons Ajouter+
-  Importer regroupés dans `#mes-puzzles-main` (depuis #551) : « Voir »
-  masque ce bloc entier le temps d'afficher `#mes-puzzles-voir-panel`
-  (mini-échiquier dans un `.finale-np-position-panel`, sinon
-  `.pos-init-board-col` — `display:flex` enfant d'un bloc normal plutôt
-  que d'une rangée flex — s'étale sur toute la largeur du panneau et
-  décale la bande de lettres a-h hors de l'échiquier, voir
-  `docs/contexte/interface.md`) plutôt que de s'y ajouter en dessous.
+  Importer regroupés dans `#mes-puzzles-main`. « Voir » (issue #551,
+  retaillé #554) : écran SÉPARÉ `#screen-mes-puzzles-voir` (`_app_state`
+  `"mes_puzzles_voir"`, `gm.mes_puzzles_voir`/`mes_puzzles_voir_retour`,
+  `_mpv_id` module-level pour le rafraîchissement de page) — même
+  échiquier/mise en page que les autres écrans de jeu (`.screen-board-layout`,
+  `--bd-size`), un seul bouton (retour à la liste). `launch_mes_puzzles()`
+  remet toujours `_mpv_id` à `None` : revenir sur « Mes puzzles » retombe
+  donc toujours sur la liste, jamais sur une vue restée ouverte (bug #554).
   « Adversaire » de l'import en lot est proposé automatiquement (#551) :
   `app_mes_puzzles.js::_mpProposerAdversaire`, appelée au choix d'un
   fichier ou à la saisie du texte, lit les en-têtes White/Black de TOUTES
@@ -57,7 +64,10 @@ puzzles » (`data-mode="mes_puzzles"`, toujours actif).
   d'Alain est TOUJOURS celui au trait de la FEN affichée
   (`etat_ecran()["camp_alain"]`/`["trait"]`, identiques, dérivés à la
   volée — jamais mémorisés à part). Changer de position (placer/importer/
-  naviguer) efface toujours la solution déjà saisie.
+  naviguer) efface toujours la solution déjà saisie. Échiquiers (position
+  posée/importée, saisie de la solution) retaillés par #554 : même taille
+  que les autres écrans de jeu (`.screen-board-layout`, `--bd-size`),
+  remplace l'ancienne taille fixe 20rem.
 
 État de session (`_mp`, module-level, mémoire PROCESS, jamais persisté ni
 partagé entre connexions — même principe que `_np` de `finale_np.py`).
@@ -127,6 +137,13 @@ dupliqué). Bilan de séance en fin de file (ou au retour avec ≥1 essai) :
 compteurs réussi/raté + liste des ratés, "Copier pour Claude"/"Copier le
 bilan" (texte simple, presse-papiers, même forme que le bilan Lichess
 #520).
+
+Dernier coup surligné (issue #554) : `_mpj["last_move_uci"]` (coup d'Alain
+s'il termine le puzzle, sinon la réponse jouée automatiquement — celle-ci
+n'était auparavant marquée nulle part) transmis par `etat_ecran()`,
+affiché par `_mpjRenderBoard()` avec les classes `last-move-from`/
+`last-move-to` (même convention que l'écran des puzzles Lichess, jamais
+`.finale-dernier-coup`, propre aux Finales).
 
 ## Import en lot (`nicsoft.modes.puzzles_perso.puzzles_import`)
 

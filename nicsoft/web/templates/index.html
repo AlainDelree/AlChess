@@ -213,7 +213,10 @@
       </div>
 
       <div class="menu-btn-wrap" id="wrap-puzzles">
-        <button class="menu-btn menu-btn-secondary" data-action="send_mode" data-mode="puzzles" data-i18n="menu.btn.puzzles">🧩 Puzzles</button>
+        <!-- Issue #554 : plus d'écran de choix intermédiaire — ouvre
+             directement l'onglet « Mes puzzles »/« Puzzles Lichess » le
+             plus récemment utilisé (openPuzzlesMenu(), app.js). -->
+        <button class="menu-btn menu-btn-secondary" data-action="open_puzzles" data-mode="puzzles" data-i18n="menu.btn.puzzles">🧩 Puzzles</button>
       </div>
 
     </div><!-- fin colonne Exercices -->
@@ -602,15 +605,18 @@
 </div>
 
 <!-- ── Écran Puzzles Lichess (issue #543) : séparé de l'écran Parties en
-     ligne ci-dessus, ouvert directement par un clic sur « Puzzles » dans
-     la colonne Exercices du menu (mode "lichess_puzzle" -> app_state
-     "config_lichess_puzzle"). Contenu de la carte « Problèmes » déplacé
-     ici tel quel (ids inchangés) ; même comportement, mêmes fonctions
-     JS (app_lichess_puzzles.js). -->
+     ligne ci-dessus. Contenu de la carte « Problèmes » déplacé ici tel
+     quel (ids inchangés) ; même comportement, mêmes fonctions JS
+     (app_lichess_puzzles.js). Issue #554 : atteint via l'onglet « Puzzles
+     Lichess » (même paire d'onglets que #screen-mes-puzzles, « Retour »
+     de cet écran — cfg-hh-footer plus bas — ramène au menu principal). -->
 <div id="screen-config-lichess-puzzle">
 
   <div class="cfg-hh-titlebar">
-    <div class="config-title cfg-hh-title" data-i18n="config.titre.lichess_puzzle">🧩 Puzzles Lichess</div>
+    <div class="color-btns" style="margin-bottom:0;">
+      <button class="btn color-btn selected puzzles-tab-lichess" data-action="puzzles_tab" data-mode="lichess_puzzle" data-i18n="menu.btn.puzzles_lichess">🧩 Puzzles Lichess</button>
+      <button class="btn color-btn" data-action="puzzles_tab" data-mode="mes_puzzles" data-i18n="menu.btn.mes_puzzles">🧩 Mes puzzles</button>
+    </div>
   </div>
 
   <div id="board-warning-banner-config-lichess-puzzle" class="board-warning-banner hidden" data-i18n="banner.board_absent_lichess_puzzle">
@@ -2822,34 +2828,26 @@
 
 </div>
 
-<!-- ── Écran de choix « Puzzles » (issue #550) : Puzzles Lichess (inchangé,
-     bouton déplacé ici tel quel) ou Mes puzzles (nouveau, hors ligne). ── -->
-<div id="screen-puzzles" style="display:none;">
-  <div class="ouvertures-header">
-    <h2 class="ouvertures-h2" data-i18n="mes_puzzles.choix.titre">🧩 Puzzles</h2>
-    <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour_menu">← Retour au menu</button>
-  </div>
-  <div class="finale-np-accueil">
-    <button class="menu-btn menu-btn-secondary" disabled data-action="send_mode" data-mode="lichess_puzzle" data-i18n="menu.btn.puzzles_lichess">🧩 Puzzles Lichess</button>
-    <button class="menu-btn menu-btn-primary" data-action="send_mode" data-mode="mes_puzzles" data-i18n="menu.btn.mes_puzzles">🧩 Mes puzzles</button>
-  </div>
-</div>
 
 <!-- ── Écran « Mes puzzles » (issue #550) : liste, filtre, voir/modifier/
      supprimer, import PGN en lot — entièrement hors ligne (aucun
-     échiquier physique, aucun réseau, aucun moteur). ── -->
+     échiquier physique, aucun réseau, aucun moteur). Issue #554 : onglets
+     « Puzzles Lichess »/« Mes puzzles » en haut (remplacent l'ancien écran
+     de choix intermédiaire, #screen-puzzles) — « Voir » (issue #551) est
+     désormais un écran séparé (#screen-mes-puzzles-voir, plus bas) plutôt
+     qu'un panneau masquant celui-ci, pour que revenir sur cet écran
+     retombe toujours sur la liste. ── -->
 <div id="screen-mes-puzzles" style="display:none;">
   <div class="ouvertures-header">
-    <h2 class="ouvertures-h2" data-i18n="mes_puzzles.liste.titre">🧩 Mes puzzles</h2>
-    <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_retour" data-i18n="common.retour">← Retour</button>
+    <div class="color-btns" style="margin-bottom:0;">
+      <button class="btn color-btn puzzles-tab-lichess" data-action="puzzles_tab" data-mode="lichess_puzzle" data-i18n="menu.btn.puzzles_lichess">🧩 Puzzles Lichess</button>
+      <button class="btn color-btn selected" data-action="puzzles_tab" data-mode="mes_puzzles" data-i18n="menu.btn.mes_puzzles">🧩 Mes puzzles</button>
+    </div>
+    <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" data-action="back_menu" data-i18n="common.retour">← Retour</button>
   </div>
 
   <div id="mes-puzzles-corrompu" class="lichess-info-banner lichess-banner-warning" style="display:none;" data-i18n="mes_puzzles.liste.corrompu"></div>
 
-  <!-- Tout le reste de l'écran (import, filtre, liste, boutons Ajouter/
-       Importer) — un seul bloc à masquer quand « Voir » (ci-dessous) est
-       ouvert, pour que la vue d'un puzzle remplace entièrement le reste de
-       l'écran plutôt que de s'ajouter en dessous (issue #551). -->
   <div id="mes-puzzles-main">
     <div class="finale-np-import-actions">
       <button class="btn btn-reprendre" style="flex:0 0 auto; width:auto;" data-action="mes_puzzles_ajouter" data-i18n="mes_puzzles.liste.btn.ajouter">➕ Ajouter un puzzle</button>
@@ -2906,30 +2904,27 @@
     <div id="mes-puzzles-liste" class="mp-liste"></div>
   </div>
 
-  <!-- « Voir » — mini échiquier statique en lecture seule, position déjà
-       reçue (data.puzzles[i].fen), aucun aller-retour serveur. Remplace
-       #mes-puzzles-main ci-dessus tant qu'ouvert (issue #551) — jamais
-       ajouté en dessous. .finale-np-position-panel (même motif que
-       l'écran « Nouvelle position ») : sans ce wrapper, .pos-init-board-col
-       (display:flex, enfant direct d'un bloc normal plutôt que d'une
-       rangée flex centrée) s'étale sur toute la largeur de ce panneau
-       (48rem) au lieu de la largeur de l'échiquier — la bande des lettres
-       a-h (align-self:flex-end, docs/contexte/interface.md) se retrouvait
-       alors collée au bord DROIT de ces 48rem, loin à droite de
-       l'échiquier. -->
-  <div id="mes-puzzles-voir-panel" style="display:none;">
-    <div class="ouvertures-header">
-      <h3 id="mes-puzzles-voir-titre" style="color:#e94560; font-size:0.9rem; margin:0.5rem 0;"></h3>
-      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="mesPuzzlesVoirFermer()" data-i18n="common.fermer">Fermer</button>
+</div>
+
+<!-- ── Écran « Mes puzzles » — « Voir » (issue #554) : échiquier en lecture
+     seule, même taille/mise en page que les autres écrans de jeu
+     (.screen-board-layout, --bd-size) — remplace l'ancien panneau à
+     échiquier fixe (20rem) de l'écran liste (issue #551). Un seul bouton
+     de retour, qui ramène toujours à la liste (gm.mes_puzzles_voir_retour,
+     jamais à un panneau resté ouvert). ── -->
+<div id="screen-mes-puzzles-voir" class="screen-board-layout">
+  <div class="pos-init-board-col">
+    <div class="pos-init-board-row">
+      <div class="coord-rank" id="mpv-coord-rank"></div>
+      <div id="mpv-board"></div>
     </div>
-    <div class="finale-np-position-panel">
-      <div class="pos-init-board-col">
-        <div class="pos-init-board-row">
-          <div class="coord-rank" id="mes-puzzles-voir-coord-rank"></div>
-          <div id="mes-puzzles-voir-board"></div>
-        </div>
-        <div class="coord-file" id="mes-puzzles-voir-coord-file"></div>
-      </div>
+    <div class="coord-file" id="mpv-coord-file"></div>
+  </div>
+  <div class="pos-init-panel">
+    <div class="card">
+      <h2 class="card-title-lg" id="mpv-nom"></h2>
+      <div id="mpv-adversaire" class="lichess-puzzle-rating"></div>
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto; margin-top:1rem;" data-action="mes_puzzles_voir_retour" data-i18n="common.retour">← Retour</button>
     </div>
   </div>
 </div>
@@ -2966,8 +2961,11 @@
     <div id="mp-edit-parties-liste" class="finale-np-parties-liste"></div>
   </div>
 
-  <!-- 3. Position choisie : échiquier (lecture seule) + navigation éventuelle + solution + champs du formulaire. -->
-  <div id="mp-edit-position-panel" class="finale-np-position-panel" style="display:none;">
+  <!-- 3. Position choisie : échiquier (lecture seule) + navigation éventuelle + solution + champs du formulaire.
+       Issue #554 : .screen-board-layout ajoutée pour un échiquier de même
+       taille que les autres écrans de jeu (--bd-size, voir main.css) —
+       remplace l'ancien échiquier à taille fixe (20rem). -->
+  <div id="mp-edit-position-panel" class="finale-np-position-panel screen-board-layout" style="display:none;">
     <div class="pos-init-board-col">
       <div class="pos-init-board-row">
         <div class="coord-rank" id="mp-edit-coord-rank"></div>
@@ -3027,10 +3025,12 @@
     </div>
   </div>
 
-  <!-- 4. « Jouer les coups » — mini échiquier interactif pour saisir la solution (remplace le panneau 3 tant qu'ouvert). -->
+  <!-- 4. « Jouer les coups » — mini échiquier interactif pour saisir la solution (remplace le panneau 3 tant qu'ouvert).
+       Issue #554 : .screen-board-layout ajoutée, même motif que le panneau 3
+       ci-dessus — échiquier de même taille que les autres écrans de jeu. -->
   <div id="mp-edit-jouer-panel" style="display:none;">
     <p class="finale-aide-desc" id="mp-edit-jouer-trait" style="text-align:center; margin-bottom:0.5rem;"></p>
-    <div class="finale-np-position-panel">
+    <div class="finale-np-position-panel screen-board-layout" id="mp-edit-jouer-board-row">
       <div class="finale-recette-jouer-board-col pos-init-board-col">
         <div class="pos-init-board-row">
           <div class="coord-rank" id="mp-edit-jouer-coord-rank"></div>

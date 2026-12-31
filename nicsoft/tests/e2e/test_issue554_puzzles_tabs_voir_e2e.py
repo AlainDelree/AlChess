@@ -1,0 +1,445 @@
+"""
+nicsoft/tests/e2e/test_issue554_puzzles_tabs_voir_e2e.py — AlChess (issue #554)
+
+Trois comportements introduits par #554, non couverts par les fichiers e2e
+existants (qui se concentrent chacun sur un seul écran) :
+
+1. Plus d'écran de choix intermédiaire ("Puzzles Lichess" / "Mes puzzles")
+   entre le menu et les deux onglets — le bouton "Puzzles" ouvre directement
+   le dernier onglet utilisé (mémorisé dans localStorage,
+   "niclink_puzzles_last_tab"), "Mes puzzles" la toute première fois, et
+   retombe sur "Mes puzzles" si "Puzzles Lichess" est grisé (pas de jeton).
+   "Retour" ramène au menu depuis les deux onglets.
+2. L'écran "Voir" (#screen-mes-puzzles-voir) est un écran séparé — même
+   échiquier (classe, taille) que les autres écrans de jeu, panneau avec nom
+   + adversaire + un seul bouton "Retour" vers la liste, jamais d'onglets.
+3. Mesures d'écran aux 5 résolutions demandées, en fr et en de, pour les
+   trois échiquiers retaillés par #554 ("Voir" + les deux panneaux du
+   formulaire d'ajout/modification, position et solution) — jamais de
+   débordement horizontal, jamais de défilement vertical de la PAGE (un
+   panneau peut défiler en interne), échiquier entièrement visible, boutons
+   atteignables.
+
+Même procédé que les autres fichiers e2e à scénario dédié (jamais de vrai
+jeton ni de vrai réseau Lichess : simulation de `_lichessHasToken`, comme
+test_issue366_regrisage_echiquier_e2e.py). Bibliothèque "Mes puzzles"
+isolée du dossier de test (jamais les données d'Alain) — aucun puzzle
+laissé à la fin. localStorage ("niclink_puzzles_last_tab") et
+`_lichessHasToken` remis à leur valeur de base à la fin de chaque test, pour
+ne jamais affecter les fichiers e2e suivants de cette même session
+partagée."""
+import pytest
+
+pytestmark = pytest.mark.slow
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _detacher_config_data_reel(page):
+    """Détache, pour toute la durée de ce module, le vrai gestionnaire
+    socket.io de "config_data" (même procédé que
+    test_issue366_regrisage_echiquier_e2e.py) : un retour au menu déclenche
+    un aller-retour serveur réel ("config_get", voir app.js, bloc
+    state === "menu") dont la réponse écraserait de façon non déterministe
+    le `_lichessHasToken` simulé par ce fichier (absent sur ce serveur de
+    test). RESTAURÉ à la fin pour ne jamais affecter les fichiers e2e
+    suivants de cette même session partagée."""
+    page.evaluate(
+        "() => { "
+        "window.__realConfigDataHandlers554 = socket.listeners('config_data').slice(); "
+        "socket.off('config_data'); "
+        "}"
+    )
+    yield
+    page.evaluate(
+        "() => { "
+        "(window.__realConfigDataHandlers554 || []).forEach((cb) => socket.on('config_data', cb)); "
+        "delete window.__realConfigDataHandlers554; "
+        "}"
+    )
+
+
+def _go_menu(page):
+    if not page.locator("#screen-menu").is_visible():
+        page.evaluate("() => sendAction({type: 'back_menu'})")
+        page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
+
+
+def _last_tab(page):
+    return page.evaluate("() => localStorage.getItem('niclink_puzzles_last_tab')")
+
+
+def _cliquer_retour_onglet_actif(page):
+    """`[data-action="back_menu"]` existe deux fois dans le DOM (un bouton
+    par onglet, voir index.html) — `.first` prendrait toujours celui de
+    #screen-config-lichess-puzzle (placé avant #screen-mes-puzzles dans le
+    DOM), qu'il soit visible ou non. On scope donc explicitement à l'écran
+    actuellement visible."""
+    ecran = "#screen-mes-puzzles" if page.locator("#screen-mes-puzzles").is_visible() \
+        else "#screen-config-lichess-puzzle"
+    page.locator(f'{ecran} [data-action="back_menu"]').click()
+
+
+def _reset_base(page):
+    """Jamais de fuite vers les fichiers e2e suivants de la session
+    partagée : dernier onglet oublié, jeton simulé retiré."""
+    page.evaluate(
+        "() => { localStorage.removeItem('niclink_puzzles_last_tab'); "
+        "_lichessHasToken = false; _applyLichessPuzzleCardState(); }"
+    )
+    _go_menu(page)
+
+
+@pytest.fixture
+def _etat_de_base(page):
+    _reset_base(page)
+    yield page
+    _reset_base(page)
+
+
+# ── Plus d'écran de choix intermédiaire ─────────────────────────────────────
+
+def test_pas_decran_de_choix_intermediaire(_etat_de_base):
+    page = _etat_de_base
+    assert page.locator("#screen-puzzles").count() == 0
+
+
+def test_premier_passage_ouvre_mes_puzzles(_etat_de_base):
+    """Jamais d'onglet mémorisé (localStorage vide, comme au tout premier
+    chargement) : "Puzzles" ouvre directement "Mes puzzles"."""
+    page = _etat_de_base
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    assert not page.locator("#screen-config-lichess-puzzle").is_visible()
+
+
+def test_onglet_lichess_memorise_et_retrouve(_etat_de_base):
+    """Jeton simulé présent + clic sur l'onglet "Puzzles Lichess" : mémorisé
+    comme dernier onglet, retrouvé tel quel à la prochaine ouverture de
+    "Puzzles" — y compris après un aller-retour par le menu."""
+    page = _etat_de_base
+    page.evaluate("() => { _lichessHasToken = true; _applyLichessPuzzleCardState(); }")
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    # ".puzzles-tab-lichess" existe deux fois dans le DOM (un bouton par
+    # onglet, voir index.html) — scopé à l'onglet actif pour les mêmes
+    # raisons que `_cliquer_retour_onglet_actif`.
+    page.locator("#screen-mes-puzzles .puzzles-tab-lichess").click()
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
+    assert _last_tab(page) == "lichess_puzzle"
+
+    _cliquer_retour_onglet_actif(page)
+    page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
+    assert not page.locator("#screen-mes-puzzles").is_visible()
+
+
+def test_onglet_lichess_retenu_mais_grise_retombe_sur_mes_puzzles(_etat_de_base):
+    """Dernier onglet mémorisé = "Puzzles Lichess", mais plus de jeton
+    (simulé retiré entre-temps, ex. session suivante sans jeton) : jamais
+    d'écran grisé bloquant, retombe sur "Mes puzzles"."""
+    page = _etat_de_base
+    page.evaluate("() => localStorage.setItem('niclink_puzzles_last_tab', 'lichess_puzzle')")
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    assert not page.locator("#screen-config-lichess-puzzle").is_visible()
+
+
+def test_onglet_lichess_grise_sans_jeton(_etat_de_base):
+    page = _etat_de_base
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    assert page.locator(".puzzles-tab-lichess").first.is_disabled()
+
+
+def test_retour_depuis_onglet_mes_puzzles_va_au_menu(_etat_de_base):
+    page = _etat_de_base
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    _cliquer_retour_onglet_actif(page)
+    page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
+
+
+def test_retour_depuis_onglet_lichess_va_au_menu(_etat_de_base):
+    page = _etat_de_base
+    page.evaluate("() => { _lichessHasToken = true; _applyLichessPuzzleCardState(); }")
+    page.evaluate("() => localStorage.setItem('niclink_puzzles_last_tab', 'lichess_puzzle')")
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_selector("#screen-config-lichess-puzzle", state="visible", timeout=5000)
+    _cliquer_retour_onglet_actif(page)
+    page.wait_for_selector("#screen-menu", state="visible", timeout=5000)
+
+
+# ── Écran "Voir" — même échiquier que les écrans de jeu, panneau sobre ─────
+
+ADV_VOIR = "AdvVoir554"
+PGN_VOIR = (
+    '[Event "Puzzle voir 554"]\n[White "Joueur Test"]\n'
+    f'[Black "{ADV_VOIR}"]\n[SetUp "1"]\n'
+    '[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]\n\n1. e4 *\n'
+)
+
+
+def _ouvrir_mes_puzzles(page):
+    _go_menu(page)
+    page.locator('[data-mode="puzzles"]').click()
+    page.wait_for_function(
+        "() => document.getElementById('screen-mes-puzzles')?.offsetParent "
+        "|| document.getElementById('screen-config-lichess-puzzle')?.offsetParent",
+        timeout=5000,
+    )
+    if not page.locator("#screen-mes-puzzles").is_visible():
+        page.locator('[data-mode="mes_puzzles"]').first.click()
+        page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+
+
+@pytest.fixture
+def _puzzle_voir(_etat_de_base):
+    page = _etat_de_base
+    _ouvrir_mes_puzzles(page)
+    # _mpImportOuvert (app_mes_puzzles.js) survit à la navigation entre
+    # écrans — un scénario e2e antérieur de cette même session partagée peut
+    # l'avoir laissé ouvert, auquel cas ce clic le FERMERAIT au lieu de
+    # l'ouvrir (même précaution que _importer_puzzle, test_issue552).
+    if not page.locator("#mes-puzzles-import-panel").is_visible():
+        page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
+        page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
+    page.fill("#mes-puzzles-import-textarea", PGN_VOIR)
+    page.fill("#mes-puzzles-import-adversaire", ADV_VOIR)
+    page.locator('[data-action="mes_puzzles_importer"]').click()
+    page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
+    yield page
+
+    def _accepter(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter)
+    try:
+        _ouvrir_mes_puzzles(page)
+        page.select_option("#mes-puzzles-filtre-adversaire", ADV_VOIR)
+        page.wait_for_function(
+            "(n) => (_mpData.puzzles || []).some(p => p.adversaire === n)", arg=ADV_VOIR, timeout=5000,
+        )
+        page.locator("#mes-puzzles-liste button.btn-warning").first.click()
+        page.wait_for_function(
+            "(n) => !(_mpData.puzzles || []).some(p => p.adversaire === n)", arg=ADV_VOIR, timeout=5000,
+        )
+        page.select_option("#mes-puzzles-filtre-adversaire", "")
+    finally:
+        page.remove_listener("dialog", _accepter)
+
+
+def test_voir_meme_echiquier_panneau_sobre_et_retour_liste(_puzzle_voir):
+    page = _puzzle_voir
+    # #screen-mes-puzzles-jouer (écran de jeu de référence, même groupe
+    # "taille par défaut" — aucun override --bd-vh-offset/--bd-vw-offset)
+    # sert de référence : getComputedStyle résout toujours une propriété
+    # personnalisée via la cascade, même sur un élément masqué (display:none
+    # d'un ancêtre), donc pas besoin d'ouvrir cet écran pour le lire.
+    bd_size_jeu = page.evaluate(
+        "() => getComputedStyle(document.getElementById('mpj-board')).getPropertyValue('--bd-size').trim()"
+    )
+
+    page.locator("#mes-puzzles-liste button.btn-continuer").first.click()
+    page.wait_for_selector("#screen-mes-puzzles-voir", state="visible", timeout=5000)
+    assert not page.locator("#screen-mes-puzzles").is_visible()
+
+    # Même échiquier (groupe de sélecteurs CSS partagé, taille identique).
+    assert page.evaluate(
+        "() => document.getElementById('screen-mes-puzzles-voir').classList.contains('screen-board-layout')"
+    )
+    bd_size_voir = page.evaluate(
+        "() => getComputedStyle(document.getElementById('mpv-board')).getPropertyValue('--bd-size').trim()"
+    )
+    assert bd_size_voir == bd_size_jeu
+    assert page.locator("#mpv-board .square").count() == 64
+
+    # Panneau sobre : nom + adversaire + un seul bouton, jamais d'onglets.
+    assert page.locator("#mpv-nom").inner_text() != ""
+    assert ADV_VOIR in page.locator("#mpv-adversaire").inner_text()
+    assert page.locator("#screen-mes-puzzles-voir .color-btns").count() == 0
+    assert page.locator("#screen-mes-puzzles-voir button").count() == 1
+
+    page.locator("#screen-mes-puzzles-voir button").click()
+    page.wait_for_selector("#screen-mes-puzzles-voir", state="hidden", timeout=5000)
+    assert page.locator("#screen-mes-puzzles").is_visible()
+
+
+# ── Mesures d'écran — 5 résolutions × {fr, de} (issue #554) ───────────────
+# Même procédé que test_issue552_mes_puzzles_jouer_e2e.py (captures dans
+# /tmp, regardées après coup — voir le rapport de clôture).
+
+_RESOLUTIONS = [
+    (1298, 620),
+    (1366, 768),
+    (1805, 923),
+    (1912, 958),
+    (2490, 1290),
+]
+_VIEWPORT_DEFAUT = {"width": 1400, "height": 900}
+
+# Nom/adversaire volontairement longs (pire cas de texte pour le panneau de
+# "Voir", qui n'affiche que ces deux champs).
+ADV_MESURE_VOIR = "Adversaire à Mesurer 554 Assez Long"
+PGN_MESURE_VOIR = (
+    '[Event "Puzzle de mesure assez long pour tester le débordement"]\n'
+    '[White "Joueur Test"]\n'
+    f'[Black "{ADV_MESURE_VOIR}"]\n[SetUp "1"]\n'
+    '[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]\n\n1. e4 *\n'
+)
+
+
+def _sans_debordement_horizontal(page):
+    return page.evaluate(
+        "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"
+    )
+
+
+def _sans_defilement_vertical(page):
+    return page.evaluate(
+        "() => document.documentElement.scrollHeight <= document.documentElement.clientHeight + 1"
+    )
+
+
+def _dans_la_fenetre(page, selector, width, height):
+    box = page.locator(selector).bounding_box()
+    assert box is not None, f"{selector} introuvable ou invisible"
+    assert box["x"] >= -1 and box["y"] >= -1
+    assert box["x"] + box["width"] <= width + 1
+    assert box["y"] + box["height"] <= height + 1
+
+
+def _atteignable(page, selector):
+    loc = page.locator(selector)
+    loc.scroll_into_view_if_needed()
+    assert loc.is_visible(), f"{selector} introuvable ou invisible après défilement"
+
+
+@pytest.fixture
+def _viewport_restaure(page):
+    locale_initiale = page.evaluate("() => i18n.locale()")
+    yield page
+    _go_menu(page)
+    page.evaluate("(l) => i18n.load(l)", locale_initiale)
+    page.set_viewport_size(_VIEWPORT_DEFAUT)
+
+
+def _importer_puzzle_mesure(page):
+    _ouvrir_mes_puzzles(page)
+    if not page.locator("#mes-puzzles-import-panel").is_visible():
+        page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
+        page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
+    page.fill("#mes-puzzles-import-textarea", PGN_MESURE_VOIR)
+    page.fill("#mes-puzzles-import-adversaire", ADV_MESURE_VOIR)
+    page.locator('[data-action="mes_puzzles_importer"]').click()
+    page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
+
+
+def _supprimer_puzzle_mesure(page):
+    def _accepter(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter)
+    try:
+        _ouvrir_mes_puzzles(page)
+        page.select_option("#mes-puzzles-filtre-adversaire", ADV_MESURE_VOIR)
+        page.wait_for_function(
+            "(n) => (_mpData.puzzles || []).some(p => p.adversaire === n)",
+            arg=ADV_MESURE_VOIR, timeout=5000,
+        )
+        page.locator("#mes-puzzles-liste button.btn-warning").first.click()
+        page.wait_for_function(
+            "(n) => !(_mpData.puzzles || []).some(p => p.adversaire === n)",
+            arg=ADV_MESURE_VOIR, timeout=5000,
+        )
+        page.select_option("#mes-puzzles-filtre-adversaire", "")
+    finally:
+        page.remove_listener("dialog", _accepter)
+
+
+@pytest.mark.parametrize("langue", ["fr", "de"])
+@pytest.mark.parametrize("width,height", _RESOLUTIONS)
+def test_mesure_ecran_voir(_viewport_restaure, width, height, langue):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": width, "height": height})
+    page.evaluate("(l) => i18n.load(l)", langue)
+
+    _importer_puzzle_mesure(page)
+    try:
+        page.select_option("#mes-puzzles-filtre-adversaire", ADV_MESURE_VOIR)
+        page.wait_for_function(
+            "() => document.getElementById('mes-puzzles-liste').children.length === 1", timeout=5000,
+        )
+        page.locator("#mes-puzzles-liste button.btn-continuer").first.click()
+        page.wait_for_selector("#screen-mes-puzzles-voir", state="visible", timeout=5000)
+
+        page.screenshot(path=f"/tmp/alchess_issue554_voir_{width}x{height}_{langue}.png")
+
+        assert _sans_debordement_horizontal(page), (
+            f"Débordement horizontal (Voir) à {width}x{height} en {langue}"
+        )
+        assert _sans_defilement_vertical(page), (
+            f"Défilement vertical de la page requis (Voir) à {width}x{height} en {langue}"
+        )
+        _dans_la_fenetre(page, "#mpv-board", width, height)
+        _atteignable(page, "#screen-mes-puzzles-voir button")
+    finally:
+        page.locator("#screen-mes-puzzles-voir button").click()
+        page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+        _supprimer_puzzle_mesure(page)
+
+
+def _ouvrir_mp_edit_position(page):
+    _ouvrir_mes_puzzles(page)
+    page.locator('[data-action="mes_puzzles_ajouter"]').click()
+    page.wait_for_selector("#mp-edit-accueil", state="visible", timeout=5000)
+    page.locator("#mp-edit-accueil button").nth(1).click()
+    page.wait_for_selector("#mp-edit-import-panel", state="visible", timeout=5000)
+    page.fill(
+        "#mp-edit-import-textarea",
+        '[Event "Mesure 554"]\n[White "A"]\n[Black "B"]\n\n1. e4 e5 2. Nf3 Nc6 *\n',
+    )
+    page.locator("#mp-edit-import-panel .btn-reprendre").click()
+    page.wait_for_selector("#mp-edit-parties-liste .finale-np-partie-row", state="visible", timeout=5000)
+    page.locator("#mp-edit-parties-liste .finale-np-partie-row").nth(0).click()
+    page.wait_for_selector("#mp-edit-position-panel", state="visible", timeout=5000)
+
+
+@pytest.mark.parametrize("langue", ["fr", "de"])
+@pytest.mark.parametrize("width,height", _RESOLUTIONS)
+def test_mesure_ecran_edit_position(_viewport_restaure, width, height, langue):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": width, "height": height})
+    page.evaluate("(l) => i18n.load(l)", langue)
+
+    _ouvrir_mp_edit_position(page)
+    page.screenshot(path=f"/tmp/alchess_issue554_edit_position_{width}x{height}_{langue}.png")
+
+    assert _sans_debordement_horizontal(page), (
+        f"Débordement horizontal (édition, position) à {width}x{height} en {langue}"
+    )
+    assert _sans_defilement_vertical(page), (
+        f"Défilement vertical de la page requis (édition, position) à {width}x{height} en {langue}"
+    )
+    _dans_la_fenetre(page, "#mp-edit-board", width, height)
+    _atteignable(page, "#mp-edit-jouer-btn")
+
+
+@pytest.mark.parametrize("langue", ["fr", "de"])
+@pytest.mark.parametrize("width,height", _RESOLUTIONS)
+def test_mesure_ecran_edit_jouer(_viewport_restaure, width, height, langue):
+    page = _viewport_restaure
+    page.set_viewport_size({"width": width, "height": height})
+    page.evaluate("(l) => i18n.load(l)", langue)
+
+    _ouvrir_mp_edit_position(page)
+    page.locator("#mp-edit-jouer-btn").click()
+    page.wait_for_selector("#mp-edit-jouer-panel", state="visible", timeout=5000)
+    page.screenshot(path=f"/tmp/alchess_issue554_edit_jouer_{width}x{height}_{langue}.png")
+
+    assert _sans_debordement_horizontal(page), (
+        f"Débordement horizontal (édition, solution) à {width}x{height} en {langue}"
+    )
+    assert _sans_defilement_vertical(page), (
+        f"Défilement vertical de la page requis (édition, solution) à {width}x{height} en {langue}"
+    )
+    _dans_la_fenetre(page, "#mp-edit-jouer-board", width, height)
+    _atteignable(page, "#mp-edit-jouer-valider")

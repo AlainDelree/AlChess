@@ -76,11 +76,25 @@ def _go_menu(page):
 
 
 def _open_mes_puzzles(page):
+    """Menu → « Puzzles » (issue #554 : ouvre directement le dernier onglet
+    utilisé, jamais plus d'écran de choix intermédiaire) → onglet « Mes
+    puzzles » s'il n'est pas déjà celui ouvert (robuste à l'ordre des tests
+    de la session e2e partagée, qui peut avoir laissé l'onglet Lichess
+    comme « dernier utilisé »)."""
     _go_menu(page)
     page.locator('[data-mode="puzzles"]').click()
-    page.wait_for_selector("#screen-puzzles", state="visible", timeout=5000)
-    page.locator('[data-mode="mes_puzzles"]').click()
-    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+    # Jamais `wait_for_selector("#a, #b")` : un sélecteur combiné ne garde que
+    # le premier nœud rencontré dans l'ORDRE DU DOM (#screen-config-lichess-
+    # puzzle précède #screen-mes-puzzles dans index.html), pas forcément celui
+    # qui devient visible — on attend donc explicitement l'un OU l'autre.
+    page.wait_for_function(
+        "() => document.getElementById('screen-mes-puzzles')?.offsetParent "
+        "|| document.getElementById('screen-config-lichess-puzzle')?.offsetParent",
+        timeout=5000,
+    )
+    if not page.locator("#screen-mes-puzzles").is_visible():
+        page.locator('[data-mode="mes_puzzles"]').first.click()
+        page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
 
 
 def _importer_puzzle(page, pgn_texte, adversaire):
@@ -265,6 +279,25 @@ def test_coup_faux_repris_puis_continuer_et_reussir(_retour_menu_apres):
     assert page.locator("#mpj-explication").is_visible()
     assert page.locator("#mpj-lien").get_attribute("href") == "https://lichess.org/abcdef12"
     assert page.locator("#mpj-solution-nav").is_visible()
+
+
+# ── Réponse de l'adversaire surlignée (issue #554) ─────────────────────────
+
+def test_reponse_adverse_et_dernier_coup_surlignes(_retour_menu_apres):
+    """Après un coup correct mais non final, la réponse jouée automatiquement
+    par l'adversaire doit être surlignée (classes last-move-from/to, comme
+    sur l'écran des puzzles Lichess) — pas le coup d'Alain. Au coup final,
+    c'est le coup d'Alain lui-même (pas de réponse derrière) qui l'est."""
+    page = _retour_menu_apres
+    _lancer_session(page, adversaire=ADV_MESURE)
+
+    _jouer_coup(page, "e2e4")
+    page.wait_for_selector("#mpj-sq-4-6.last-move-from", timeout=5000)  # e7 (départ)
+    assert "last-move-to" in page.locator("#mpj-sq-4-4").get_attribute("class").split()  # e5 (arrivée)
+
+    _jouer_coup(page, "g1f3")
+    page.wait_for_selector("#mpj-sq-6-0.last-move-from", timeout=5000)  # g1 (départ)
+    assert "last-move-to" in page.locator("#mpj-sq-5-2").get_attribute("class").split()  # f3 (arrivée)
 
 
 # ── Mat immédiat accepté hors solution officielle ───────────────────────────

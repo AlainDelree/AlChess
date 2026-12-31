@@ -20,11 +20,19 @@ from nicsoft.modes.puzzles_perso import mes_puzzles_data, puzzles_import
 
 logger = logging.getLogger("MesPuzzles")
 
+# Id du puzzle affiché par l'écran « Voir » (issue #554) — mémoire PROCESS,
+# jamais persisté. Relu par le rafraîchissement de page (server.py, voir
+# voir_etat_ecran() ci-dessous) ; remis à None dès qu'on revient à la liste
+# (launch_mes_puzzles(), appelée par tout retour vers cet écran) pour que
+# revenir sur « Mes puzzles » retombe toujours sur la liste, jamais sur une
+# vue restée ouverte.
+_mpv_id: str | None = None
+
 
 def etat_ecran() -> dict:
-    """Liste complète (fen comprise — "voir la position" est purement
-    client, voir docstring de module) + adversaires connus (pour le
-    filtre) + indicateur de fichier abîmé (voir mes_puzzles_data)."""
+    """Liste complète (fen comprise — les filtres sont purement client,
+    voir docstring de module) + adversaires connus (pour le filtre) +
+    indicateur de fichier abîmé (voir mes_puzzles_data)."""
     return {
         "puzzles": mes_puzzles_data.lister(),
         "adversaires": mes_puzzles_data.lister_adversaires(),
@@ -32,10 +40,45 @@ def etat_ecran() -> dict:
     }
 
 
+def voir_etat_ecran() -> dict:
+    """État de l'écran « Voir » (issue #554) — relu FRAIS depuis la
+    bibliothèque à chaque appel (reconnexion/rafraîchissement de page
+    compris), jamais mémorisé à part."""
+    entree = mes_puzzles_data.get_by_id(_mpv_id or "")
+    if entree is None:
+        return {}
+    return {
+        "nom": entree.get("nom", ""),
+        "adversaire": entree.get("adversaire", ""),
+        "fen": entree.get("fen", ""),
+        "camp_alain": entree.get("camp_alain", "blancs"),
+    }
+
+
 def launch_mes_puzzles() -> None:
-    """Ouvre (ou réaffiche, ex. retour depuis le formulaire d'édition)
-    l'écran « Mes puzzles »."""
+    """Ouvre (ou réaffiche, ex. retour depuis le formulaire d'édition ou
+    depuis « Voir ») l'écran « Mes puzzles » — toujours la liste, jamais une
+    vue restée ouverte (voir _mpv_id ci-dessus)."""
+    global _mpv_id
+    _mpv_id = None
     set_app_state("mes_puzzles", etat_ecran())
+
+
+def mes_puzzles_voir(action: dict) -> None:
+    """« Voir » (issue #554) : échiquier en lecture seule, même panneau que
+    les écrans de jeu — `id` inconnu retombe simplement sur la liste."""
+    global _mpv_id
+    puzzle_id = (action or {}).get("id") or ""
+    if mes_puzzles_data.get_by_id(puzzle_id) is None:
+        launch_mes_puzzles()
+        return
+    _mpv_id = puzzle_id
+    set_app_state("mes_puzzles_voir", voir_etat_ecran())
+
+
+def mes_puzzles_voir_retour(action: dict | None = None) -> None:
+    """Seul bouton de l'écran « Voir » — retour à la liste."""
+    launch_mes_puzzles()
 
 
 def mes_puzzles_supprimer(action: dict) -> None:

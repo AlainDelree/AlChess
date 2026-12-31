@@ -28,15 +28,18 @@ function _applyLichessPuzzleBoardState() {
   if (hint) hint.classList.toggle("hidden", !needsBoard);
 }
 
-// Carte menu Puzzles (issue #543) — même règle que _applyLichessCardState()
-// (app_lichess.js) pour la carte Lichess : sans jeton Lichess enregistré, le
-// bouton se comporte exactement comme le bouton Parties en ligne (désactivé
-// + même infobulle, jamais dupliquée).
+// Onglet « Puzzles Lichess » (issue #543, onglets #554) — même règle que
+// _applyLichessCardState() (app_lichess.js) pour la carte Lichess : sans
+// jeton Lichess enregistré, l'onglet se comporte exactement comme le
+// bouton Parties en ligne (désactivé + même infobulle, jamais dupliquée).
+// Issue #554 : DEUX instances de cet onglet dans le DOM (celui de
+// #screen-mes-puzzles, qui y mène, et celui de #screen-config-lichess-
+// puzzle lui-même) — toutes deux grisées ensemble, jamais une seule.
 function _applyLichessPuzzleCardState() {
-  const btn = document.querySelector('.menu-btn-secondary[data-mode="lichess_puzzle"]');
-  if (!btn) return;
-  btn.disabled = !_lichessHasToken;
-  btn.title = _lichessHasToken ? "" : t("menu.lichess.requiert_jeton");
+  document.querySelectorAll(".puzzles-tab-lichess").forEach((btn) => {
+    btn.disabled = !_lichessHasToken;
+    btn.title = _lichessHasToken ? "" : t("menu.lichess.requiert_jeton");
+  });
 }
 
 // Réseau indisponible sur l'écran Puzzles (issue #543) — même mécanisme que

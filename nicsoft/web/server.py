@@ -698,6 +698,9 @@ def on_connect():
     elif _app_state == "mes_puzzles":
         from nicsoft.core.game_manager_modes import mes_puzzles
         emit("app_state", {"state": "mes_puzzles", **mes_puzzles.etat_ecran()})
+    elif _app_state == "mes_puzzles_voir":
+        from nicsoft.core.game_manager_modes import mes_puzzles
+        emit("app_state", {"state": "mes_puzzles_voir", **mes_puzzles.voir_etat_ecran()})
     elif _app_state == "mes_puzzles_edit":
         from nicsoft.core.game_manager_modes import mes_puzzles_edit
         emit("app_state", {"state": "mes_puzzles_edit", **mes_puzzles_edit.etat_ecran()})

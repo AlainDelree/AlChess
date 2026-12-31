@@ -26,7 +26,6 @@
 let _mpData        = null;   // dernier état reçu (app_state, state === "mes_puzzles")
 let _mpImportOuvert = false; // panneau d'import en lot — local, jamais transmis au serveur
 let _mpFiltreAdversaire = ""; // filtre courant (local, perdu au rechargement — simple)
-let _mpVoirBoardBuilt = null;
 
 function mesPuzzlesRender(data) {
   _mpData = data || {};
@@ -194,69 +193,40 @@ function mesPuzzlesSupprimer(id, nom) {
   sendAction({ type: "mes_puzzles_supprimer", id: id });
 }
 
-// ── « Voir » : mini échiquier en lecture seule, position déjà reçue avec
-// la liste (p.fen) — aucun aller-retour serveur. ────────────────────────
+// ── « Voir » (issue #554) : écran séparé (#screen-mes-puzzles-voir), même
+// échiquier/mise en page standard que les autres écrans de jeu — aller-
+// retour serveur (gm.mes_puzzles_voir), qui redonne nom/adversaire/fen/
+// camp_alain pour ce puzzle. ────────────────────────────────────────────
+
+let _mpvBoardBuilt = null; // dernière orientation construite (board reconstruit seulement si elle change)
 
 function mesPuzzlesVoir(id) {
-  const p = (_mpData.puzzles || []).find(x => x.id === id);
-  if (!p) return;
-  // Remplace tout le reste de l'écran (import/filtre/liste/boutons Ajouter
-  // et Importer, voir #mes-puzzles-main) plutôt que de s'ajouter en
-  // dessous (issue #551) — même filtre conservé, retrouvé tel quel par
-  // "Fermer" (mesPuzzlesVoirFermer), #mes-puzzles-main n'étant jamais
-  // re-rendu entre les deux.
-  const main = document.getElementById("mes-puzzles-main");
-  if (main) main.style.display = "none";
-  const panel = document.getElementById("mes-puzzles-voir-panel");
-  if (panel) panel.style.display = "block";
-  const titre = document.getElementById("mes-puzzles-voir-titre");
-  if (titre) titre.textContent = `${p.nom} — ${p.adversaire}`;
-  const flip = orientationIsFlipped(p.camp_alain === "noirs" ? "black" : "white");
-  _mpVoirBuildBoard(flip);
-  _mpVoirRenderBoard(p.fen);
+  sendAction({ type: "mes_puzzles_voir", id });
 }
 
-function mesPuzzlesVoirFermer() {
-  const panel = document.getElementById("mes-puzzles-voir-panel");
-  if (panel) panel.style.display = "none";
-  const main = document.getElementById("mes-puzzles-main");
-  if (main) main.style.display = "block";
-}
-
-function _mpVoirBuildBoard(flip) {
-  const board = document.getElementById("mes-puzzles-voir-board");
-  if (!board) return;
-  if (board.children.length && _mpVoirBoardBuilt === flip) return;
-  _mpVoirBoardBuilt = flip;
-  board.innerHTML = "";
-  _setCoordLabels(
-    document.getElementById("mes-puzzles-voir-coord-rank"),
-    document.getElementById("mes-puzzles-voir-coord-file"),
-    flip,
-  );
-  const rankOrder = flip ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
-  const fileOrder = flip ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
-  for (const rank of rankOrder) {
-    for (const file of fileOrder) {
-      const sq = document.createElement("div");
-      sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
-      sq.id = `mes-puzzles-voir-sq-${file}-${rank}`;
-      board.appendChild(sq);
-    }
+function mesPuzzlesVoirRender(data) {
+  const flip = orientationIsFlipped(data.camp_alain === "noirs" ? "black" : "white");
+  if (_mpvBoardBuilt !== flip) {
+    _mpvBoardBuilt = flip;
+    _buildBoardPosInit(flip, "mpv-board", "mpv");
+    _setCoordLabels(
+      document.getElementById("mpv-coord-rank"),
+      document.getElementById("mpv-coord-file"),
+      flip,
+    );
   }
-}
-
-function _mpVoirRenderBoard(fen) {
-  const grid = fenToBoard(fen);
+  const grid = fenToBoard(data.fen);
   for (let rank = 7; rank >= 0; rank--) {
     for (let file = 0; file < 8; file++) {
       const id = `${file}-${rank}`;
-      const sq = document.getElementById(`mes-puzzles-voir-sq-${id}`);
+      const sq = document.getElementById(`mpv-${id}`);
       if (!sq) continue;
       const piece = grid[id];
       sq.innerHTML = piece ? (PIECES[piece] || esc(piece)) : "";
     }
   }
+  document.getElementById("mpv-nom").textContent = data.nom || "";
+  document.getElementById("mpv-adversaire").textContent = t("mes_puzzles.jouer.adversaire", { nom: data.adversaire || "" });
 }
 
 // ── Import en lot (texte/fichier PGN) ───────────────────────────────────

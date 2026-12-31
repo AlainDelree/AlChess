@@ -50,6 +50,33 @@
        flex + titre + cette rangée ≈ 18.75rem mesurés à 1912×958/2490×1290/
        1366×768), sinon l'échiquier déborderait sous la fenêtre. */
     #screen-finale-np               { --bd-vh-offset: 18.75rem; }
+    /* #mp-edit-position-panel/#mp-edit-jouer-board-row (issue #554) : même
+       rangée titre+Retour (ouvertures-header) que #screen-finale-np
+       ci-dessus — jamais la GLOBALE seule, contrairement à #screen-pos-init
+       (voir cette variable, plus haut). #mp-edit-position-panel a en plus
+       le trait + bouton "Changer la position" SOUS l'échiquier (même ordre
+       de grandeur que la rangée "Placer les pièces/Importer un PGN" de
+       finale-np, même valeur reprise) ; #mp-edit-jouer-board-row a lui une
+       rangée de texte ("#mp-edit-jouer-trait") AU-DESSUS, un peu plus haute
+       qu'un simple texte de trait seul. */
+    #mp-edit-position-panel         { --bd-vh-offset: 18.75rem; }
+    #mp-edit-jouer-board-row        { --bd-vh-offset: 20rem; }
+    /* #mp-edit-position-panel .pos-init-panel (formulaire : nom, adversaire,
+       type, contexte, indice, explication, lien, solution, bouton Jouer…)
+       est bien plus haut que l'échiquier lui-même — même motif que
+       #screen-lichess-puzzle/#screen-mes-puzzles-jouer plus haut : défilement
+       INTERNE au panneau, jamais la PAGE. Contrairement à ces deux écrans
+       (5.75rem), #screen-mes-puzzles-edit n'est PAS lui-même en
+       flex:1/overflow:hidden (c'est une colonne scrollable ordinaire, voir
+       plus bas "#screen-mes-puzzles, #screen-mes-puzzles-edit") : la marge
+       doit donc couvrir EN PLUS sa propre rangée titre+Retour
+       (ouvertures-header), absente des deux autres écrans — valeur mesurée
+       (sans ce correctif : débordement vertical de la PAGE aux 5
+       résolutions demandées, même la plus grande). */
+    #mp-edit-position-panel .pos-init-panel {
+      max-height: calc(100vh - 13.5rem);
+      overflow-y: auto;
+    }
     /* #screen-finale-playing (issue #498, panneaux élargis par #501) : PAS
        d'override ici — colonne gauche (18rem) + colonne droite (23rem) +
        2 écarts fixes (1.75rem) + le padding du flex (47rem au total, voir
@@ -962,7 +989,8 @@
       color: #1a2a3a;
     }
 
-    #board, #rv-board, #board-pos-init, #board-lichess-wait-first-move, #board-lichess-puzzle, #retrans-board, #ex-board, #labo-board, #finale-board, #finale-np-board, #mpj-board {
+    #board, #rv-board, #board-pos-init, #board-lichess-wait-first-move, #board-lichess-puzzle, #retrans-board, #ex-board, #labo-board, #finale-board, #finale-np-board, #mpj-board,
+    #mpv-board, #mp-edit-board, #mp-edit-jouer-board {
       display: grid;
       grid-template-columns: repeat(8, 1fr);
       overflow: hidden;
@@ -1939,13 +1967,15 @@
 .finale-np-accueil { display: flex; gap: 1.25rem; flex-wrap: wrap; justify-content: center; }
 .finale-np-import-panel { width: 100%; max-width: 40rem; }
 
-/* « Puzzles »/« Mes puzzles » (issue #550) — même disposition colonne
-   centrée que #screen-finale-np ci-dessus, réutilisée telle quelle. Les
-   boutons d'en-tête (← Retour/Ajouter/Importer) viennent toujours AVANT
-   une éventuelle longue liste dans l'ordre du document : jamais besoin de
+/* « Mes puzzles » (issue #550) — même disposition colonne centrée que
+   #screen-finale-np ci-dessus, réutilisée telle quelle. Les boutons
+   d'en-tête (← Retour/Ajouter/Importer) viennent toujours AVANT une
+   éventuelle longue liste dans l'ordre du document : jamais besoin de
    défiler la page pour les atteindre, même à 1298×620 — seule la liste
-   elle-même défile (.mp-liste, en interne). */
-#screen-puzzles, #screen-mes-puzzles, #screen-mes-puzzles-edit {
+   elle-même défile (.mp-liste, en interne). Issue #554 : #screen-puzzles
+   (ancien écran de choix intermédiaire) retiré — les onglets Puzzles
+   Lichess/Mes puzzles remplacent son rôle. */
+#screen-mes-puzzles, #screen-mes-puzzles-edit {
   display: none;
   flex-direction: column;
   align-items: center;
@@ -2042,27 +2072,15 @@
 #finale-recette-jouer-panel .coord-rank { height: 20rem; }
 #finale-recette-jouer-panel .coord-file { width: 20rem; }
 
-/* « Mes puzzles » (issue #550) : liste/ajout/modification/import — hors
-   ligne, sans échiquier physique. Trois mini-échiquiers ("voir la
-   position", "poser/importer la position" dans le formulaire, "jouer les
-   coups" pour saisir la solution) à taille FIXE 20rem, même motif que
-   #pe-board/#finale-recette-board ci-dessus (mini-cartes dans un panneau
-   de contrôle, pas un écran de jeu — hors du groupe "taille identique",
-   --bd-size). */
-#mes-puzzles-voir-board, #mp-edit-board, #mp-edit-jouer-board {
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  width: 20rem;
-  height: 20rem;
-  border: 2px solid #0f3460;
-  border-radius: 0.25rem;
-  overflow: hidden;
-}
+/* « Mes puzzles » (issue #550, retaillé par #554) : les trois échiquiers
+   ("Voir", "poser/importer la position" et "jouer les coups" du
+   formulaire) rejoignent le groupe "taille identique" (--bd-size, voir
+   #mpv-board/#mp-edit-board/#mp-edit-jouer-board dans la liste générique
+   plus haut) — remplace l'ancienne taille FIXE 20rem (mini-carte dans un
+   panneau de contrôle). .coord-rank/.coord-file génériques (plus haut,
+   var(--bd-size)) s'appliquent donc désormais telles quelles, sans
+   override dédié. */
 #mp-edit-jouer-board .square { cursor: pointer; }
-#mes-puzzles-voir-panel .coord-rank, #mp-edit-position-panel .coord-rank,
-#mp-edit-jouer-panel .coord-rank { height: 20rem; }
-#mes-puzzles-voir-panel .coord-file, #mp-edit-position-panel .coord-file,
-#mp-edit-jouer-panel .coord-file { width: 20rem; }
 
 /* Liste des puzzles (issue #550, point « 60 puzzles ») : défilement
    INTERNE (même motif que .finale-np-parties-liste) — jamais la page

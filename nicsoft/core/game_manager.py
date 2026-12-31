@@ -41,6 +41,7 @@ from nicsoft.core.game_manager_modes.finale_np import (
 )
 from nicsoft.core.game_manager_modes.mes_puzzles import (
     launch_mes_puzzles, mes_puzzles_supprimer, mes_puzzles_import_texte,
+    mes_puzzles_voir, mes_puzzles_voir_retour,
 )
 from nicsoft.core.game_manager_modes.mes_puzzles_edit import (
     mes_puzzles_editer, mes_puzzles_edit_retour, mes_puzzles_edit_poser_fen,
@@ -70,6 +71,7 @@ __all__ = [
     "finale_np_enregistrer", "finale_np_tirage_maj", "finale_np_tirage_lancer",
     "finale_np_tirage_remettre_zero", "finale_np_tirage_annuler",
     "launch_mes_puzzles", "mes_puzzles_supprimer", "mes_puzzles_import_texte",
+    "mes_puzzles_voir", "mes_puzzles_voir_retour",
     "mes_puzzles_editer", "mes_puzzles_edit_retour", "mes_puzzles_edit_poser_fen",
     "mes_puzzles_edit_import_texte", "mes_puzzles_edit_choisir_partie", "mes_puzzles_edit_naviguer",
     "mes_puzzles_edit_solution_valider", "mes_puzzles_edit_solution_effacer", "mes_puzzles_edit_enregistrer",

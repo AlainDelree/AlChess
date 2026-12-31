@@ -63,6 +63,10 @@ def _etat_session_initial() -> dict:
         "index": 0,
         "fen_depart": None,     # FEN de départ du puzzle COURANT
         "fen": None,            # FEN courante (évolue coup après coup)
+        "last_move_uci": None,  # dernier coup APPLIQUÉ à "fen" (issue #554) — le
+                                 # coup d'Alain s'il termine le puzzle, sinon la
+                                 # réponse jouée automatiquement ; None tant
+                                 # qu'aucun coup n'a encore été joué.
         "solved_index": 0,      # position dans solution_uci du puzzle courant
         "outcome": None,        # None / "solved" / "failed" — voir docstring de module
         "termine": False,       # voir docstring de module
@@ -104,6 +108,7 @@ def _init_puzzle_etat_locked(puzzle: dict, *, reset_essai: bool) -> None:
     `reset_essai=True` pour un nouveau puzzle (lancement/« Puzzle suivant »)."""
     _mpj["fen_depart"] = puzzle["fen"]
     _mpj["fen"] = puzzle["fen"]
+    _mpj["last_move_uci"] = None
     _mpj["solved_index"] = 0
     _mpj["outcome"] = None
     _mpj["termine"] = False
@@ -157,6 +162,7 @@ def etat_ecran() -> dict:
             "contexte": puzzle.get("contexte") or "",
             "camp_alain": puzzle["camp_alain"],
             "fen": _mpj["fen"],
+            "last_move_uci": _mpj["last_move_uci"],
             "has_indice": bool(puzzle.get("indice")),
             "indice": puzzle.get("indice") if _mpj["indice_affiche"] else None,
             "termine": termine,
@@ -286,6 +292,7 @@ def mes_puzzles_jouer_coup(action: dict) -> None:
 
         if correct:
             _mpj["fen"] = board_after.fen()
+            _mpj["last_move_uci"] = move.uci()
             _mpj["solved_index"] = solved_index + 1
             if is_mate or _mpj["solved_index"] >= len(solution_uci):
                 # Solution entièrement trouvée — du premier coup, ou en
@@ -300,6 +307,12 @@ def mes_puzzles_jouer_coup(action: dict) -> None:
                     opponent_move = board_after.parse_uci(opponent_uci)
                     board_after.push(opponent_move)
                     _mpj["fen"] = board_after.fen()
+                    # Issue #554 : la réponse jouée automatiquement n'était
+                    # marquée nulle part sur l'échiquier — surlignée comme le
+                    # dernier coup (même convention que les puzzles Lichess),
+                    # donc le dernier coup APPLIQUÉ devient celui-ci, pas le
+                    # coup d'Alain qui le précède.
+                    _mpj["last_move_uci"] = opponent_uci
                     _mpj["solved_index"] += 1
                 except Exception as exc:
                     logger.warning("Mes puzzles : coup de solution illisible (%s) : %s", opponent_uci, exc)

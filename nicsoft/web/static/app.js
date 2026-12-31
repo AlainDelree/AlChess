@@ -205,10 +205,22 @@ document.addEventListener("click", (e) => {
     case "finale_np_tirage_remettre_zero":
       finaleNpTirageRemettreAZero();
       break;
+    // ── Écran « Puzzles » (onglets, issue #554) — ouverture depuis le menu
+    // principal (dernier onglet utilisé, localStorage — jamais d'écran de
+    // choix intermédiaire) et bascule d'un onglet à l'autre. Fonctions
+    // définies ici (jamais dans app_mes_puzzles.js/app_lichess_puzzles.js) :
+    // partagées par les deux onglets/écrans.
+    case "open_puzzles":
+      openPuzzlesMenu();
+      break;
+    case "puzzles_tab":
+      localStorage.setItem("niclink_puzzles_last_tab", el.dataset.mode);
+      sendAction({ type: "mode", value: el.dataset.mode });
+      break;
     // ── Écran « Mes puzzles » (issue #550) — fonctions dans
     // app_mes_puzzles.js, jamais ici (découpage par écran).
-    case "mes_puzzles_retour":
-      sendAction({ type: "mes_puzzles_retour" });
+    case "mes_puzzles_voir_retour":
+      sendAction({ type: "mes_puzzles_voir_retour" });
       break;
     case "mes_puzzles_ajouter":
       mesPuzzlesAjouter();
@@ -682,6 +694,18 @@ document.addEventListener("click", (e) => {
       break;
   }
 });
+
+// Bouton « Puzzles » du menu principal (issue #554) — ouvre directement
+// l'onglet le plus récemment utilisé (Puzzles Lichess/Mes puzzles, jamais
+// l'ancien écran de choix intermédiaire), "Mes puzzles" par défaut au
+// premier passage. Sans jeton Lichess, l'onglet Lichess est grisé comme
+// le bouton actuel (_lichessHasToken, app_lichess.js) : on ouvre alors
+// toujours "Mes puzzles", quel que soit le dernier onglet mémorisé.
+function openPuzzlesMenu() {
+  let target = localStorage.getItem("niclink_puzzles_last_tab") === "lichess_puzzle" ? "lichess_puzzle" : "mes_puzzles";
+  if (target === "lichess_puzzle" && !_lichessHasToken) target = "mes_puzzles";
+  sendAction({ type: "mode", value: target });
+}
 
 // Champ "temps restant" par coup de la retranscription (issue #428, point
 // 2) : même délégation que ci-dessus, mais sur "keydown"/"focusout" (pas
@@ -1783,17 +1807,20 @@ socket.on("app_state", (data) => {
   if (data.state === "finale_playing") finaleInitPlaying(data);
   if (data.state === "finale_np") finaleNpRender(data);
 
-  // « Puzzles »/« Mes puzzles » (issue #550) — écran de choix (Puzzles
-  // Lichess inchangé/Mes puzzles, nouveau), liste et formulaire d'ajout/
-  // modification, tous trois fonctionnant hors ligne.
-  const puzzlesChoixEl = document.getElementById("screen-puzzles");
-  if (puzzlesChoixEl) puzzlesChoixEl.style.display = data.state === "puzzles" ? "flex" : "none";
+  // « Mes puzzles » (issue #550, onglets #554) — liste et formulaire
+  // d'ajout/modification, fonctionnant hors ligne. Plus d'écran de choix
+  // intermédiaire (#screen-puzzles, retiré par #554) : l'onglet « Puzzles
+  // Lichess » de cet écran mène à #screen-config-lichess-puzzle (même paire
+  // d'onglets là-bas, voir app_lichess_puzzles.js).
   const mesPuzzlesEl = document.getElementById("screen-mes-puzzles");
   if (mesPuzzlesEl) mesPuzzlesEl.style.display = data.state === "mes_puzzles" ? "flex" : "none";
   const mesPuzzlesEditEl = document.getElementById("screen-mes-puzzles-edit");
   if (mesPuzzlesEditEl) mesPuzzlesEditEl.style.display = data.state === "mes_puzzles_edit" ? "flex" : "none";
+  const mesPuzzlesVoirEl = document.getElementById("screen-mes-puzzles-voir");
+  if (mesPuzzlesVoirEl) mesPuzzlesVoirEl.style.display = data.state === "mes_puzzles_voir" ? "flex" : "none";
   if (data.state === "mes_puzzles") mesPuzzlesRender(data);
   if (data.state === "mes_puzzles_edit") mesPuzzlesEditRender(data);
+  if (data.state === "mes_puzzles_voir") mesPuzzlesVoirRender(data);
 
   // Séance de jeu « Mes puzzles » (issue #552) — même principe que ci-dessus.
   const mesPuzzlesJouerEl = document.getElementById("screen-mes-puzzles-jouer");

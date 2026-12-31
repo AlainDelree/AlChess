@@ -711,18 +711,12 @@ def _handle_menu_action(action):
         gm.finale_np_tirage_remettre_zero(action)
     elif atype == "finale_np_tirage_annuler":
         gm.finale_np_tirage_annuler(action)
-    elif atype == "mode" and action.get("value") == "puzzles":
-        # Issue #550 : nouvel écran de choix « Puzzles » — toujours
-        # accessible (jamais grisé), contrairement à "lichess_puzzle"
-        # ci-dessous qui reste géré tel quel par l'écran "Puzzles Lichess"
-        # (inchangé, voir docs/contexte/mes_puzzles.md).
-        set_app_state("puzzles")
     elif atype == "mode" and action.get("value") == "mes_puzzles":
         gm.launch_mes_puzzles()
-    elif atype == "mes_puzzles_retour":
-        # Retour d'un niveau (écran de choix « Puzzles »), jamais "menu"
-        # directement — distinct de "back_menu", générique.
-        set_app_state("puzzles")
+    elif atype == "mes_puzzles_voir":
+        gm.mes_puzzles_voir(action)
+    elif atype == "mes_puzzles_voir_retour":
+        gm.mes_puzzles_voir_retour(action)
     elif atype == "mes_puzzles_supprimer":
         gm.mes_puzzles_supprimer(action)
     elif atype == "mes_puzzles_import_texte":

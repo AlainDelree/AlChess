@@ -189,9 +189,25 @@ def test_coup_complet_reussit_et_enregistre_essai(_mes_puzzles_jouer_isolee):
     assert etat["termine"] is True
     assert etat["reussi"] is True
     assert etat["solution_sans"] == ["e4", "e5", "Nf3"]
+    # Dernier coup joué (Nf3, d'Alain — il termine le puzzle, pas de réponse
+    # de l'adversaire derrière) : surligné comme sur l'écran Lichess (#554).
+    assert etat["last_move_uci"] == "g1f3"
     relue = data_mod.get_by_id(entree["id"])
     assert len(relue["essais"]) == 1
     assert relue["essais"][0]["reussi"] is True
+
+
+def test_coup_correct_non_final_surligne_la_reponse_adverse(_mes_puzzles_jouer_isolee):
+    """#554 : après un coup correct qui n'achève pas le puzzle, c'est la
+    réponse de l'adversaire jouée automatiquement qui doit être surlignée,
+    pas le coup d'Alain."""
+    backend = _mes_puzzles_jouer_isolee
+    _ajouter()
+    mpj_mod.mes_puzzles_jouer_lancer({})
+    mpj_mod.mes_puzzles_jouer_coup({"uci": "e2e4"})
+    etat = _dernier_etat(backend, "mes_puzzles_jouer")
+    assert etat["termine"] is False
+    assert etat["last_move_uci"] == "e7e5"
 
 
 def test_mat_immediat_accepte_hors_solution(_mes_puzzles_jouer_isolee):
@@ -205,6 +221,7 @@ def test_mat_immediat_accepte_hors_solution(_mes_puzzles_jouer_isolee):
     etat = _dernier_etat(backend, "mes_puzzles_jouer")
     assert etat["termine"] is True
     assert etat["reussi"] is True
+    assert etat["last_move_uci"] == "e1e8"
     relue = data_mod.get_by_id(entree["id"])
     assert relue["essais"][0]["reussi"] is True
 
@@ -310,6 +327,7 @@ def test_recommencer_rejoue_sans_recompter(_mes_puzzles_jouer_isolee):
     etat = _dernier_etat(backend, "mes_puzzles_jouer")
     assert etat["fen"] == FEN_DEPART
     assert etat["termine"] is False
+    assert etat["last_move_uci"] is None  # #554 : pas de coup à surligner après recommencer
     mpj_mod.mes_puzzles_jouer_coup({"uci": "d2d4"})  # raté une seconde fois
     relue = data_mod.get_by_id(entree["id"])
     assert len(relue["essais"]) == 1  # jamais un second essai

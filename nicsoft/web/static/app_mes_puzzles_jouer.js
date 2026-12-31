@@ -20,7 +20,7 @@
  * affichées ici.
  *
  * `socket`/`_chessInstance`/`esc`/`t`/`afficherToast`/`orientationIsFlipped`/
- * `fenToBoard`/`PIECES`/`_setCoordLabels`/`_algToCoord`/`_copyFenFallback`
+ * `fenToBoard`/`PIECES`/`_setCoordLabels`/`uciToCoords`/`_copyFenFallback`
  * sont déclarés dans app.js.
  */
 
@@ -45,7 +45,7 @@ function mesPuzzlesJouerRender(data) {
   _virtLegalDests = [];
 
   _mpjBuildBoard();
-  _mpjRenderBoard();
+  _mpjRenderBoard(undefined, _mpjData.last_move_uci);
 
   const termine = !!_mpjData.termine;
   // Une fois terminé, plus aucun coup n'a de sens (la navigation dans la
@@ -126,10 +126,16 @@ function _mpjBuildBoard() {
   }
 }
 
+// `uciOverride` (issue #554) : dernier coup appliqué (celui d'Alain s'il
+// termine le puzzle, sinon la réponse jouée automatiquement — voir
+// mes_puzzles_jouer.py::etat_ecran, champ "last_move_uci") — surligné
+// comme sur l'écran des puzzles Lichess (classes "last-move-from"/
+// "last-move-to", jamais ".finale-dernier-coup", propre aux Finales).
 function _mpjRenderBoard(fenOverride, uciOverride) {
   _mpjBuildBoard();
   const fen = fenOverride || _chessInstance.fen();
   const grid = fenToBoard(fen);
+  const [from, to] = uciToCoords(uciOverride || "");
   for (let rank = 7; rank >= 0; rank--) {
     for (let file = 0; file < 8; file++) {
       const id = `${file}-${rank}`;
@@ -138,14 +144,9 @@ function _mpjRenderBoard(fenOverride, uciOverride) {
       const piece = grid[id];
       sq.innerHTML = piece ? (PIECES[piece] || esc(piece)) : "";
       sq.className = `square ${(rank + file) % 2 === 1 ? "light" : "dark"}`;
+      if (from && id === from) sq.classList.add("last-move-from");
+      if (to   && id === to)   sq.classList.add("last-move-to");
     }
-  }
-  const uci = uciOverride || "";
-  if (uci.length >= 4) {
-    [_algToCoord(uci.slice(0, 2)), _algToCoord(uci.slice(2, 4))].forEach((coord) => {
-      const sq = document.getElementById(`mpj-sq-${coord}`);
-      if (sq) sq.classList.add("finale-dernier-coup");
-    });
   }
 }
 
