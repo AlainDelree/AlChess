@@ -3153,11 +3153,110 @@ def _open_mes_puzzles_onglets(page):
         )
         page.select_option("#mes-puzzles-filtre-adversaire", "")
 
+        # Panneau d'import laissé ouvert (jamais refermé après l'import ci-
+        # dessus) : _mpImportOuvert est un état JS local qui survit à la
+        # navigation entre écrans — le refermer ici pour que le scénario
+        # suivant qui réutilise ce même bouton (issue #552) retrouve un état
+        # de base propre, plutôt qu'un bouton qui referme au lieu d'ouvrir.
+        page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
+        page.wait_for_selector("#mes-puzzles-import-panel", state="hidden", timeout=5000)
+
         # État de base : n'y laisse aucun puzzle.
         page.locator("#mes-puzzles-liste button.btn-warning").first.click()
         page.wait_for_function("() => (_mpData.puzzles || []).length === 0", timeout=5000)
     finally:
         page.remove_listener("dialog", _accepter_dialogue)
+
+
+_MPJ_PGN = (
+    '[Event "Puzzle 459"]\n[White "Joueur 459"]\n[Black "Adversaire459"]\n[SetUp "1"]\n'
+    '[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]\n\n'
+    '{ Contexte. Indice : jouez au centre. }\n1. e4 { Explication. } *\n'
+)
+
+
+def _open_mes_puzzles_jouer(page):
+    """Menu → Puzzles → Mes puzzles, comme `_open_mes_puzzles` ci-dessus —
+    la séance de jeu elle-même (issue #552, `app_mes_puzzles_jouer.js`) est
+    ouverte par `_open_mes_puzzles_jouer_onglets`, pas ici (même convention
+    que les autres scénarios à onglets dédiés : `lichess_puzzle_summary`,
+    `lichess_puzzle_solution_nav`)."""
+    _open_mes_puzzles(page)
+
+
+def _open_mes_puzzles_jouer_onglets(page):
+    """Importe UN puzzle (texte collé), joue la séance de bout en bout
+    (coup faux repris/continuer à chercher, indice, voir la solution,
+    copier pour Claude, bilan de séance, copier le bilan, retour) — état de
+    base restauré à la fin (puzzle supprimé, aucun résidu), comme
+    `_open_mes_puzzles_onglets` ci-dessus."""
+    assert page.evaluate("() => (_mpData.puzzles || []).length") == 0
+
+    page.locator('[data-action="mes_puzzles_toggle_import"]').first.click()
+    page.wait_for_selector("#mes-puzzles-import-panel", state="visible", timeout=5000)
+    page.fill("#mes-puzzles-import-textarea", _MPJ_PGN)
+    page.fill("#mes-puzzles-import-adversaire", "Adversaire459")
+    page.locator('[data-action="mes_puzzles_importer"]').click()
+    page.wait_for_selector("#mes-puzzles-import-resultat", state="visible", timeout=5000)
+    assert "Adversaire459" in page.locator("#mes-puzzles-liste").inner_text()
+
+    page.select_option("#mes-puzzles-filtre-adversaire", "Adversaire459")
+    page.locator("#mes-puzzles-jouer-btn").click()
+    page.wait_for_selector("#screen-mes-puzzles-jouer", state="visible", timeout=5000)
+
+    # Indice (jamais compté comme un raté).
+    page.locator("#mpj-btn-indice").click()
+    page.wait_for_selector("#mpj-indice-texte", state="visible", timeout=5000)
+
+    # Coup faux (légal, pas la solution) — repris, aucune révélation.
+    page.locator("#mpj-sq-3-1").click()  # d2
+    page.locator("#mpj-sq-3-3").click()  # d4
+    page.wait_for_function(
+        "() => document.getElementById('toast').classList.contains('show')", timeout=5000,
+    )
+    assert not page.locator("#mpj-result").is_visible()
+
+    # Voir la solution — termine le puzzle (raté déjà acquis, inchangé).
+    page.locator("#mpj-btn-voir-solution").click()
+    page.wait_for_selector("#mpj-result", state="visible", timeout=5000)
+    page.wait_for_selector("#mpj-solution-nav", state="visible", timeout=5000)
+
+    # Copier pour Claude.
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.evaluate("() => navigator.clipboard.writeText('')")
+    page.locator('[onclick="mesPuzzlesJouerCopierPourClaude()"]').click()
+    page.wait_for_function(
+        "async () => (await navigator.clipboard.readText()).length > 0", timeout=5000,
+    )
+
+    # Recommencer (ne recompte pas), puis Puzzle suivant → bilan (un seul
+    # puzzle dans cette séance, donc le bouton affiche déjà "Voir le bilan").
+    page.locator("#mpj-btn-recommencer").click()
+    page.wait_for_function("() => _mpjData.termine === false", timeout=5000)
+    page.locator("#mpj-btn-voir-solution").click()
+    page.wait_for_selector("#mpj-result", state="visible", timeout=5000)
+    page.locator("#mpj-btn-suivant").click()
+    page.wait_for_selector("#screen-mes-puzzles-jouer-bilan", state="visible", timeout=5000)
+
+    # Copier le bilan, puis retour à la liste.
+    page.evaluate("() => navigator.clipboard.writeText('')")
+    page.locator('[onclick="mesPuzzlesJouerCopierBilan()"]').click()
+    page.wait_for_function(
+        "async () => (await navigator.clipboard.readText()).length > 0", timeout=5000,
+    )
+    page.locator('[onclick="mesPuzzlesJouerBilanRetour()"]').click()
+    page.wait_for_selector("#screen-mes-puzzles", state="visible", timeout=5000)
+
+    # État de base : n'y laisse aucun puzzle (un seul essai compté, raté).
+    def _accepter_dialogue(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter_dialogue)
+    try:
+        page.locator("#mes-puzzles-liste button.btn-warning").first.click()
+        page.wait_for_function("() => (_mpData.puzzles || []).length === 0", timeout=5000)
+    finally:
+        page.remove_listener("dialog", _accepter_dialogue)
+    page.select_option("#mes-puzzles-filtre-adversaire", "")
 
 
 # Scénarios couverts par ce test générique — ajouter une entrée ici à chaque
@@ -3181,6 +3280,7 @@ SCENARIOS = [
     ("finale_np", _open_finale_np, _open_finale_np_onglets),
     ("finale_np_tirage", _open_finale_np, _open_finale_np_tirage_onglets),
     ("mes_puzzles", _open_mes_puzzles, _open_mes_puzzles_onglets),
+    ("mes_puzzles_jouer", _open_mes_puzzles_jouer, _open_mes_puzzles_jouer_onglets),
 ]
 
 

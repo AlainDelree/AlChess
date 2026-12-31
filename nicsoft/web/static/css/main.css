@@ -962,7 +962,7 @@
       color: #1a2a3a;
     }
 
-    #board, #rv-board, #board-pos-init, #board-lichess-wait-first-move, #board-lichess-puzzle, #retrans-board, #ex-board, #labo-board, #finale-board, #finale-np-board {
+    #board, #rv-board, #board-pos-init, #board-lichess-wait-first-move, #board-lichess-puzzle, #retrans-board, #ex-board, #labo-board, #finale-board, #finale-np-board, #mpj-board {
       display: grid;
       grid-template-columns: repeat(8, 1fr);
       overflow: hidden;
@@ -1739,7 +1739,8 @@
    18.75+1.25+2.5 = 42.5rem) reste sous ce budget, donc l'échiquier ne
    change pas de taille (ni ne bouge) par cette issue, qu'elle soit vide
    (mode "Échiquier", aucun bloc Solution) ou pleine. */
-.lichess-puzzle-col-left {
+.lichess-puzzle-col-left,
+.mpj-col-left {
   display: flex; flex-direction: column; gap: 1rem;
   width: 18.75rem; flex-shrink: 0;
   max-height: calc(100vh - 5.75rem); overflow-y: auto;
@@ -1769,6 +1770,26 @@
 }
 .res-small #screen-lichess-puzzle .lichess-puzzle-col-left,
 .res-small #screen-lichess-puzzle .pos-init-panel {
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+}
+/* Écran « Mes puzzles » — séance de jeu (issue #552) : même disposition et
+   mêmes règles scopées que #screen-lichess-puzzle ci-dessus (colonne de
+   gauche + panneau de droite en défilement interne, res-small en colonne
+   unique) — jamais d'impact sur #screen-lichess-puzzle, chaque règle est
+   scopée à son seul id. */
+#screen-mes-puzzles-jouer .pos-init-panel {
+  max-height: calc(100vh - 5.75rem);
+  overflow-y: auto;
+}
+.res-small #screen-mes-puzzles-jouer {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  padding: 0.625rem !important;
+}
+.res-small #screen-mes-puzzles-jouer .mpj-col-left,
+.res-small #screen-mes-puzzles-jouer .pos-init-panel {
   width: 100%;
   max-height: none;
   overflow: visible;
@@ -2802,12 +2823,16 @@
    lui-même une `.card` (issue #549, même style que la carte "Résultats de
    la séance") — plus de marge/fond/bordure propres ici, seulement la
    disposition interne (rangée de boutons + liste). */
-.lichess-puzzle-solution-nav-controls { display: flex; align-items: center; gap: 0.375rem; margin: 0 0 0.5rem; }
+.lichess-puzzle-solution-nav-controls,
+.mpj-solution-nav-controls { display: flex; align-items: center; gap: 0.375rem; margin: 0 0 0.5rem; }
 /* Spécificité (id + classe) nécessaire pour l'emporter sur le
    `margin-bottom` de `.card h2` (titre normalement seul au-dessus de son
-   contenu) : ici le titre partage sa rangée avec les boutons. */
-#lichess-puzzle-solution-nav .lichess-puzzle-solution-nav-title { margin: 0 auto 0 0; }
-.lichess-puzzle-solution-nav-controls button { flex: 0 0 auto; width: auto; margin-bottom: 0; padding: 0.25rem 0.5rem; }
+   contenu) : ici le titre partage sa rangée avec les boutons. #mpj-solution-
+   nav (issue #552, "Mes puzzles") : même règle, sous son propre id. */
+#lichess-puzzle-solution-nav .lichess-puzzle-solution-nav-title,
+#mpj-solution-nav .lichess-puzzle-solution-nav-title { margin: 0 auto 0 0; }
+.lichess-puzzle-solution-nav-controls button,
+.mpj-solution-nav-controls button { flex: 0 0 auto; width: auto; margin-bottom: 0; padding: 0.25rem 0.5rem; }
 /* Issue #549 : la liste se présente comme une feuille de partie — un
    numéro de coup par ligne, 3 colonnes alignées (numéro/Blancs/Noirs),
    plutôt que le flux #547 ("1. e4 e5 2. Nf3 ..." sur une seule ligne,

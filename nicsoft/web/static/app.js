@@ -1795,6 +1795,14 @@ socket.on("app_state", (data) => {
   if (data.state === "mes_puzzles") mesPuzzlesRender(data);
   if (data.state === "mes_puzzles_edit") mesPuzzlesEditRender(data);
 
+  // Séance de jeu « Mes puzzles » (issue #552) — même principe que ci-dessus.
+  const mesPuzzlesJouerEl = document.getElementById("screen-mes-puzzles-jouer");
+  if (mesPuzzlesJouerEl) mesPuzzlesJouerEl.style.display = data.state === "mes_puzzles_jouer" ? "flex" : "none";
+  const mesPuzzlesJouerBilanEl = document.getElementById("screen-mes-puzzles-jouer-bilan");
+  if (mesPuzzlesJouerBilanEl) mesPuzzlesJouerBilanEl.style.display = data.state === "mes_puzzles_jouer_bilan" ? "flex" : "none";
+  if (data.state === "mes_puzzles_jouer") mesPuzzlesJouerRender(data);
+  if (data.state === "mes_puzzles_jouer_bilan") mesPuzzlesJouerRenderBilan(data);
+
   // Écran "Mes statistiques" (issue #442) : purement client, jamais
   // piloté par app_state — on le referme dès qu'on quitte Exercices pour
   // éviter qu'il reste affiché par-dessus un autre écran.
@@ -4067,6 +4075,21 @@ const _VIRT_BOARDS = {
     idPrefix:        "mp-edit-jouer-sq-",
     firstClickColor: () => _chessInstance.turn(),
     onMove:          (uci) => mesPuzzlesEditJouerHandleMove(uci),
+  },
+  // Issue #552 : écran de séance de jeu « Mes puzzles » — contrairement à
+  // "mp_jouer" ci-dessus (saisie de solution, Alain joue les deux camps en
+  // local), ici Alain ne joue QUE son propre camp (_mpjCampAlain,
+  // app_mes_puzzles_jouer.js — les réponses de l'autre camp sont jouées par
+  // le serveur) : la couleur autorisée au premier clic est la sienne, comme
+  // "finales"/"exercices", jamais celle au trait. "onMove" remet le coup à
+  // l'écran de jeu (sendAction, jamais socket.emit("virtual_move") : aucun
+  // thread/boucle de jeu ne consomme ce canal générique ici, voir
+  // mes_puzzles_jouer.py — entièrement synchrone).
+  mp_play: {
+    containerId:     "mpj-board",
+    idPrefix:        "mpj-sq-",
+    firstClickColor: () => _mpjCampAlain,
+    onMove:          (uci) => mesPuzzlesJouerHandleMove(uci),
   },
 };
 Object.values(_VIRT_BOARDS).forEach(cfg => { cfg.handler = _virtMakeSquareClickHandler(cfg); });

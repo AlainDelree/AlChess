@@ -471,6 +471,7 @@ def index():
         app_finales_js_version=_static_file_version("app_finales.js"),
         app_finale_np_js_version=_static_file_version("app_finale_np.js"),
         app_mes_puzzles_js_version=_static_file_version("app_mes_puzzles.js"),
+        app_mes_puzzles_jouer_js_version=_static_file_version("app_mes_puzzles_jouer.js"),
         i18n_js_version=_static_file_version("i18n.js"),
     )
 
@@ -700,6 +701,12 @@ def on_connect():
     elif _app_state == "mes_puzzles_edit":
         from nicsoft.core.game_manager_modes import mes_puzzles_edit
         emit("app_state", {"state": "mes_puzzles_edit", **mes_puzzles_edit.etat_ecran()})
+    elif _app_state == "mes_puzzles_jouer":
+        from nicsoft.core.game_manager_modes import mes_puzzles_jouer
+        emit("app_state", {"state": "mes_puzzles_jouer", **mes_puzzles_jouer.etat_ecran()})
+    elif _app_state == "mes_puzzles_jouer_bilan":
+        from nicsoft.core.game_manager_modes import mes_puzzles_jouer
+        emit("app_state", {"state": "mes_puzzles_jouer_bilan", **mes_puzzles_jouer.bilan_ecran()})
 
 
 # Délai avant fermeture après déconnexion de la DERNIÈRE page (secondes).
