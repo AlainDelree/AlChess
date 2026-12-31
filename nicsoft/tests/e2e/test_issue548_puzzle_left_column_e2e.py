@@ -133,7 +133,7 @@ def _terminer_avec_solution(page, moves, themes=None, fen_before=FEN_DEPART):
     })
     page.wait_for_selector("#lichess-puzzle-solution-nav", state="visible", timeout=5000)
     page.wait_for_function(
-        "(n) => document.querySelectorAll('#lichess-puzzle-solution-nav-list li').length === n",
+        "(n) => document.querySelectorAll('#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move').length === n",
         arg=len(moves), timeout=5000,
     )
 
@@ -180,11 +180,16 @@ def test_solution_et_resultats_partagent_la_colonne_de_gauche(_etat_restaure):
 def test_resultats_seul_si_solution_pas_encore_affichee(_etat_restaure):
     """Pendant la résolution (avant la fin du problème), la colonne de
     gauche ne contient que "Résultats de la séance" — le bloc Solution
-    reste masqué (fair-play, #546/#547 inchangés)."""
+    reste masqué (fair-play, #546/#547 inchangés). Depuis #549, le bloc
+    Solution est lui aussi une `.card` (titre `h2` propre) : le sélecteur
+    cible explicitement la carte "Résultats" (celle qui contient
+    #lichess-puzzle-series-strip) pour ne jamais matcher les deux."""
     page = _etat_restaure
     _ouvrir_probleme_virtuel(page, fen=FEN_APRES_PREMIER_COUP)
     assert not page.locator("#lichess-puzzle-solution-nav").is_visible()
-    assert page.locator(".lichess-puzzle-col-left .card h2").is_visible()
+    assert page.locator(
+        ".lichess-puzzle-col-left .card:has(#lichess-puzzle-series-strip) h2"
+    ).is_visible()
 
 
 # ── L'échiquier ne bouge ni ne rétrécit quand la solution apparaît/disparaît ─
@@ -262,7 +267,10 @@ def test_mesure_ecran_puzzle_termine_sans_defilement_page(_etat_restaure, width,
         "#board-lichess-puzzle",
         ".lichess-puzzle-solution-nav-controls",
         "#lichess-puzzle-solution-nav-list",
-        ".lichess-puzzle-col-left .card h2",
+        # Deux cartes/titres dans la colonne de gauche depuis #549 (bloc
+        # Solution devenu une `.card`) — sélecteur explicite pour ne pas
+        # matcher les deux à la fois (strict mode Playwright).
+        ".lichess-puzzle-col-left .card:has(#lichess-puzzle-series-strip) h2",
         "#lichess-puzzle-series-strip",
         "#lichess-puzzle-btn-next",
         "#screen-lichess-puzzle button[data-action='back_config_lichess']",

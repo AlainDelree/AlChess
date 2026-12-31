@@ -245,6 +245,10 @@ def test_entrainement_reussi_termine_sans_second_envoi_et_connait_la_solution(mo
     solution_list = _events_of(events, "lichess_puzzle_solution_list")[-1]
     assert [m["uci"] for m in solution_list["moves"]] == ["e2e4", "e7e5", "d1h5"]
     assert solution_list["fen_before"] == chess.Board().fen()
+    # Issue #549 : raté déjà acquis (self.outcome reste "failed" pour
+    # toujours, même résolu ensuite à l'entraînement) -> win=False, pour que
+    # la navigation s'ouvre au DÉBUT côté navigateur.
+    assert solution_list["win"] is False
 
     # Le dernier "lichess_puzzle_result" reflète la fin de l'entraînement :
     # plus rien à jouer (practice_active faux) ni à voir (solution déjà
@@ -275,6 +279,7 @@ def test_mat_alternatif_pendant_l_entrainement_connait_la_solution_officielle(mo
     # La solution navigable reste l'officielle — jamais le mat alternatif
     # réellement joué.
     assert [m["uci"] for m in solution_list["moves"]] == ["f2h4"]
+    assert solution_list["win"] is False  # mat trouvé pendant l'entraînement, raté déjà acquis
 
 
 def test_voir_la_solution_connait_aussi_la_solution_complete(monkeypatch, _no_real_history):
@@ -302,6 +307,7 @@ def test_voir_la_solution_connait_aussi_la_solution_complete(monkeypatch, _no_re
     solution_lists = _events_of(events, "lichess_puzzle_solution_list")
     assert len(solution_lists) == 1
     assert [m["uci"] for m in solution_lists[0]["moves"]] == ["e2e4"]
+    assert solution_lists[0]["win"] is False  # "Voir la solution" -> raté acquis
     # Une fois cliqué, plus aucune tentative virtuelle n'est acceptée.
     assert game._practice_active is False
 
@@ -362,6 +368,7 @@ def test_probleme_suivant_apres_voir_la_solution_toujours_honore(monkeypatch, _n
     solution_lists = _events_of(events, "lichess_puzzle_solution_list")
     assert len(solution_lists) == 1
     assert [m["uci"] for m in solution_lists[0]["moves"]] == ["e2e4", "e7e5", "d1h5"]
+    assert solution_lists[0]["win"] is False
 
 
 def test_victoire_du_premier_coup_connait_aussi_la_solution(monkeypatch, _no_real_history):
@@ -376,5 +383,8 @@ def test_victoire_du_premier_coup_connait_aussi_la_solution(monkeypatch, _no_rea
     solution_lists = _events_of(events, "lichess_puzzle_solution_list")
     assert len(solution_lists) == 1
     assert [m["uci"] for m in solution_lists[0]["moves"]] == ["e2e4"]
+    # Issue #549 : résolu du premier coup -> win=True, pour que la
+    # navigation s'ouvre sur le DERNIER coup côté navigateur.
+    assert solution_lists[0]["win"] is True
     last_result = _events_of(events, "lichess_puzzle_result")[-1]
     assert last_result["practice_active"] is False

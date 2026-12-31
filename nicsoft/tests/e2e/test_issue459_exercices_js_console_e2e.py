@@ -979,12 +979,13 @@ def _open_lichess_puzzle_solution_nav_onglets(page):
     })
     page.wait_for_selector("#lichess-puzzle-solution-nav", state="visible", timeout=5000)
     page.wait_for_function(
-        "() => document.querySelectorAll('#lichess-puzzle-solution-nav-list li').length === 2",
+        "() => document.querySelectorAll('#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move').length === 2",
         timeout=5000,
     )
 
-    # Début par défaut (issue #547 : position proposée à résoudre, aucun
-    # coup joué) : Début/Reculer grisés, Avancer/Fin actifs.
+    # Début par défaut (issue #547, cas raté réaffirmé par #549 : position
+    # proposée à résoudre, aucun coup joué) : Début/Reculer grisés,
+    # Avancer/Fin actifs.
     assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-start').disabled") is True
     assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-prev').disabled") is True
     assert page.evaluate("() => document.getElementById('lichess-puzzle-nav-next').disabled") is False
@@ -993,15 +994,15 @@ def _open_lichess_puzzle_solution_nav_onglets(page):
     # Flèche droite du clavier : avance d'un coup.
     page.keyboard.press("ArrowRight")
     page.wait_for_function(
-        "() => document.querySelectorAll('#lichess-puzzle-solution-nav-list li.selected').length === 1"
-        " && document.querySelectorAll('#lichess-puzzle-solution-nav-list li')[0]"
+        "() => document.querySelectorAll('#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move.selected').length === 1"
+        " && document.querySelectorAll('#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move')[0]"
         ".classList.contains('selected')",
         timeout=5000,
     )
 
     # Clic direct sur le 2e coup de la liste : Avancer/Fin grisés (fin
     # atteinte), Début/Reculer de nouveau actifs.
-    page.locator("#lichess-puzzle-solution-nav-list li").nth(1).click()
+    page.locator("#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move").nth(1).click()
     page.wait_for_function(
         "() => document.getElementById('lichess-puzzle-nav-end').disabled === true", timeout=5000,
     )

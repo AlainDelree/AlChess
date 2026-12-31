@@ -112,7 +112,7 @@ def _ouvrir_probleme_puis_solution(page, moves, fen_before=FEN_DEPART):
     })
     page.wait_for_selector("#lichess-puzzle-solution-nav", state="visible", timeout=5000)
     page.wait_for_function(
-        "(n) => document.querySelectorAll('#lichess-puzzle-solution-nav-list li').length === n",
+        "(n) => document.querySelectorAll('#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move').length === n",
         arg=len(moves), timeout=5000,
     )
 
@@ -120,18 +120,33 @@ def _ouvrir_probleme_puis_solution(page, moves, fen_before=FEN_DEPART):
 # ── Numérotation correcte quand les Noirs commencent ──────────────────────
 
 def test_numerotation_correcte_quand_les_noirs_commencent(at_menu):
+    """Depuis l'issue #549, la liste est une feuille de partie (3 colonnes
+    numéro/Blancs/Noirs, un numéro de coup par ligne) — la case Blancs de
+    la 1ère ligne montre "…" (pas un coup, jamais cliquable) plutôt que
+    l'ancien préfixe inline "1… f4+" sur un seul élément."""
     page = at_menu
     _ouvrir_probleme_puis_solution(page, _SOLUTION_NOIRS_COMMENCENT)
-    texte = page.locator("#lichess-puzzle-solution-nav-list").inner_text()
-    assert "1… f4+" in texte or "1...f4+" in texte or "1…f4+" in texte or "1… f4+" in texte
-    assert "2. Kf2" in texte
-    assert "1. Kf2" not in texte
+    nums = page.locator("#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-num").all_inner_texts()
+    assert nums == ["1.", "2."]
+    blancs = page.locator(
+        "#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-blank"
+    ).all_inner_texts()
+    assert blancs == ["…"]
+    noirs_1 = page.locator("#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move").nth(0)
+    blancs_2 = page.locator("#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move").nth(1)
+    noirs_2 = page.locator("#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move").nth(2)
+    assert noirs_1.inner_text() == "f4+"
+    assert blancs_2.inner_text() == "Kf2"
+    assert noirs_2.inner_text() == "Qh4+"
     _retour_menu(page)
 
 
 # ── La navigation s'ouvre toujours au DÉBUT ────────────────────────────────
 
-def test_navigation_ouvre_au_debut_avancer_et_fin_actifs(at_menu):
+def test_navigation_ouvre_au_debut_quand_le_probleme_est_rate(at_menu):
+    """Problème raté (y compris après "Voir la solution", ou réussi ensuite
+    à l'entraînement) : la navigation s'ouvre au DÉBUT pour parcourir toute
+    la solution — comportement inchangé depuis #547 (issue #549)."""
     page = at_menu
     _ouvrir_probleme_puis_solution(page, _LONGUE_SOLUTION_12_DEMI_COUPS)
 
@@ -139,9 +154,9 @@ def test_navigation_ouvre_au_debut_avancer_et_fin_actifs(at_menu):
     assert page.evaluate(
         "() => document.querySelectorAll('#board-lichess-puzzle .last-move-to').length"
     ) == 0
-    # Aucun élément de la liste n'est sélectionné.
+    # Aucune cellule de la liste n'est sélectionnée.
     assert page.evaluate(
-        "() => document.querySelectorAll('#lichess-puzzle-solution-nav-list li.selected').length"
+        "() => document.querySelectorAll('#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move.selected').length"
     ) == 0
     assert page.locator("#lichess-puzzle-nav-start").is_disabled()
     assert page.locator("#lichess-puzzle-nav-prev").is_disabled()
@@ -150,9 +165,11 @@ def test_navigation_ouvre_au_debut_avancer_et_fin_actifs(at_menu):
     _retour_menu(page)
 
 
-def test_navigation_ouvre_au_debut_aussi_apres_un_probleme_resolu(at_menu):
-    """Vaut aussi après un problème résolu du premier coup (jamais raté) —
-    pas seulement après un raté, voir le rapport de clôture."""
+def test_navigation_ouvre_sur_le_dernier_coup_quand_le_probleme_est_resolu(at_menu):
+    """Issue #549 : un problème RÉSOLU (du premier coup, jamais raté) ouvre
+    désormais sur le DERNIER coup de la solution — mis en évidence dans la
+    liste — plutôt qu'au début (comportement #547, réservé depuis cette
+    issue au cas raté ci-dessus). Reculer jusqu'au début reste possible."""
     page = at_menu
     _retour_menu(page)
     _declencher_evenement_socket_client(page, "app_state", {
@@ -168,15 +185,45 @@ def test_navigation_ouvre_au_debut_aussi_apres_un_probleme_resolu(at_menu):
         "can_view_solution": False, "practice_active": False,
     })
     _declencher_evenement_socket_client(page, "lichess_puzzle_solution_list", {
-        "fen_before": FEN_DEPART, "moves": [
+        "fen_before": FEN_DEPART, "win": True, "moves": [
             {"uci": "e2e4", "san": "e4", "color": "white", "fen": FEN_DEPART},
         ],
     })
     page.wait_for_selector("#lichess-puzzle-solution-nav", state="visible", timeout=5000)
     assert page.evaluate(
-        "() => document.querySelectorAll('#lichess-puzzle-solution-nav-list li.selected').length"
-    ) == 0
+        "() => document.querySelectorAll('#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move.selected').length"
+    ) == 1
+    assert page.locator("#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move").first.evaluate(
+        "el => el.classList.contains('selected')"
+    )
+    # Dernier coup : Avancer/Fin grisés, Début/Reculer actifs (recul possible).
+    assert not page.locator("#lichess-puzzle-nav-start").is_disabled()
+    assert not page.locator("#lichess-puzzle-nav-prev").is_disabled()
+    assert page.locator("#lichess-puzzle-nav-next").is_disabled()
+    assert page.locator("#lichess-puzzle-nav-end").is_disabled()
+    # Reculer jusqu'au début reste possible.
+    page.evaluate("() => _lichessPuzzleSolutionNavGoto(-1)")
     assert page.locator("#lichess-puzzle-nav-start").is_disabled()
+    _retour_menu(page)
+
+
+def test_reception_repetee_de_la_meme_solution_ne_fait_pas_sauter_la_position(at_menu):
+    """Issue #549 : si la liste de solution est reçue à nouveau pour le
+    MÊME problème (même contenu) pendant qu'Alain navigue dedans, la
+    position affichée ne doit jamais sauter — vérifié ici en rejouant un
+    coup puis en renvoyant exactement la même liste."""
+    page = at_menu
+    _ouvrir_probleme_puis_solution(page, _LONGUE_SOLUTION_12_DEMI_COUPS)
+    page.evaluate("() => _lichessPuzzleSolutionNavGoto(3)")
+    assert page.evaluate("() => _puzzleSolutionNavIdx") == 3
+
+    _declencher_evenement_socket_client(page, "lichess_puzzle_solution_list", {
+        "fen_before": FEN_DEPART, "win": False, "moves": _LONGUE_SOLUTION_12_DEMI_COUPS,
+    })
+    assert page.evaluate("() => _puzzleSolutionNavIdx") == 3
+    assert page.evaluate(
+        "() => document.querySelectorAll('#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move.selected').length"
+    ) == 1
     _retour_menu(page)
 
 

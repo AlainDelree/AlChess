@@ -1027,7 +1027,13 @@ class VirtualPuzzleGame(PuzzleGame):
         que ce soit au serveur — "la navigation ne fait que montrer". Jamais
         appelée avant que la suite ne soit VRAIMENT connue (voir les 3
         points d'appel : premier coup juste, entraînement réussi après un
-        raté, "Voir la solution")."""
+        raté, "Voir la solution").
+
+        `win` (issue #549) indique au navigateur la position à afficher par
+        défaut : problème résolu -> dernier coup (self.outcome ne change
+        plus après ce point) ; raté (y compris "Voir la solution" ou
+        résolu ensuite à l'entraînement, self.outcome reste "failed" pour
+        toujours) -> position de départ, pour parcourir toute la solution."""
         if self._solution_known_sent:
             return
         self._solution_known_sent = True
@@ -1048,6 +1054,7 @@ class VirtualPuzzleGame(PuzzleGame):
         send_event("lichess_puzzle_solution_list", {
             "fen_before": self._puzzle_start_fen,
             "moves": moves,
+            "win": self.outcome == "solved",
         })
 
     def _wait_post_result_decision(self) -> str:

@@ -276,8 +276,10 @@ def test_mat_alternatif_pendant_l_entrainement_puis_navigation(at_menu):
     })
     page.wait_for_selector("#lichess-puzzle-solution-nav", state="visible", timeout=5000)
     # La liste navigable reste l'officielle (Qh4#) — jamais le mat alternatif
-    # réellement joué (Qh2#).
-    assert page.locator("#lichess-puzzle-solution-nav-list li").inner_text() == "1. Qh4#"
+    # réellement joué (Qh2#). Feuille de partie (issue #549) : numéro et
+    # coup dans des cellules distinctes.
+    assert page.locator("#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-num").inner_text() == "1."
+    assert page.locator("#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move").inner_text() == "Qh4#"
     assert not page.locator("#lichess-puzzle-btn-solution").is_visible()
     _retour_menu(page)
 
@@ -347,7 +349,7 @@ def test_mesure_ecran_solution_longue_sans_defilement(_viewport_restaure, width,
     })
     page.wait_for_selector("#lichess-puzzle-solution-nav", state="visible", timeout=5000)
     page.wait_for_function(
-        "(n) => document.querySelectorAll('#lichess-puzzle-solution-nav-list li').length === n",
+        "(n) => document.querySelectorAll('#lichess-puzzle-solution-nav-list .lichess-puzzle-solution-move').length === n",
         arg=len(_LONGUE_SOLUTION_MOVES), timeout=5000,
     )
 
