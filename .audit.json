@@ -13,7 +13,11 @@
     "data/retranscription_en_cours.json",
     "data/pgn_library",
     "games",
-    "logs"
+    "logs",
+    "data/lichess_puzzle_history.jsonl",
+    "data/mes_lignes_sousgroupes.json",
+    "data/finales",
+    "data/mes_puzzles"
   ],
   "dossiers_depot": [
     "data/books",
