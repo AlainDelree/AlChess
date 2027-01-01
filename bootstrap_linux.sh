@@ -48,20 +48,27 @@ echo "Installation des dépendances..."
 "$INSTALL_DIR/venv/bin/pip" install --upgrade pip --quiet
 "$INSTALL_DIR/venv/bin/pip" install -r "$INSTALL_DIR/requirements.txt" --quiet
 
-# 4. Règles udev Chessnut (optionnel — demande sudo)
-UDEV_RULE='SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", MODE="0666", GROUP="plugdev", TAG+="uaccess"'
-UDEV_FILE="/etc/udev/rules.d/99-chessnut-alchess.rules"
+# 4. Règle udev Chessnut (usb + hidraw, accès utilisateur connecté via uaccess)
+UDEV_FILE="/etc/udev/rules.d/70-chessnut.rules"
+UDEV_EXAMPLE="$INSTALL_DIR/70-chessnut.rules.example"
+OLD_UDEV_FILES=(
+    "/etc/udev/rules.d/99-chessnut.rules"
+    "/etc/udev/rules.d/99-chessnut-alchess.rules"
+    "/etc/udev/rules.d/99-chessnutair.rules"
+)
 
 echo "Configuration du périphérique USB Chessnut..."
 if sudo -n true 2>/dev/null; then
-    echo "$UDEV_RULE" | sudo tee "$UDEV_FILE" > /dev/null
+    sudo rm -f "${OLD_UDEV_FILES[@]}"
+    sudo install -m 0644 "$UDEV_EXAMPLE" "$UDEV_FILE"
     sudo udevadm control --reload-rules
     sudo udevadm trigger
     echo "Règles udev configurées."
 else
     echo "AVERTISSEMENT : droits sudo requis pour la règle udev."
     echo "Exécutez manuellement :"
-    echo "  echo '$UDEV_RULE' | sudo tee $UDEV_FILE"
+    echo "  sudo rm -f ${OLD_UDEV_FILES[*]}"
+    echo "  sudo install -m 0644 $UDEV_EXAMPLE $UDEV_FILE"
     echo "  sudo udevadm control --reload-rules && sudo udevadm trigger"
 fi
 

@@ -105,34 +105,35 @@ pip install -r requirements.txt
 
 ## 4. Règles udev — Chessnut Air
 
-Créer le fichier de règles :
+Créer le fichier de règles (vendor-wide : couvre Air, Air Plus, Go... sans
+adaptation d'`idProduct`, et réserve l'accès à l'utilisateur connecté via
+`TAG+="uaccess"` — jamais `MODE="0666"`, qui ouvrirait l'échiquier à tous
+les comptes du PC) :
 
 ```bash
-echo 'ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2d80", ATTR{idProduct}=="8003", MODE="0666", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
-KERNEL=="hidraw*", ATTRS{idVendor}=="2d80", ATTRS{idProduct}=="8003", MODE="0666"' | sudo tee /etc/udev/rules.d/99-chessnut.rules
+echo 'ACTION=="add", SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", TAG+="uaccess", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2d80", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-chessnut.rules
 
 sudo udevadm control --reload-rules
+sudo udevadm trigger
 ```
 
 > ⚠️ **Important** : débrancher et rebrancher le Chessnut **après** avoir appliqué
 > les règles pour qu'elles prennent effet.
 
-> ℹ️ **Chessnut Air Plus** : même `idVendor` (`2d80`) mais `idProduct` différent
-> (`8202` au lieu de `8003`). Vérifier avec `lsusb` et adapter la valeur
-> `idProduct` dans la commande ci-dessus en conséquence.
-
-> ℹ️ **Chessnut Go** (modèle de voyage, ref CG100) : même `idVendor` (`2d80`)
-> mais `idProduct` différent (`8501` au lieu de `8003`). Vérifier avec
-> `lsusb` et adapter la valeur `idProduct` dans la commande ci-dessus en
-> conséquence.
+> ℹ️ **Chessnut Air Plus / Chessnut Go (CG100)** : la règle ci-dessus cible le
+> `idVendor` (`2d80`), commun à tous les modèles — aucune adaptation d'`idProduct`
+> n'est nécessaire ici (elle ne l'est que pour le quirk usbhid, section 4b, et
+> pour la reconnaissance logicielle d'un modèle non listé, section 4bis).
 
 > ⚠️ **Note sur hidraw** : sur certaines machines, le device `hidraw` du Chessnut
 > peut ne pas être couvert par la règle au premier branchement. Vérifier avec :
 > ```bash
 > ls -la /dev/hidraw*
 > ```
-> Tous doivent être `crw-rw-rw-`. Si l'un est `crw-------`, faire un
-> débranchement/rebranchement — la règle doit s'appliquer automatiquement.
+> Le `+` final (ex. `crw-------+`) indique l'ACL `uaccess` accordée à
+> l'utilisateur connecté — vérifier avec `getfacl /dev/hidrawX`. Si absent,
+> faire un débranchement/rebranchement — la règle doit s'appliquer automatiquement.
 
 ---
 
@@ -156,7 +157,7 @@ Puis redémarrer le PC et rebrancher le Chessnut. Vérifier :
 
 ```bash
 ls /sys/bus/hid/devices/ | grep 2D80   # doit afficher 0003:2D80:8003.XXXX
-ls -la /dev/hidraw*                    # doit montrer un hidraw avec crw-rw-rw-
+ls -la /dev/hidraw*                    # le `+` final indique l'ACL uaccess (ex. crw-------+)
 ```
 
 > ℹ️ Le quirk `0x40` force le kernel à traiter le Chessnut comme un device HID
@@ -228,8 +229,12 @@ PRODUCT_IDS = [0x8001, 0x8002, 0x8003, 0x8202, 0x8501, 0x85AB]
 
 ### Étape 3 (Linux uniquement) — Règle udev
 
+La règle vendor-wide de la section 4 (`/etc/udev/rules.d/70-chessnut.rules`,
+`TAG+="uaccess"` sans filtre `idProduct`) donne déjà l'accès à ce nouveau
+modèle. Ajouter quand même une ligne dédiée, pour la traçabilité :
+
 ```bash
-sudo tee -a /etc/udev/rules.d/99-chessnutair.rules <<EOF
+sudo tee -a /etc/udev/rules.d/70-chessnut.rules <<EOF
 SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", ATTRS{idProduct}=="XXXX", GROUP="plugdev", TAG+="uaccess"
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2d80", ATTRS{idProduct}=="XXXX", GROUP="plugdev", TAG+="uaccess"
 EOF
@@ -535,11 +540,11 @@ cmake .. && make -j4
 cp _niclink.cpython-312-x86_64-linux-gnu.so ~/NicLink/nicsoft/niclink/
 cd ~/NicLink
 
-# 5. Règle udev Chessnut Air
-# (idProduct 8003 = Chessnut Air ; 8202 = Chessnut Air Plus ; 8501 = Chessnut Go — adapter selon lsusb)
-echo 'ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2d80", ATTR{idProduct}=="8003", MODE="0666", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
-KERNEL=="hidraw*", ATTRS{idVendor}=="2d80", ATTRS{idProduct}=="8003", MODE="0666"' | sudo tee /etc/udev/rules.d/99-chessnut.rules
+# 5. Règle udev Chessnut (vendor-wide : Air, Air Plus, Go... ; accès uaccess, pas de MODE=0666)
+echo 'ACTION=="add", SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", TAG+="uaccess", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2d80", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-chessnut.rules
 sudo udevadm control --reload-rules
+sudo udevadm trigger
 # → débrancher/rebrancher le Chessnut
 
 # 6. Quirk usbhid (si Chessnut absent de /sys/bus/hid/devices/)

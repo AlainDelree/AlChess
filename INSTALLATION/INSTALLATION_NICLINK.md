@@ -68,13 +68,16 @@ pip install -r requirements.txt
 
 ## 4. Règles udev — Chessnut Air
 
-Créer le fichier de règles :
+Créer le fichier de règles (vendor-wide, accès réservé à l'utilisateur
+connecté via `TAG+="uaccess"` — jamais `MODE="0666"`, qui ouvrirait
+l'échiquier à tous les comptes du PC) :
 
 ```bash
-echo 'ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2d80", ATTR{idProduct}=="8003", MODE="0666", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
-KERNEL=="hidraw*", ATTRS{idVendor}=="2d80", ATTRS{idProduct}=="8003", MODE="0666"' | sudo tee /etc/udev/rules.d/99-chessnut.rules
+echo 'ACTION=="add", SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", TAG+="uaccess", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2d80", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-chessnut.rules
 
 sudo udevadm control --reload-rules
+sudo udevadm trigger
 ```
 
 > ⚠️ **Important** : débrancher et rebrancher le Chessnut **après** avoir appliqué
@@ -85,8 +88,9 @@ sudo udevadm control --reload-rules
 > ```bash
 > ls -la /dev/hidraw*
 > ```
-> Tous doivent être `crw-rw-rw-`. Si l'un est `crw-------`, faire un
-> débranchement/rebranchement — la règle doit s'appliquer automatiquement.
+> Le `+` final (ex. `crw-------+`) indique l'ACL `uaccess` accordée à
+> l'utilisateur connecté. Si absent, faire un débranchement/rebranchement —
+> la règle doit s'appliquer automatiquement.
 
 ---
 
@@ -343,10 +347,11 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 
-# 4. Règle udev Chessnut Air
-echo 'ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2d80", ATTR{idProduct}=="8003", MODE="0666", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
-KERNEL=="hidraw*", ATTRS{idVendor}=="2d80", ATTRS{idProduct}=="8003", MODE="0666"' | sudo tee /etc/udev/rules.d/99-chessnut.rules
+# 4. Règle udev Chessnut (vendor-wide, accès uaccess — pas de MODE=0666)
+echo 'ACTION=="add", SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", TAG+="uaccess", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2d80", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-chessnut.rules
 sudo udevadm control --reload-rules
+sudo udevadm trigger
 # → débrancher/rebrancher le Chessnut
 
 # 5. Sudoers ModemManager (remplacer NOM_UTILISATEUR)
