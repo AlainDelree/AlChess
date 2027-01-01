@@ -1,0 +1,6 @@
+# Chessnut — tous modèles (Air, Air Plus, Go, ...), identifiés par le vendor 2d80
+# Accès réservé à l'utilisateur physiquement connecté (TAG+="uaccess", via logind) —
+# numéroté sous 73 pour que 73-seat-late.rules applique le tag. Volontairement pas
+# de mode world-writable : cela ouvrirait l'échiquier à tous les comptes du PC.
+ACTION=="add", SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", TAG+="uaccess", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2d80", TAG+="uaccess"

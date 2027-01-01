@@ -20,10 +20,16 @@ C'est la cause principale des lenteurs de détection de coups observées par vag
 ### Commande
 
 ```bash
-echo 'ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2d80", ATTR{idProduct}=="8003", TEST=="power/autosuspend", ATTR{power/autosuspend}="-1"' | sudo tee /etc/udev/rules.d/99-chessnut.rules
+echo 'ACTION=="add", SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", TAG+="uaccess", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2d80", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-chessnut.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger
 ```
+
+> ℹ️ Cette règle couvre aussi l'accès USB/hidraw (`TAG+="uaccess"`, réservé à
+> l'utilisateur connecté — jamais `MODE="0666"`) : voir `INSTALLATION_ALCHESS.md`
+> section 4. Elle n'est plus filtrée par `idProduct` (vendor-wide, couvre Air,
+> Air Plus, Go...).
 
 Et pour appliquer immédiatement sans rebrancher l'échiquier :
 
@@ -47,7 +53,7 @@ cat /sys/bus/usb/devices/1-1.1/power/autosuspend
 ### Pour annuler
 
 ```bash
-sudo rm /etc/udev/rules.d/99-chessnut.rules
+sudo rm /etc/udev/rules.d/70-chessnut.rules
 sudo udevadm control --reload-rules
 ```
 
@@ -116,8 +122,9 @@ sudo rm /etc/sudoers.d/niclink-modemmanager
 ## Résumé — checklist sur un nouveau PC
 
 ```bash
-# 1. Règle autosuspend Chessnut Air
-echo 'ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2d80", ATTR{idProduct}=="8003", TEST=="power/autosuspend", ATTR{power/autosuspend}="-1"' | sudo tee /etc/udev/rules.d/99-chessnut.rules
+# 1. Règle udev Chessnut (usb + hidraw, uaccess + autosuspend)
+echo 'ACTION=="add", SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", TAG+="uaccess", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2d80", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-chessnut.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger
 
@@ -259,8 +266,9 @@ tail -50 ~/NicLink/logs/niclink.log
 ## Résumé — checklist complète sur un nouveau PC
 
 ```bash
-# 1. Règle autosuspend Chessnut Air
-echo 'ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2d80", ATTR{idProduct}=="8003", TEST=="power/autosuspend", ATTR{power/autosuspend}="-1"' | sudo tee /etc/udev/rules.d/99-chessnut.rules
+# 1. Règle udev Chessnut (usb + hidraw, uaccess + autosuspend)
+echo 'ACTION=="add", SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", TAG+="uaccess", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2d80", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-chessnut.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger
 

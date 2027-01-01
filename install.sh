@@ -107,19 +107,30 @@ done
 # ── 4. Règles udev (Chessnut — tous modèles) ─────────────────────────────────
 step "Règles udev (Chessnut — tous modèles)"
 
-UDEV_FILE="/etc/udev/rules.d/99-chessnut.rules"
-if [[ -f "$UDEV_FILE" ]] && grep -q "autosuspend" "$UDEV_FILE" && grep -q "2d80" "$UDEV_FILE" && ! grep -q "idProduct" "$UDEV_FILE"; then
-    ok "Règles udev déjà en place (vendor-wide)"
+UDEV_FILE="/etc/udev/rules.d/70-chessnut.rules"
+OLD_UDEV_FILES=(
+    "/etc/udev/rules.d/99-chessnut.rules"
+    "/etc/udev/rules.d/99-chessnut-alchess.rules"
+    "/etc/udev/rules.d/99-chessnutair.rules"
+)
+OLD_UDEV_PRESENT=0
+for f in "${OLD_UDEV_FILES[@]}"; do
+    [[ -e "$f" ]] && OLD_UDEV_PRESENT=1
+done
+
+if [[ -f "$UDEV_FILE" ]] && grep -q "uaccess" "$UDEV_FILE" && ! grep -q '0666' "$UDEV_FILE" && [[ "$OLD_UDEV_PRESENT" -eq 0 ]]; then
+    ok "Règles udev déjà en place (uaccess, vendor-wide)"
 else
-    if [[ -f "$UDEV_FILE" ]]; then
-        warn "Règles udev existantes obsolètes (filtrées par modèle) — mise à jour recommandée"
+    if [[ -f "$UDEV_FILE" ]] && grep -q '0666' "$UDEV_FILE"; then
+        warn "Règles udev existantes obsolètes (MODE=0666, accessible à tous les comptes) — mise à jour recommandée"
+    elif [[ "$OLD_UDEV_PRESENT" -eq 1 ]]; then
+        warn "Anciens fichiers de règles détectés (0666) — mise à jour recommandée"
     fi
     if ask_yn "Installer/mettre à jour les règles udev ? (sudo requis)"; then
-        sudo tee "$UDEV_FILE" > /dev/null << 'EOF'
-ACTION=="add", SUBSYSTEM=="usb", ATTRS{idVendor}=="2d80", MODE="0666", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
-KERNEL=="hidraw*", ATTRS{idVendor}=="2d80", MODE="0666"
-EOF
+        sudo rm -f "${OLD_UDEV_FILES[@]}"
+        sudo install -m 0644 "$REPO/70-chessnut.rules.example" "$UDEV_FILE"
         sudo udevadm control --reload-rules
+        sudo udevadm trigger
         ok "Règles udev installées"
         warn "Débranchez et rebranchez le Chessnut pour appliquer les règles"
     fi

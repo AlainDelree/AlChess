@@ -5,7 +5,7 @@ detect_chessnut.py — Détection automatique des modèles Chessnut non reconnus
 Énumère tous les appareils HID avec idVendor=2d80 (Chessnut).
 Pour chaque idProduct trouvé absent de PRODUCT_IDS dans hid_backend.py :
   - L'ajoute à la liste dans hid_backend.py (modification ciblée par regex)
-  - Sur Linux : ajoute la règle udev dans /etc/udev/rules.d/99-chessnutair.rules
+  - Sur Linux : ajoute la règle udev dans /etc/udev/rules.d/70-chessnut.rules
 
 Codes de sortie :
   0 = OK, rien à faire (tous les modèles branchés déjà connus, ou aucun échiquier branché)
@@ -29,7 +29,7 @@ VENDOR_ID = 0x2d80
 DEFAULT_HID_BACKEND = Path(__file__).parent.parent / "nicsoft" / "niclink" / "hid_backend.py"
 
 # Fichier de règles udev (Linux uniquement)
-UDEV_RULES_FILE = Path("/etc/udev/rules.d/99-chessnutair.rules")
+UDEV_RULES_FILE = Path("/etc/udev/rules.d/70-chessnut.rules")
 
 
 def lire_product_ids(hid_backend_path: Path) -> list[int]:
