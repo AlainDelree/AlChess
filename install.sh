@@ -165,10 +165,20 @@ else
     info "Permet à AlChess d'arrêter ModemManager sans mot de passe"
     info "(ModemManager interfère avec l'USB du Chessnut)"
     if ask_yn "Créer la règle sudoers ? (sudo requis)"; then
-        echo "${USER_NAME} ALL=(ALL) NOPASSWD: /bin/systemctl stop ModemManager, /bin/systemctl start ModemManager" \
-            | sudo tee "$SUDOERS_FILE" > /dev/null
-        sudo chmod 440 "$SUDOERS_FILE"
-        ok "Règle sudoers créée pour ${USER_NAME}"
+        if ! command -v visudo &>/dev/null; then
+            err "visudo introuvable — règle sudoers non installée (contrôle de syntaxe impossible)"
+        else
+            SUDOERS_TMP="$(mktemp)"
+            echo "${USER_NAME} ALL=(ALL) NOPASSWD: /bin/systemctl stop ModemManager, /bin/systemctl start ModemManager" \
+                > "$SUDOERS_TMP"
+            if visudo -c -f "$SUDOERS_TMP" &>/dev/null; then
+                sudo install -m 440 "$SUDOERS_TMP" "$SUDOERS_FILE"
+                ok "Règle sudoers créée pour ${USER_NAME}"
+            else
+                err "Règle sudoers invalide (visudo -c) — rien n'a été écrit dans /etc"
+            fi
+            rm -f "$SUDOERS_TMP"
+        fi
     fi
 fi
 
