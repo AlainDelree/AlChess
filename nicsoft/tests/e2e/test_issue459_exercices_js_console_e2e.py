@@ -2776,8 +2776,11 @@ def _open_finale_np_tirage_onglets(page):
     lancement — avec Stockfish uniquement (`ALCHESS_FINALES_FAKE_ENGINE=1`,
     posé par server_url pour toute la session e2e) : jamais la méthode
     « tables », qui interrogerait de vraies tables Syzygy locales. Puis les
-    actions en partie : « Autre position », « Réglages du tirage »,
-    « Enregistrer »."""
+    actions en partie : un coup joué, « Reprendre mon coup », un second
+    coup, « Autre position » (clôture l'entrée de bilan — issue #560),
+    « Réglages du tirage », « Enregistrer », puis le bilan de séance
+    (« Copier le bilan »/« Vider le bilan » sur l'écran « Nouvelle
+    position »)."""
     # 1. Panneau fermé par défaut, ouvert par le bouton dédié.
     assert page.evaluate(
         "() => document.getElementById('finale-np-tirage-panel').style.display"
@@ -2970,6 +2973,54 @@ def _open_finale_np_tirage_onglets(page):
         page.evaluate("() => (_finaleLastEtat.coups || []).length") == 0
     )
 
+    # 4c. Issue #560 : bilan de séance — un coup joué par Alain sur CETTE
+    #     position tirée (mémorisé par `_run_finale`), puis « Reprendre mon
+    #     coup » (capture un instantané/une variante et incrémente les
+    #     reprises), puis un second coup (qui devient la ligne principale
+    #     de l'entrée, clôturée plus bas par « Autre position »). Même
+    #     chemin qu'un vrai clic que le point 4 ci-dessus (`_chessInstance`/
+    #     `_algToCoord`/`#finale-sq-{case}`), jamais `virtual_move` direct.
+    coups_avant_bilan = page.evaluate(
+        "() => document.getElementById('finale-moves-list').children.length"
+    )
+    de1, vers1 = page.evaluate(
+        "() => { const m = _chessInstance.moves({verbose: true})[0]; "
+        "return [_algToCoord(m.from), _algToCoord(m.to)]; }"
+    )
+    page.locator(f"#finale-sq-{de1}").click()
+    page.locator(f"#finale-sq-{vers1}").click()
+    page.wait_for_function(
+        "(n) => document.getElementById('finale-moves-list').children.length > n",
+        arg=coups_avant_bilan, timeout=10000,
+    )
+    # Attend la fin de la réflexion de l'adversaire (faux moteur) avant de
+    # reprendre : « Reprendre mon coup » doit annuler le coup d'Alain ET sa
+    # réponse (un « coup complet », voir PartieFinale.reprendre_mon_coup).
+    page.wait_for_function(
+        "() => !document.getElementById('finale-reprendre-btn').disabled", timeout=10000,
+    )
+    page.locator("#finale-reprendre-btn").click()
+    page.wait_for_function(
+        "(n) => document.getElementById('finale-moves-list').children.length === n",
+        arg=coups_avant_bilan, timeout=10000,
+    )
+    # Second coup (pas forcément le même que le premier, peu importe pour ce
+    # scénario) — deviendra la ligne principale de l'entrée de bilan quand
+    # « Autre position » clôturera cette tentative (point 5 ci-dessous).
+    de2, vers2 = page.evaluate(
+        "() => { const m = _chessInstance.moves({verbose: true})[0]; "
+        "return [_algToCoord(m.from), _algToCoord(m.to)]; }"
+    )
+    page.locator(f"#finale-sq-{de2}").click()
+    page.locator(f"#finale-sq-{vers2}").click()
+    page.wait_for_function(
+        "(n) => document.getElementById('finale-moves-list').children.length > n",
+        arg=coups_avant_bilan, timeout=10000,
+    )
+    page.wait_for_function(
+        "() => !document.getElementById('finale-reprendre-btn').disabled", timeout=10000,
+    )
+
     # 5. « Autre position » : nouveau tirage SANS perdre l'écran (même
     #    réussite déterministe, point 14).
     # Issue #516, point 8 (instabilité #514) : le bouton est DÉJÀ actif
@@ -2986,12 +3037,28 @@ def _open_finale_np_tirage_onglets(page):
     # après cette attente, qui a déjà cessé de le consulter) — preuve
     # explicite qu'un évènement serveur est arrivé depuis le clic, combinée
     # à `!disabled` pour s'assurer que c'est bien celui de FIN de tirage.
+    #
+    # Issue #560, point 4c ci-dessus : au moins un coup joué par Alain sur
+    # CETTE position tirée (« étape en cours NON terminée ») — contrairement
+    # au reste de ce scénario (jamais aucun coup joué avant), ce clic passe
+    # donc par la confirmation native de `finaleTirageAutre()`
+    # (`_finaleEtapeEnCoursNonTerminee()`, app_finales.js) : sans écouteur
+    # "dialog", Playwright la rejette automatiquement, et `sendAction`
+    # n'est alors JAMAIS appelé (silencieux, aucune erreur JS) — seule
+    # cause du blocage observé ici avant ce correctif.
     page.evaluate("() => { window.__ap_etat_count = 0; socket.on('finale_etat', () => { window.__ap_etat_count++; }); }")
-    page.locator('#finale-tirage-autre-btn').click()
-    page.wait_for_function(
-        "() => window.__ap_etat_count >= 1 "
-        "&& !document.getElementById('finale-tirage-autre-btn').disabled", timeout=10000,
-    )
+
+    def _accepter_dialogue_autre_position(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter_dialogue_autre_position)
+    try:
+        page.locator('#finale-tirage-autre-btn').click()
+        page.wait_for_function(
+            "() => window.__ap_etat_count >= 1 "
+            "&& !document.getElementById('finale-tirage-autre-btn').disabled", timeout=10000,
+        )
+    finally:
+        page.remove_listener("dialog", _accepter_dialogue_autre_position)
     assert page.evaluate("() => document.getElementById('screen-finale-playing').style.display") != "none"
 
     # 5b. Issue #513, points 7/9 : le titre suit `data.tirage_resultat` et la
@@ -3045,6 +3112,49 @@ def _open_finale_np_tirage_onglets(page):
     assert page.evaluate(
         "() => document.getElementById('finale-np-tirage-panel').style.display"
     ) != "none"
+
+    # 8. Issue #560 : bilan de séance — l'entrée ouverte au point 4c (un
+    #    coup joué, une reprise, un second coup) a été clôturée par « Autre
+    #    position » (point 5) : une seule entrée dans le bilan, rangée
+    #    visible avec son compteur. « Copier le bilan » (presse-papiers
+    #    accordé comme ailleurs dans ce fichier, ex. test_issue408/412) puis
+    #    « Vider le bilan » (confirmation native, `window.confirm`).
+    page.wait_for_function(
+        "() => document.getElementById('finale-np-bilan-row').style.display === 'flex'",
+        timeout=5000,
+    )
+    texte_bilan_1 = page.evaluate(
+        "() => document.getElementById('finale-np-bilan-copier-texte').textContent"
+    )
+    assert texte_bilan_1 == page.evaluate("(n) => t('finales.np.bilan.copier_btn', {n: n})", 1)
+
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.evaluate("() => navigator.clipboard.writeText('')")
+    page.locator("#finale-np-bilan-copier-btn").click()
+    page.wait_for_function(
+        "async () => (await navigator.clipboard.readText()).length > 0", timeout=5000,
+    )
+    pgn_bilan = page.evaluate("() => navigator.clipboard.readText()")
+    assert "[Methode " in pgn_bilan and "[Issue " in pgn_bilan, pgn_bilan
+    assert page.evaluate("() => document.getElementById('toast').classList.contains('show')")
+    assert page.evaluate("() => t('finales.np.bilan.copie')") in page.evaluate(
+        "() => document.getElementById('toast').textContent"
+    )
+
+    def _accepter_dialogue_bilan(dialog):
+        dialog.accept()
+    page.on("dialog", _accepter_dialogue_bilan)
+    try:
+        page.locator('[onclick="finaleNpViderBilan()"]').click()
+        page.wait_for_function(
+            "() => document.getElementById('finale-np-bilan-row').style.display === 'none'",
+            timeout=5000,
+        )
+    finally:
+        page.remove_listener("dialog", _accepter_dialogue_bilan)
+    assert page.evaluate("() => t('finales.np.bilan.vide')") in page.evaluate(
+        "() => document.getElementById('toast').textContent"
+    )
 
 
 def _open_mes_puzzles(page):

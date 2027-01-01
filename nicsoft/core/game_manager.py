@@ -32,6 +32,7 @@ from nicsoft.core.game_manager_modes.finales import (
     launch_finales_menu, launch_finale, finale_renommer, finale_supprimer,
     finale_recettes_ouvrir, finale_recette_ajouter, finale_recette_supprimer,
     finale_enregistrer_toggle, finale_enregistrer_dossier,
+    finale_bilan_copier, finale_bilan_vider,
 )
 from nicsoft.core.game_manager_modes.finale_np import (
     launch_finale_np, finale_np_poser_fen, finale_np_set_camp_alain, finale_np_set_trait,
@@ -67,6 +68,7 @@ __all__ = [
     "launch_finales_menu", "launch_finale", "finale_renommer", "finale_supprimer",
     "finale_recettes_ouvrir", "finale_recette_ajouter", "finale_recette_supprimer",
     "finale_enregistrer_toggle", "finale_enregistrer_dossier",
+    "finale_bilan_copier", "finale_bilan_vider",
     "launch_finale_np", "finale_np_poser_fen", "finale_np_set_camp_alain", "finale_np_set_trait",
     "finale_np_import_texte", "finale_np_choisir_partie", "finale_np_naviguer", "finale_np_jouer",
     "finale_np_enregistrer", "finale_np_tirage_maj", "finale_np_tirage_lancer",

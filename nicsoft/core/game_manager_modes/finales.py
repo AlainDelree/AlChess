@@ -1611,6 +1611,11 @@ def _lancer_tirage_autre(ctx: dict) -> None:
     resultat_coord = ctx["resultat_coord"]
     back_requested = ctx["back_requested"]
     vb = ctx["vb"]
+    # Issue #560 : ABSENT des `ctx` construits à la main par les tests de
+    # câblage existants antérieurs à cette issue — None se comporte comme
+    # "aucun verdict calculable", jamais une KeyError ici (même garde que
+    # "generation"/"resultat_coord" dans _handle_finale_action).
+    resultat_evaluer_fn = ctx.get("resultat_evaluer_fn")
 
     with partie_lock:
         if session.get("tirage_en_cours"):
@@ -1713,6 +1718,11 @@ def _lancer_tirage_autre(ctx: dict) -> None:
                 etat_err = _etat_unifie(session, lignes_demo, ligne_pref)
                 send_event("finale_etat", {**etat_err, "reflexion": False, "tirage_en_cours": False})
                 return
+            # Issue #560 : clôt le bilan de la tentative abandonnée AVANT
+            # toute mutation de `entree`/`session["partie"]` (lit donc
+            # encore l'ancienne position) — aucun effet si Alain n'y a
+            # jamais joué le moindre coup.
+            _bilan_finaliser(session, entree, resultat_evaluer_fn)
             entree["fen"] = resultat["fen"]
             entree["camp_alain"] = resultat["camp_alain"]
             entree["tirage_resultat"] = resultat.get("resultat")
@@ -1730,6 +1740,9 @@ def _lancer_tirage_autre(ctx: dict) -> None:
             session["demo"] = None
             session["repetition"] = None
             session["etape"] = ETAPE_PARTIE_LIBRE
+            # Issue #560 : suivi du bilan reparti à zéro pour CETTE toute
+            # nouvelle position (voir _bilan_nouvelle_entree).
+            _bilan_nouvelle_entree(session)
             etat = _etat_unifie(session, lignes_demo, ligne_pref)
         send_event("finale_etat", {**etat, "reflexion": False, "tirage_en_cours": False})
         indice.notifier(session["partie"], partie_lock)
@@ -1899,6 +1912,254 @@ def _construire_pgn_copie(session: dict, titre: str, date_str: str | None = None
     return game_to_pgn_string(game)
 
 
+# ── Issue #560 : bilan de séance des positions TIRÉES ("Nouvelle position",
+# « Tirer au hasard » SEULEMENT — jamais une finale de bibliothèque ni une
+# position posée/importée), jouées en PARTIE LIBRE ─────────────────────────
+#
+# État PROCESS seul (jamais sur disque, jamais dans config.json) : une
+# entrée par position RÉELLEMENT jouée (Alain y a joué au moins un coup,
+# même si tout a ensuite été repris), accumulée d'« Autre position » en
+# « Autre position » (_lancer_tirage_autre ci-dessous) et à la fin de la
+# session (_run_finale — retour au menu/« Choisir une autre finale »/
+# « Réglages du tirage ») — survit donc au retour au menu, à un nouveau
+# tirage et à un rechargement de page (RAM du process, jamais un simple
+# "finale_etat" mémorisé), disparaît à la fermeture d'AlChess. Vidée
+# SEULEMENT par finale_bilan_vider() (bouton dédié, confirmation côté écran).
+_bilan: list[dict] = []
+
+
+def _bilan_variantes(moves_principal: list[str], snapshots: list[list[str]]) -> list[tuple[int, list[str]]]:
+    """Calcule les variantes PGN (issue #560, point 2) à partir des
+    instantanés de coups (UCI, depuis la position de départ de CETTE
+    tentative) pris juste AVANT chaque « Reprendre mon coup »/« Recommencer
+    l'étape » (voir _handle_finale_action ci-dessous) — comparés à la ligne
+    PRINCIPALE (`moves_principal`, celle qui a terminé la finale, ou la
+    dernière jouée). Un instantané qui s'avère être un pur préfixe de la
+    ligne principale (Alain a rejoué EXACTEMENT la même suite après avoir
+    repris) n'apporte rien de nouveau, jamais gardé. Retourne une liste de
+    (index de divergence, coups UCI à partir de cet index) dédoublonnée :
+    un instantané inclus dans un autre (même point de divergence, suite plus
+    courte mais identique au début) ne garde que le plus long ; deux
+    instantanés strictement identiques ne comptent qu'une fois."""
+    brutes: list[tuple[int, list[str]]] = []
+    for snap in snapshots:
+        d = 0
+        while d < len(snap) and d < len(moves_principal) and snap[d] == moves_principal[d]:
+            d += 1
+        if d >= len(snap):
+            continue  # entièrement un préfixe de la ligne principale
+        brutes.append((d, snap[d:]))
+    uniques: list[tuple[int, list[str]]] = []
+    for d, tail in sorted(brutes, key=lambda v: (v[0], -len(v[1]))):
+        if any(d2 == d and tail2[:len(tail)] == tail for d2, tail2 in uniques):
+            continue
+        uniques.append((d, tail))
+    return uniques
+
+
+def _bilan_nouvelle_entree(session: dict) -> None:
+    """Réinitialise le suivi du bilan (issue #560) pour une toute NOUVELLE
+    position — appelé au lancement d'une session (_run_finale) ET juste
+    après chaque « Autre position » réussie (_lancer_tirage_autre), jamais
+    ailleurs. Sans effet pour une finale de bibliothèque/posée/importée
+    (_bilan_finaliser les ignore de toute façon), mais initialiser ces
+    clés ici, toujours, évite tout KeyError si _handle_finale_action les lit
+    avant le premier coup d'Alain."""
+    session["bilan_a_joue"] = False
+    session["bilan_reprises"] = 0
+    session["bilan_snapshots"] = []
+
+
+def _bilan_calculer_verdict_async(entry: dict, fen: str, camp_alain_str: str, resultat_evaluer_fn) -> None:
+    """Calcule le verdict d'une entrée de bilan déjà ajoutée à `_bilan`
+    (issue #560) — en ARRIÈRE-PLAN, jamais sous `partie_lock` : une vraie
+    table Lichess/un vrai Stockfish peuvent prendre plusieurs secondes
+    (réseau), ce qui bloquerait sinon « Autre position »/la fin de session
+    (voir _bilan_finaliser, appelé LUI sous le verrou). `entry` est le MÊME
+    dict déjà présent dans `_bilan` : le muter ici suffit, jamais besoin de
+    le retrouver par recherche."""
+    try:
+        verdict = finale_verdict_estime.verdict_estime_pour_alain(fen, camp_alain_str, resultat_evaluer_fn)
+    except Exception:
+        logger.warning("[FINALES] Verdict du bilan indisponible", exc_info=True)
+        verdict = None
+    entry["verdict"] = verdict
+
+
+def _bilan_finaliser(session: dict, entree: dict, resultat_evaluer_fn) -> None:
+    """Clôt l'entrée de bilan (issue #560) en cours pour une position TIRÉE
+    (`entree["origine"] == "tirage"`) jouée en partie libre — ignore
+    silencieusement toute autre origine (bibliothèque, posée, importée) ou
+    une position où Alain n'a JAMAIS joué le moindre coup
+    (`session["bilan_a_joue"]`, jamais déduit de `coups_alain_joues`, qui
+    peut être revenu à 0 après des reprises). À appeler SOUS `partie_lock`
+    déjà tenu par l'appelant, AVANT toute mutation de `entree`/
+    `session["partie"]` (voir _lancer_tirage_autre/_run_finale).
+
+    Le verdict de la DERNIÈRE position est TOUJOURS recalculé — même si
+    « Montrer le résultat » était décochée pendant la partie (point 3 de
+    l'issue : « L'objectif et les verdicts figurent dans le bilan même si
+    "Montrer le résultat" est décochée ») : jamais le dernier verdict
+    envoyé à l'écran par _ResultatActuelCoordinator, qui lui ne calcule
+    RIEN dans ce cas. Ce calcul peut interroger une vraie table Lichess
+    (réseau) : l'entrée est ajoutée tout de suite avec `verdict=None`, puis
+    complétée par un fil séparé (_bilan_calculer_verdict_async) UNE FOIS
+    CETTE fonction revenue — jamais pendant qu'elle tient encore le verrou
+    (sans quoi « Autre position » resterait bloqué plusieurs secondes à
+    chaque fois qu'Alain a joué un coup, voir son appelant)."""
+    if entree.get("origine") != "tirage" or not session.get("bilan_a_joue"):
+        return
+    partie = session.get("partie")
+    if partie is None:
+        return
+    moves_principal = [m.uci() for m in partie.board.move_stack]
+    variantes = _bilan_variantes(moves_principal, session.get("bilan_snapshots") or [])
+    fin = partie.fin
+    camp_alain_str = camp_vers_str(partie.camp_alain)
+    if fin is not None and fin.get("raison") in _RAISONS_FIN_REELLES:
+        gagnant = fin.get("gagnant")
+        if gagnant is None:
+            issue = "nulle"
+        elif gagnant == camp_alain_str:
+            issue = "gagnee"
+        else:
+            issue = "perdue"
+    else:
+        issue = "inachevee"
+    entry = {
+        "fen_depart": partie.fen_depart,
+        "camp_alain": camp_alain_str,
+        "tirage_methode": entree.get("tirage_methode"),
+        "tirage_objectif": entree.get("tirage_resultat"),
+        "issue": issue,
+        "verdict": None,
+        "reprises": session.get("bilan_reprises", 0),
+        "moves": moves_principal,
+        "variantes": variantes,
+    }
+    _bilan.append(entry)
+    fen_actuelle = partie.board.fen()
+    threading.Thread(
+        target=_bilan_calculer_verdict_async, args=(entry, fen_actuelle, camp_alain_str, resultat_evaluer_fn),
+        daemon=True, name="finale_bilan_verdict_worker",
+    ).start()
+
+
+_VERDICT_LABEL_FR = {
+    "gagnant": "gagnante", "perdant": "perdante", "nulle": "nulle", "equilibre": "équilibrée",
+}
+
+
+def _verdict_texte_bilan(verdict: dict | None) -> str:
+    """Texte FRANÇAIS du verdict pour le bilan copié (issue #560, point 3)
+    — même choix que `_RAISON_COUP_DU_FR` ci-dessus : donnée exportée, pas
+    un libellé d'interface, donc hors règle i18n (voir sa docstring)."""
+    if not verdict or not verdict.get("resultat"):
+        return "inconnu"
+    base = _VERDICT_LABEL_FR.get(verdict["resultat"], verdict["resultat"])
+    return f"estimation {base}" if verdict.get("type") == finale_verdict_estime.TYPE_ESTIME else f"sûr : {base}"
+
+
+def _pgn_resultat_bilan(issue: str, camp_alain: str) -> str:
+    """Étiquette PGN "Result" pour une entrée du bilan — "*" pour une
+    tentative INACHEVÉE (jamais confondue avec une vraie nulle, même
+    convention que _pgn_resultat ci-dessus)."""
+    if issue == "nulle":
+        return "1/2-1/2"
+    if issue == "inachevee":
+        return "*"
+    alain_blancs = camp_alain == "blancs"
+    gagnee = issue == "gagnee"
+    if gagnee == alain_blancs:
+        return "1-0"
+    return "0-1"
+
+
+def _pgn_une_entree_bilan(entree_bilan: dict, numero: int) -> str:
+    """PGN d'UNE entrée du bilan (issue #560, point 3), avec ses variantes
+    éventuelles greffées à leur point de divergence — python-chess SEUL
+    (comme _construire_pgn_copie), jamais le texte affiché à l'écran. Les
+    champs demandés par l'issue (méthode/objectif du tirage, camp d'Alain,
+    issue, verdict de la DERNIÈRE position, nombre de reprises) sont posés
+    en en-têtes PGN supplémentaires — hors nomenclature standard, mais des
+    tags PGN valides comme un autre, relus sans erreur par `chess.pgn`."""
+    import chess.pgn
+    from nicsoft.engine.pgn_manager import game_to_pgn_string
+
+    game = chess.pgn.Game()
+    start_board = chess.Board(entree_bilan["fen_depart"])
+    game.setup(start_board)
+    camp_alain = entree_bilan["camp_alain"]
+    blancs, noirs = ("Alain", "Ordinateur") if camp_alain == "blancs" else ("Ordinateur", "Alain")
+    game.headers["Event"] = f"Bilan de séance — position {numero}"
+    game.headers["White"] = blancs
+    game.headers["Black"] = noirs
+    game.headers["Result"] = _pgn_resultat_bilan(entree_bilan["issue"], camp_alain)
+    game.headers["Methode"] = entree_bilan.get("tirage_methode") or "?"
+    game.headers["Objectif"] = entree_bilan.get("tirage_objectif") or "?"
+    game.headers["CampAlain"] = camp_alain
+    game.headers["Issue"] = entree_bilan["issue"]
+    game.headers["Verdict"] = _verdict_texte_bilan(entree_bilan.get("verdict"))
+    game.headers["Reprises"] = str(entree_bilan.get("reprises", 0))
+
+    nodes_avant = [game]
+    node = game
+    for mv_uci in entree_bilan["moves"]:
+        node = node.add_variation(chess.Move.from_uci(mv_uci))
+        nodes_avant.append(node)
+    for div_index, tail in entree_bilan.get("variantes") or []:
+        parent = nodes_avant[div_index]
+        vnode = parent.add_variation(chess.Move.from_uci(tail[0]))
+        for mv_uci in tail[1:]:
+            vnode = vnode.add_variation(chess.Move.from_uci(mv_uci))
+    return game_to_pgn_string(game).strip()
+
+
+def _construire_pgn_bilan() -> str | None:
+    """Texte PGN complet du bilan de séance (issue #560, point 3) — toutes
+    les entrées concaténées (plusieurs parties dans un seul texte PGN,
+    syntaxe standard, relue sans erreur par `chess.pgn.read_game()` appelé
+    en boucle) ; None si le bilan est vide (bouton grisé/absent côté écran,
+    défensif ici aussi)."""
+    if not _bilan:
+        return None
+    return "\n\n".join(
+        _pgn_une_entree_bilan(entree_bilan, i) for i, entree_bilan in enumerate(_bilan, start=1)
+    ) + "\n"
+
+
+def finale_bilan_compte() -> int:
+    """Nombre d'entrées du bilan de séance (issue #560) — lu par l'écran
+    « Nouvelle position » (finale_np.py::etat_ecran), toujours le même
+    compteur process, jamais dupliqué."""
+    return len(_bilan)
+
+
+def finale_bilan_copier(action: dict) -> None:
+    """Bouton « Copier le bilan (N) » (issue #560) : la copie presse-
+    papiers elle-même reste CÔTÉ ÉCRAN (même mécanisme que « Copier »,
+    #516) — ce serveur ne fait que construire le texte PGN et l'envoyer."""
+    pgn = _construire_pgn_bilan()
+    if pgn:
+        send_event("finale_bilan_copie", {"pgn": pgn})
+
+
+def finale_bilan_vider(action: dict) -> None:
+    """« Vider le bilan » (issue #560) : confirmation déjà faite CÔTÉ ÉCRAN
+    (`confirm()`, même convention que « Recommencer l'étape » etc.) — le
+    serveur exécute la demande telle quelle, sans re-confirmer. Le bouton
+    n'est envoyé que depuis l'écran « Nouvelle position » (même convention
+    que les autres actions `finale_np_*`, gardées côté client) — son
+    `app_state` mémorisé est donc réécrit ici (import LOCAL, comme
+    _lancer_tirage_autre ci-dessus, jamais au sommet du fichier, pour éviter
+    un import circulaire avec finale_np.py) pour qu'un rechargement de page
+    juste après ne réaffiche pas l'ancien compteur."""
+    _bilan.clear()
+    send_event("finale_bilan_vide", {"bilan_n": 0})
+    from nicsoft.core.game_manager_modes.finale_np import etat_ecran
+    set_app_state("finale_np", etat_ecran())
+
+
 def _maj_enregistrement(session: dict, generation: int, fin_de_partie: bool = False) -> None:
     """Issue #528, partie B — écrit/retire `partie_N.pgn` pour la partie EN
     COURS, si l'enregistrement est actif pour cette SESSION
@@ -2035,7 +2296,21 @@ def _handle_finale_action(
         if not en_reflexion.is_set() and _etape_libre_active(session):
             with partie_lock:
                 partie = session["partie"]
+                # Issue #560 : instantané AVANT la reprise — seulement pour
+                # une position TIRÉE en partie libre (jamais la
+                # continuation libre d'une répétition sans filet après
+                # écart, hors périmètre du bilan) où Alain a déjà joué au
+                # moins un coup (sinon rien à perdre, snapshot inutile).
+                bilan_snapshot = None
+                if (
+                    entree.get("origine") == "tirage" and session.get("etape") == ETAPE_PARTIE_LIBRE
+                    and partie.coups_alain_joues > 0
+                ):
+                    bilan_snapshot = [m.uci() for m in partie.board.move_stack]
                 repris = partie.reprendre_mon_coup()
+                if repris and bilan_snapshot is not None:
+                    session.setdefault("bilan_snapshots", []).append(bilan_snapshot)
+                    session["bilan_reprises"] = session.get("bilan_reprises", 0) + 1
                 rep = session.get("repetition")
                 if repris and session["etape"] == ETAPE_REPETITION_SANS_FILET and rep is not None:
                     # « Reprendre mon coup » compte comme une AIDE en
@@ -2218,6 +2493,24 @@ def _handle_finale_action(
                 ligne_demandee = None
             en_reflexion.set()
             with partie_lock:
+                # Issue #560, point 2 : « Recommencer l'étape » rejoue une
+                # position TIRÉE depuis le tout début — instantané de la
+                # tentative abandonnée AVANT que _lancer_etape ne construise
+                # la nouvelle PartieFinale (jamais pour un simple
+                # changement d'étape/de ligne, qui n'abandonne rien en
+                # partie libre : l'étape/ligne cible diffère alors de
+                # l'étape courante ou la partie libre reste `session["partie"]`
+                # inchangée — seul "Recommencer l'étape" relance la MÊME
+                # étape depuis zéro).
+                if (
+                    atype == "finale_etape_recommencer" and etape_cible == ETAPE_PARTIE_LIBRE
+                    and entree.get("origine") == "tirage" and session.get("partie") is not None
+                    and session["partie"].coups_alain_joues > 0
+                ):
+                    session.setdefault("bilan_snapshots", []).append(
+                        [m.uci() for m in session["partie"].board.move_stack]
+                    )
+                    session["bilan_reprises"] = session.get("bilan_reprises", 0) + 1
                 ok = _lancer_etape(session, etape_cible, entree, jouer_fn_adv, juger_coup_fn, ligne_demandee)
                 if ok:
                     # Issue #522, point 5 : la partie vient d'être remplacée
@@ -2546,6 +2839,8 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         # _maj_enregistrement/EnregistrementPartie.nouvelle_partie).
         "enregistrement": _nouvel_enregistrement_si_actif(),
     }
+    # Issue #560 : suivi du bilan de séance — voir _bilan_nouvelle_entree.
+    _bilan_nouvelle_entree(session)
     if any(l["valide"] for l in lignes_demo):
         session["demo"] = finale_demo_session.demarrer_demo(
             entree["fen"], entree["camp_alain"], entree.get("categorie", "finale"), None,
@@ -2655,6 +2950,9 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         "juger_coup_fn": juger_coup_fn, "lignes_demo": lignes_demo, "ligne_pref": ligne_pref,
         "verdict_coord": verdict_coord, "evaluer_apres_fn": evaluer_apres_fn, "erreur_coord": erreur_coord,
         "resultat_coord": resultat_coord,
+        # Issue #560 : même fonction que resultat_coord (moteur pleine
+        # force, jamais un second) — voir _lancer_tirage_autre/_bilan_finaliser.
+        "resultat_evaluer_fn": _resultat_evaluer_fn,
         "dtm_fn": finale_tablebase.distances_dtm_coups, "en_reflexion": en_reflexion,
         # Issue #507, point 16 : "engine" (même instance pleine force que
         # l'adversaire/l'indice, jamais un second moteur) et
@@ -2763,6 +3061,13 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
                 # jamais un retard perceptible, l'écriture disque elle-même
                 # étant toujours en arrière-plan (voir _maj_enregistrement).
                 _maj_enregistrement(session, generation)
+                # Issue #560 : au moins un coup joué par Alain sur cette
+                # position TIRÉE -> une entrée de bilan sera créée quand
+                # cette tentative se clôt (_bilan_finaliser) — jamais remis
+                # à False ensuite, même si « Reprendre mon coup » annule
+                # ensuite ce coup (voir sa docstring).
+                if entree.get("origine") == "tirage" and session.get("etape") == ETAPE_PARTIE_LIBRE:
+                    session["bilan_a_joue"] = True
         if "erreur" in etat_alain:
             # Défensif seulement : le coup vient d'être vérifié légal
             # ci-dessus ; ne peut arriver qu'à la suite d'un "Reprendre mon
@@ -2884,6 +3189,14 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
                 "d'événement périmé pour la session suivante",
                 generation,
             )
+
+    # Issue #560 : clôt le bilan de la tentative en cours — « Retour au
+    # menu »/« Choisir une autre finale »/« Réglages du tirage » (les trois
+    # seuls chemins qui mènent ici, voir la fin de cette fonction) quittent
+    # tous la session de cette position TIRÉE ; `watcher` déjà arrêté
+    # ci-dessus, plus aucune action concurrente ne touche `session`/`entree`.
+    with partie_lock:
+        _bilan_finaliser(session, entree, _resultat_evaluer_fn)
 
     if engine_holder:
         try:

@@ -31,7 +31,7 @@ import chess
 
 from nicsoft import config
 from nicsoft.core.ihm_port import get_app_state, send_event, set_app_state
-from nicsoft.core.game_manager_modes.finales import launch_finale_posee
+from nicsoft.core.game_manager_modes.finales import launch_finale_posee, finale_bilan_compte
 from nicsoft.modes.finales import finale_pgn_import, finale_stockfish_hasard, finale_tablebase, finale_verdict_estime
 from nicsoft.modes.finales.finales import add_finale, get_finales
 
@@ -523,6 +523,10 @@ def etat_ecran() -> dict:
         "tronque":         tronque,
         "probleme":        probleme,
         "tirage":          tirage_snapshot,
+        # Issue #560 : nombre d'entrées du bilan de séance des positions
+        # tirées, pour le bouton « Copier le bilan (N) » de ce panneau —
+        # jamais recalculé ici, voir finales.py::_bilan.
+        "bilan_n":         finale_bilan_compte(),
     }
 
 

@@ -711,6 +711,10 @@ def _handle_menu_action(action):
         gm.finale_np_tirage_remettre_zero(action)
     elif atype == "finale_np_tirage_annuler":
         gm.finale_np_tirage_annuler(action)
+    elif atype == "finale_bilan_copier":
+        gm.finale_bilan_copier(action)
+    elif atype == "finale_bilan_vider":
+        gm.finale_bilan_vider(action)
     elif atype == "mode" and action.get("value") == "mes_puzzles":
         gm.launch_mes_puzzles()
     elif atype == "mes_puzzles_voir":

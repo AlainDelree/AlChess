@@ -429,7 +429,50 @@ function _npRenderTirage(data) {
       erreurEl.textContent = "";
     }
   }
+
+  // Issue #560 : bilan de séance des positions tirées — masqué tant qu'il
+  // est vide (rien à copier/vider), jamais un bouton grisé (plus simple,
+  // voir rapport de clôture).
+  const bilanRow = document.getElementById("finale-np-bilan-row");
+  const bilanN = data.bilan_n || 0;
+  if (bilanRow) bilanRow.style.display = bilanN > 0 ? "flex" : "none";
+  const bilanTexte = document.getElementById("finale-np-bilan-copier-texte");
+  if (bilanTexte) bilanTexte.textContent = t("finales.np.bilan.copier_btn", { n: bilanN });
 }
+
+// « Copier le bilan (N) » (issue #560) : le texte PGN complet est construit
+// CÔTÉ SERVEUR (python-chess, voir core/game_manager_modes/finales.py::
+// _construire_pgn_bilan) — ce navigateur ne fait que le copier, même
+// mécanisme que « Copier » (#516, finaleCopierPgn/socket.on("finale_pgn_copie")).
+function finaleNpCopierBilan() {
+  sendAction({ type: "finale_bilan_copier" });
+}
+
+socket.on("finale_bilan_copie", (data) => {
+  if (!data || !data.pgn) return;
+  const onOk   = () => afficherToast(t("finales.np.bilan.copie"), "success");
+  const onFail = () => afficherToast(t("position_editor.err_copie"), "warning");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(data.pgn).then(onOk, () => _copyFenFallback(data.pgn, onOk, onFail));
+  } else {
+    _copyFenFallback(data.pgn, onOk, onFail);
+  }
+});
+
+// « Vider le bilan » (issue #560) : confirmation CÔTÉ ÉCRAN (même
+// convention que « Recommencer l'étape » etc.) — le serveur exécute la
+// demande telle quelle, sans redemander. Le bouton disparaît ensuite tout
+// seul (bilan_n revenu à 0) via le "app_state" normal que
+// finale_bilan_vider() ré-émet lui-même côté serveur — ce toast est la
+// SEULE raison de "finale_bilan_vide", jamais un second rendu redondant.
+function finaleNpViderBilan() {
+  if (!confirm(t("finales.np.bilan.vider_confirm"))) return;
+  sendAction({ type: "finale_bilan_vider" });
+}
+
+socket.on("finale_bilan_vide", () => {
+  afficherToast(t("finales.np.bilan.vide"), "success");
+});
 
 // Fichier choisi (issue #505, point 4) : lu CÔTÉ NAVIGATEUR (FileReader) —
 // seul le texte obtenu est envoyé au serveur, jamais un chemin.

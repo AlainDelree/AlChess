@@ -2748,6 +2748,14 @@
     </div>
     <div id="finale-np-tirage-en-cours" class="finale-reflexion" style="visibility:hidden;" data-i18n="finales.tirage.en_cours">Tirage en cours…</div>
     <div id="finale-np-tirage-erreur" class="lichess-info-banner lichess-banner-warning" style="display:none;"></div>
+
+    <!-- Issue #560 : bilan de séance des positions tirées jouées en partie
+         libre — n'apparaît qu'une fois au moins une entrée accumulée
+         (_npRenderTirage, app_finale_np.js). -->
+    <div id="finale-np-bilan-row" class="finale-np-actions" style="display:none;">
+      <button id="finale-np-bilan-copier-btn" class="btn" style="flex:0 0 auto; width:auto;" onclick="finaleNpCopierBilan()" data-i18n-title="finales.np.bilan.copier_titre"><span>📋</span> <span id="finale-np-bilan-copier-texte"></span></button>
+      <button class="btn btn-continuer" style="flex:0 0 auto; width:auto;" onclick="finaleNpViderBilan()"><span>🗑️</span> <span data-i18n="finales.np.bilan.vider_btn">Vider le bilan</span></button>
+    </div>
   </div>
 
   <!-- 2. Import PGN : fichier ou texte collé, puis liste des parties. -->
