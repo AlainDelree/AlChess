@@ -11,8 +11,33 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
-# L'URL Stockfish n'est plus une constante unique : elle depend de la variante
-# CPU (avx2 / sse41-popcnt / base). Voir Get-StockfishUrl et Install-Stockfish.
+
+# -- Stockfish : version FIGEE (issue #563, SEC-022) --------------------------
+# Jusqu'a sf_18, Stockfish publiait 3 binaires Windows x86-64 distincts par
+# variante CPU (avx2 / sse41-popcnt / base). Depuis sf_19, un seul binaire
+# "universal" gere le choix du jeu d'instructions au demarrage : il n'y a
+# donc plus qu'un fichier Windows x86-64 a verifier/telecharger.
+#
+# COMMENT CHANGER DE VERSION DE STOCKFISH (les DEUX installeurs : ce fichier
+# ET installer-exe/alchess_setup.nsi, memes valeurs dans les deux — verifie
+# sans reseau par nicsoft/tests/test_issue563_stockfish_pin.py) :
+#   1. Relever le tag de la derniere release STABLE (jamais une pre-release/
+#      RC) sur https://github.com/official-stockfish/Stockfish/releases.
+#   2. Verifier sous quel(s) nom(s) l'asset Windows x86-64 est publie pour
+#      CETTE version (API : /repos/official-stockfish/Stockfish/releases/tags/<tag>).
+#      Si Stockfish revient a plusieurs variantes CPU (ou publie plusieurs
+#      fichiers Windows), il faut alors restaurer une boucle de telechargement
+#      par variante ici ET dans le .nsi — pas seulement changer des constantes.
+#   3. Telecharger CHAQUE fichier Windows concerne dans un dossier temporaire
+#      (jamais exécuter), calculer son empreinte SHA-256 (PowerShell :
+#      (Get-FileHash -Algorithm SHA256 <fichier>).Hash), la comparer a celle
+#      publiee par GitHub si elle existe (champ "digest" de l'API ci-dessus),
+#      puis supprimer le fichier telecharge.
+#   4. Reporter tag/nom(s)/empreinte(s) ICI ET dans alchess_setup.nsi.
+$STOCKFISH_VERSION = "sf_19"
+$STOCKFISH_ASSET   = "stockfish-windows-x86-64-universal.zip"
+$STOCKFISH_URL     = "https://github.com/official-stockfish/Stockfish/releases/download/$STOCKFISH_VERSION/$STOCKFISH_ASSET"
+$STOCKFISH_SHA256  = "3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7"
 $STOCKFISH_ZIP = "$env:TEMP\stockfish.zip"
 $ENGINES_DIR   = "$scriptDir\engines"
 $VCREDIST_URL  = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
@@ -201,33 +226,31 @@ function Find-Stockfish {
     return ($exes.Count -gt 0)
 }
 
-# URL d'un asset Stockfish officiel pour une variante CPU donnee.
-#   ""             -> stockfish-windows-x86-64.zip          (baseline, tout CPU 64-bit)
-#   "sse41-popcnt" -> stockfish-windows-x86-64-sse41-popcnt.zip
-#   "avx2"         -> stockfish-windows-x86-64-avx2.zip
-function Get-StockfishUrl($variant) {
-    $suffix = if ($variant) { "-$variant" } else { "" }
-    return "https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-windows-x86-64$suffix.zip"
+# Calcule l'empreinte SHA-256 de $path et la compare (insensible a la casse,
+# Get-FileHash renvoie des majuscules) a $expectedHash. Renvoie $false si le
+# fichier est absent ou illisible : une verification qui ne peut pas se faire
+# est traitee comme un echec, jamais comme une reussite implicite (#563).
+function Test-FileSha256($path, $expectedHash) {
+    try {
+        $hash = (Get-FileHash -Algorithm SHA256 -Path $path).Hash
+        return $hash -eq $expectedHash
+    } catch {
+        return $false
+    }
 }
 
-# Filtre rapide (non decisif) : si AVX2 n'est PAS present, inutile de meme
-# essayer la variante avx2. On NE peut PAS detecter BMI2 de facon fiable avant
-# Windows 11 24H2 (PF_BMI2_INSTRUCTIONS_AVAILABLE renvoie 0 sur tout systeme
-# anterieur, avec ou sans BMI2) -> la seule methode robuste reste le test
-# d'execution reel dans Install-Stockfish. PF_AVX2_INSTRUCTIONS_AVAILABLE (40)
-# est en revanche fiable depuis Windows 10 2004, garanti par Assert-Windows10.
-function Test-Avx2Support {
+# Verifie que $path porte une signature Authenticode valide emise par
+# Microsoft (requis avant d'executer vc_redist.x64.exe, #563/SEC-022).
+# Renvoie $false si le fichier n'est pas signe, si la signature n'est pas
+# valide, si l'editeur n'est pas Microsoft, ou si le controle lui-meme
+# echoue (meme regle que Test-FileSha256 : un doute est un echec).
+function Test-MicrosoftSignature($path) {
     try {
-        Add-Type -Namespace NativeCpu -Name Features -MemberDefinition @"
-[DllImport("kernel32.dll")]
-public static extern bool IsProcessorFeaturePresent(uint feature);
-"@ -ErrorAction Stop
-        # PF_AVX2_INSTRUCTIONS_AVAILABLE = 40
-        return [NativeCpu.Features]::IsProcessorFeaturePresent(40)
+        $sig = Get-AuthenticodeSignature -LiteralPath $path
+        return ($sig.Status -eq "Valid") -and $sig.SignerCertificate -and
+               ($sig.SignerCertificate.Subject -match "Microsoft Corporation")
     } catch {
-        # Si l'appel echoue pour une raison quelconque, ne pas bloquer :
-        # laisser le test d'execution reel trancher.
-        return $true
+        return $false
     }
 }
 
@@ -263,68 +286,66 @@ function Invoke-StockfishProbe($exePath) {
 }
 
 function Install-Stockfish {
-    # Cascade de variantes, de la plus rapide a la plus compatible. On ne garde
-    # que la premiere qui s'execute reellement sans crasher sur ce CPU.
-    $variants = @("avx2", "sse41-popcnt", "")
-    if (-not (Test-Avx2Support)) {
-        Write-Info "AVX2 non detecte - variante avx2 ignoree d'entree."
-        $variants = $variants | Where-Object { $_ -ne "avx2" }
-    }
-
-    foreach ($variant in $variants) {
-        $label = if ($variant) { $variant } else { "x86-64 (base)" }
-        $url   = Get-StockfishUrl $variant
-        Write-Step "Downloading Stockfish ($label)..."
-        Write-Info "Source: $url"
-        try {
-            Invoke-WebRequest -Uri $url -OutFile $STOCKFISH_ZIP -UseBasicParsing
-        } catch {
-            Write-Warn "Download failed for $label : $_"
-            continue
-        }
-
-        Write-Info "Extracting..."
-        if (-not (Test-Path $ENGINES_DIR)) { New-Item -ItemType Directory -Path $ENGINES_DIR | Out-Null }
-        Expand-Archive -Path $STOCKFISH_ZIP -DestinationPath $ENGINES_DIR -Force
-        Remove-Item $STOCKFISH_ZIP -ErrorAction SilentlyContinue
-        # Remove the "Mark of the Web" (Zone.Identifier) attribute added to files
-        # downloaded from Internet, otherwise Windows refuses to launch the unsigned
-        # .exe from a subprocess -> PermissionError [WinError 5] (issue #42).
-        Get-ChildItem -Path $ENGINES_DIR -Filter "*.exe" -Recurse | Unblock-File
-
-        $exe = @(Get-ChildItem -Path $ENGINES_DIR -Filter "stockfish*.exe" -Recurse)[0]
-        if (-not $exe) {
-            Write-Warn "No executable found after extracting $label."
-            continue
-        }
-
-        # Test d'execution reel : seule methode fiable pour confirmer que le CPU
-        # supporte les instructions requises (BMI2 non detectable de facon fiable
-        # avant Windows 11 24H2, cf. Test-Avx2Support / contexte issue #49).
-        $exitCode = Invoke-StockfishProbe $exe.FullName
-        # 0xC000001D = -1073741795 : illegal instruction (CPU incompatible).
-        if ($exitCode -eq -1073741795) {
-            Write-Warn "$label ne s'execute pas sur ce CPU (illegal instruction), variante suivante..."
-            # Nettoyer uniquement le dossier de CETTE variante, jamais tout
-            # $ENGINES_DIR (qui peut contenir Maia/Rodent). Les assets Stockfish
-            # officiels s'extraient dans un sous-dossier "stockfish\" : on le
-            # supprime ; garde-fou au cas ou l'exe serait extrait a la racine.
-            $enginesFull = (Resolve-Path $ENGINES_DIR).Path
-            if ($exe.Directory.FullName -ne $enginesFull) {
-                Remove-Item -Path $exe.Directory.FullName -Recurse -Force -ErrorAction SilentlyContinue
-            } else {
-                Remove-Item -Path $exe.FullName -Force -ErrorAction SilentlyContinue
-            }
-            continue
-        }
-
-        Write-Step "Stockfish ($label) installed and confirmed working in $ENGINES_DIR"
+    Write-Step "Downloading Stockfish $STOCKFISH_VERSION ($STOCKFISH_ASSET)..."
+    Write-Info "Source: $STOCKFISH_URL"
+    try {
+        Invoke-WebRequest -Uri $STOCKFISH_URL -OutFile $STOCKFISH_ZIP -UseBasicParsing
+    } catch {
+        Write-Warn "Download failed: $_"
+        Write-Info "Download Stockfish manually from https://stockfishchess.org/download/"
+        Write-Info "and place the .exe in the engines\ folder"
         return
     }
 
-    Write-Fail "No working Stockfish variant could be installed."
-    Write-Info "Download Stockfish manually from https://stockfishchess.org/download/"
-    Write-Info "and place the .exe in the engines\ folder"
+    # Empreinte verifiee AVANT toute extraction (issue #563, SEC-022) : en cas
+    # d'ecart, rien n'est extrait ni execute, et le fichier telecharge est
+    # supprime immediatement.
+    Write-Info "Verifying SHA-256 checksum..."
+    if (-not (Test-FileSha256 $STOCKFISH_ZIP $STOCKFISH_SHA256)) {
+        Write-Fail "SHA-256 checksum mismatch for $STOCKFISH_ASSET (download corrupted or tampered with)."
+        Write-Fail "Nothing extracted, nothing executed. Deleting the downloaded file."
+        Remove-Item $STOCKFISH_ZIP -ErrorAction SilentlyContinue
+        Write-Info "Download Stockfish manually from https://stockfishchess.org/download/"
+        Write-Info "and place the .exe in the engines\ folder"
+        return
+    }
+    Write-Info "Checksum verified."
+
+    Write-Info "Extracting..."
+    if (-not (Test-Path $ENGINES_DIR)) { New-Item -ItemType Directory -Path $ENGINES_DIR | Out-Null }
+    Expand-Archive -Path $STOCKFISH_ZIP -DestinationPath $ENGINES_DIR -Force
+    Remove-Item $STOCKFISH_ZIP -ErrorAction SilentlyContinue
+    # Remove the "Mark of the Web" (Zone.Identifier) attribute added to files
+    # downloaded from Internet, otherwise Windows refuses to launch the unsigned
+    # .exe from a subprocess -> PermissionError [WinError 5] (issue #42).
+    Get-ChildItem -Path $ENGINES_DIR -Filter "*.exe" -Recurse | Unblock-File
+
+    $exe = @(Get-ChildItem -Path $ENGINES_DIR -Filter "stockfish*.exe" -Recurse)[0]
+    if (-not $exe) {
+        Write-Warn "No executable found after extracting."
+        return
+    }
+
+    # Sanity check : confirme que le binaire demarre reellement sur cette
+    # machine. Depuis sf_19, le binaire "universal" gere lui-meme le choix du
+    # jeu d'instructions CPU au demarrage (plus de variantes separees a tester
+    # en cascade), mais on garde ce test d'execution comme filet de securite.
+    $exitCode = Invoke-StockfishProbe $exe.FullName
+    # 0xC000001D = -1073741795 : illegal instruction (CPU incompatible).
+    if ($exitCode -eq -1073741795) {
+        Write-Fail "Stockfish $STOCKFISH_VERSION does not run on this CPU (illegal instruction)."
+        $enginesFull = (Resolve-Path $ENGINES_DIR).Path
+        if ($exe.Directory.FullName -ne $enginesFull) {
+            Remove-Item -Path $exe.Directory.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        } else {
+            Remove-Item -Path $exe.FullName -Force -ErrorAction SilentlyContinue
+        }
+        Write-Info "Download Stockfish manually from https://stockfishchess.org/download/"
+        Write-Info "and place the .exe in the engines\ folder"
+        return
+    }
+
+    Write-Step "Stockfish $STOCKFISH_VERSION installed and confirmed working in $ENGINES_DIR"
 }
 
 # -- Visual C++ runtime (required by lc0/Maia) --------------------------------
@@ -351,6 +372,19 @@ function Install-VCRedist {
     try {
         Write-Info "Source: $VCREDIST_URL"
         Invoke-WebRequest -Uri $VCREDIST_URL -OutFile $VCREDIST_EXE -UseBasicParsing
+
+        # Signature Authenticode verifiee AVANT toute execution (issue #563,
+        # SEC-022) : en cas d'echec, rien n'est execute et le fichier
+        # telecharge est supprime immediatement.
+        Write-Info "Verifying digital signature..."
+        if (-not (Test-MicrosoftSignature $VCREDIST_EXE)) {
+            Write-Fail "Invalid or non-Microsoft digital signature for vc_redist.x64.exe."
+            Remove-Item $VCREDIST_EXE -ErrorAction SilentlyContinue
+            Write-Fail "Downloaded file deleted. Nothing will be executed."
+            throw "Invalid digital signature (not Microsoft)"
+        }
+        Write-Info "Signature verified (Microsoft)."
+
         # Remove the "Mark of the Web" attribute so Windows does not block the
         # downloaded installer when launched silently (issue #42).
         Unblock-File -Path $VCREDIST_EXE

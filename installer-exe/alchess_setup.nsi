@@ -27,9 +27,11 @@
 ;                     Complete enfin le parcours "sans Python" qui plantait
 ;                     auparavant au lancement de l'app (venv jamais cree).
 ;  Phase 4 (#55, #56) : Section "Installation Stockfish" — portage de
-;                        Install-Stockfish avec cascade CPU (avx2 ->
-;                        sse41-popcnt -> base) et test d'execution reel.
-;                        Extraction ZIP via plugin nsisunz (#56).
+;                        Install-Stockfish. Cascade CPU (avx2 ->
+;                        sse41-popcnt -> base) retiree en phase 9 (#563) :
+;                        depuis sf_19, un seul binaire Windows "universal" ;
+;                        test d'execution reel conserve comme filet de
+;                        securite. Extraction ZIP via plugin nsisunz (#56).
 ;  Phase 5 (#57) : Section "Runtime Visual C++" — portage de
 ;                  Install-VCRedist. Utilise ExecShell "open" pour declencher
 ;                  l'UAC (requireAdministrator dans le manifeste vc_redist),
@@ -51,6 +53,39 @@
 ;                  (architecture $EXEDIR co-localise, cf. phase 1 ci-dessus),
 ;                  donc SyncGitRepo convertit le dossier en depot git plutot
 ;                  que d'y faire un "git clone" — non teste sur Windows.
+;  Phase 9 (#563, SEC-022) : Stockfish et le runtime Visual C++ etaient
+;                  telecharges puis executes sans aucune verification, et
+;                  "releases/latest" pointait sur une version qui change sans
+;                  prevenir (empreinte impossible a figer). Desormais :
+;                  - Stockfish : version FIGEE (SF_VERSION/SF_ASSET/SF_URL/
+;                    SF_SHA256 ci-dessous, memes valeurs que install_alchess.ps1,
+;                    verifie sans reseau par
+;                    nicsoft/tests/test_issue563_stockfish_pin.py) ; empreinte
+;                    SHA-256 verifiee (VerifyFileSha256, via certutil, deja
+;                    present sur Windows) AVANT toute extraction — en cas
+;                    d'ecart, rien n'est extrait ni execute, le fichier est
+;                    supprime, et l'installeur l'affiche clairement.
+;                    ADAPTATION ASSUMEE : jusqu'a sf_18, Stockfish publiait 3
+;                    binaires Windows x86-64 par variante CPU (avx2/
+;                    sse41-popcnt/base) — d'ou la cascade TestAvx2Support/
+;                    try_avx2/try_sse41/try_base qui existait ici. Depuis
+;                    sf_19 (version figee ici), un seul binaire "universal"
+;                    gere le choix du jeu d'instructions au demarrage : la
+;                    cascade est donc retiree (plus qu'un seul fichier a
+;                    verifier/telecharger) ; TryStockfishVariant garde un test
+;                    d'execution reel en filet de securite.
+;                  - Visual C++ : meme adresse "derniere version" qu'avant
+;                    (conservee, demande explicite de l'issue), mais signature
+;                    Authenticode verifiee (VerifyVCRedistSignature, via un
+;                    court script PowerShell temporaire appelant
+;                    Get-AuthenticodeSignature — cmdlet natif, aucun plugin
+;                    NSIS installe) AVANT toute execution : doit etre valide
+;                    ET emise par Microsoft, sinon meme regle (rien execute,
+;                    fichier supprime, message clair).
+;                  - Dans les deux cas, une verification qui ne PEUT PAS se
+;                    faire (certutil/powershell indisponible, fichier illisible)
+;                    est traitee comme un echec, jamais comme une reussite
+;                    implicite.
 ;
 ;  --- AVERTISSEMENT PHASE 3 --------------------------------------------------
 ;  Cette section SecPython a ete validee uniquement par COMPILATION (makensis
@@ -95,8 +130,7 @@ Var TempMinor        ; Partie mineure de la version (ex: 12)
 Var VersionOK        ; 1 si version >= 3.12, 0 sinon
 
 ; Variables pour la section Stockfish (phase 4)
-Var HasAvx2          ; 1 si AVX2 present, 0 sinon
-Var StockfishOK      ; 1 si une variante Stockfish fonctionnelle a ete installee
+Var StockfishOK      ; 1 si Stockfish a ete installe et confirme fonctionnel
 
 ; Variables pour la section VCRedist (phase 5)
 Var VCRedistOK       ; 1 si VC++ installe avec succes, 0 sinon
@@ -127,11 +161,34 @@ Var LatestTag        ; Dernier tag de version trouve (ex: "v1.3.0"), "" si aucun
 !define MIN_PYTHON_MAJOR 3
 !define MIN_PYTHON_MINOR 12
 
-; URLs Stockfish — cascade de variantes (avx2 -> sse41-popcnt -> base)
-; Meme logique que Get-StockfishUrl dans install_alchess.ps1
-!define SF_URL_AVX2 "https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-windows-x86-64-avx2.zip"
-!define SF_URL_SSE41 "https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-windows-x86-64-sse41-popcnt.zip"
-!define SF_URL_BASE "https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-windows-x86-64.zip"
+; ---------------------------------------------------------------------------
+; Stockfish — version FIGEE (issue #563, SEC-022). Memes valeurs que les
+; constantes $STOCKFISH_* de install_alchess.ps1 — verifie sans reseau par
+; nicsoft/tests/test_issue563_stockfish_pin.py.
+;
+; COMMENT CHANGER DE VERSION DE STOCKFISH (les DEUX installeurs : ce fichier
+; ET install_alchess.ps1, memes valeurs dans les deux) :
+;   1. Relever le tag de la derniere release STABLE (jamais une pre-release/
+;      RC) sur https://github.com/official-stockfish/Stockfish/releases.
+;   2. Verifier sous quel(s) nom(s) l'asset Windows x86-64 est publie pour
+;      CETTE version (API : /repos/official-stockfish/Stockfish/releases/tags/<tag>).
+;      Jusqu'a sf_18, Stockfish publiait 3 variantes CPU (avx2/sse41-popcnt/
+;      base) ; depuis sf_19, un seul binaire "universal". Si une future
+;      version republie plusieurs fichiers Windows, il faudra restaurer une
+;      boucle de telechargement par variante ici ET dans install_alchess.ps1
+;      (voir l'ancienne cascade TestAvx2Support/try_avx2/try_sse41/try_base
+;      dans l'historique git de ce fichier) — pas seulement changer ces
+;      constantes.
+;   3. Telecharger CHAQUE fichier Windows concerne dans un dossier temporaire
+;      (jamais executer), calculer son empreinte SHA-256 (certutil -hashfile
+;      <fichier> SHA256, ou PowerShell Get-FileHash), la comparer a celle
+;      publiee par GitHub si elle existe (champ "digest" de l'API ci-dessus).
+;   4. Reporter tag/nom/empreinte ICI ET dans install_alchess.ps1.
+; ---------------------------------------------------------------------------
+!define SF_VERSION "sf_19"
+!define SF_ASSET   "stockfish-windows-x86-64-universal.zip"
+!define SF_URL     "https://github.com/official-stockfish/Stockfish/releases/download/${SF_VERSION}/${SF_ASSET}"
+!define SF_SHA256  "3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7"
 
 ; URL Visual C++ Runtime (phase 5, issue #57)
 ; Meme URL que $VCREDIST_URL dans install_alchess.ps1
@@ -1071,31 +1128,133 @@ FunctionEnd
 ; ============================================================================
 
 ; ---------------------------------------------------------------------------
-;  TestAvx2Support
-;  Detecte si le CPU supporte AVX2 via IsProcessorFeaturePresent(40).
-;  Equivalent de Test-Avx2Support dans install_alchess.ps1.
-;  ATTENTION : ce test NE detecte PAS BMI2 (non fiable avant Windows 11 24H2).
-;  Le test d'execution reel reste la seule methode robuste.
-;  Sortie : $HasAvx2 = 1 si AVX2 present, 0 sinon
-; ---------------------------------------------------------------------------
-Function TestAvx2Support
-    ; PF_AVX2_INSTRUCTIONS_AVAILABLE = 40
-    System::Call "kernel32::IsProcessorFeaturePresent(i 40) i .r0"
-    StrCpy $HasAvx2 $R0
-FunctionEnd
-
-; ---------------------------------------------------------------------------
 ;  DownloadStockfish
-;  Telecharge une variante Stockfish via Inetc.
-;  Entree : $R0 = URL, $R1 = label pour affichage
+;  Telecharge l'asset Stockfish (version figee, ${SF_VERSION}) via Inetc.
+;  Entree : $R0 = URL
 ;  Sortie : $R2 = "OK" si succes, message d'erreur sinon
 ;           Fichier telecharge dans $TEMP\stockfish.zip
 ; ---------------------------------------------------------------------------
 Function DownloadStockfish
-    DetailPrint "Telechargement Stockfish ($R1)..."
+    DetailPrint "Telechargement Stockfish (${SF_VERSION})..."
     DetailPrint "  Source : $R0"
-    inetc::get /caption "Telechargement Stockfish ($R1)" "$R0" "$TEMP\stockfish.zip" /end
+    inetc::get /caption "Telechargement Stockfish (${SF_VERSION})" "$R0" "$TEMP\stockfish.zip" /end
     Pop $R2  ; "OK" ou message d'erreur
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+;  VerifyFileSha256 (issue #563, SEC-022)
+;  Calcule l'empreinte SHA-256 d'un fichier via certutil (outil Windows
+;  natif, present sur tout Windows 10/11 — aucun plugin NSIS supplementaire
+;  a installer) et la compare a une empreinte de reference. StrCmp est
+;  INSENSIBLE A LA CASSE dans NSIS (StrCmpS serait la variante sensible a la
+;  casse) : la comparaison fonctionne donc quelle que soit la casse rendue
+;  par certutil. La ligne 2 de sa sortie est TOUJOURS l'empreinte brute,
+;  quelle que soit la langue de l'OS (seules les lignes 1 et 3, ignorees ici,
+;  sont localisees) — meme patron FileOpen/FileRead que GetLatestTag
+;  ci-dessus.
+;  Entree : $R0 = chemin du fichier, $R1 = empreinte attendue
+;  Sortie : $R2 = "OK" si l'empreinte correspond, "MISMATCH" si elle diverge,
+;           "ERROR" si le controle lui-meme a echoue (fichier absent,
+;           certutil indisponible...) — un doute est traite comme un echec
+;           par l'appelant, jamais comme une reussite implicite.
+; ---------------------------------------------------------------------------
+Function VerifyFileSha256
+    StrCpy $R2 "ERROR"
+    Delete "$TEMP\alchess_hash.txt"
+    nsExec::ExecToStack 'cmd /c certutil -hashfile "$R0" SHA256 > "$TEMP\alchess_hash.txt" 2>NUL'
+    Pop $R3
+    IntCmp $R3 0 vfs_cmd_ok vfs_done vfs_done
+
+    vfs_cmd_ok:
+        FileOpen $R4 "$TEMP\alchess_hash.txt" r
+        ${If} $R4 == ""
+            Goto vfs_done
+        ${EndIf}
+        FileRead $R4 $R5   ; ligne 1 : en-tete localise, ignoree
+        FileRead $R4 $R5   ; ligne 2 : l'empreinte elle-meme
+        FileClose $R4
+
+        ; Retirer $\r / $\n de fin de ligne (meme boucle de trim que
+        ; GetLatestTag ci-dessus).
+        StrLen $R6 $R5
+        ${If} $R6 > 0
+            IntOp $R6 $R6 - 1
+            vfs_trim_loop:
+                IntCmp $R6 0 vfs_trim_done 0 vfs_trim_done
+                StrCpy $R7 $R5 1 $R6
+                StrCmp $R7 "$\r" vfs_do_trim 0
+                StrCmp $R7 "$\n" vfs_do_trim 0
+                Goto vfs_trim_done
+                vfs_do_trim:
+                    StrCpy $R5 $R5 $R6
+                    IntOp $R6 $R6 - 1
+                    Goto vfs_trim_loop
+        ${EndIf}
+        vfs_trim_done:
+
+        StrCmp $R5 $R1 vfs_match vfs_mismatch
+
+        vfs_match:
+            StrCpy $R2 "OK"
+            Goto vfs_done
+        vfs_mismatch:
+            StrCpy $R2 "MISMATCH"
+            Goto vfs_done
+
+    vfs_done:
+        Delete "$TEMP\alchess_hash.txt"
+        Return
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+;  VerifyVCRedistSignature (issue #563, SEC-022)
+;  Verifie que le fichier $R0 porte une signature Authenticode valide emise
+;  par Microsoft, AVANT toute execution. Ecrit un court script PowerShell
+;  temporaire (Get-AuthenticodeSignature, cmdlet natif, aucune dependance
+;  externe) plutot qu'une ligne de commande imbriquee dans cmd /c, pour
+;  eviter l'echappement de guillemets sur trois niveaux (NSIS -> cmd ->
+;  powershell -Command) — meme patron FileOpen/FileWrite/FileClose que
+;  ProbeStockfish ci-dessus pour son fichier stdin temporaire.
+;  Entree : $R0 = chemin du fichier a verifier
+;  Sortie : $R9 = "VALID" si signature Authenticode valide ET editeur
+;           Microsoft, "INVALID" sinon — y compris si le controle lui-meme
+;           ne peut pas se faire (powershell indisponible, script illisible,
+;           etc.) : traite comme un echec, jamais comme une reussite
+;           implicite.
+; ---------------------------------------------------------------------------
+Function VerifyVCRedistSignature
+    StrCpy $R9 "INVALID"
+
+    FileOpen $R4 "$TEMP\alchess_verify_sig.ps1" w
+    ${If} $R4 == ""
+        Return
+    ${EndIf}
+    FileWrite $R4 '$$sig = Get-AuthenticodeSignature -LiteralPath "$R0"$\r$\n'
+    FileWrite $R4 'if ($$sig.Status -eq "Valid" -and $$sig.SignerCertificate -and $$sig.SignerCertificate.Subject -match "Microsoft Corporation") { Write-Output "VALID" } else { Write-Output "INVALID" }$\r$\n'
+    FileClose $R4
+
+    Delete "$TEMP\alchess_sigcheck.txt"
+    nsExec::ExecToStack 'cmd /c powershell -NoProfile -ExecutionPolicy Bypass -File "$TEMP\alchess_verify_sig.ps1" > "$TEMP\alchess_sigcheck.txt" 2>NUL'
+    Pop $R5
+
+    StrCpy $R6 ""
+    FileOpen $R4 "$TEMP\alchess_sigcheck.txt" r
+    ${If} $R4 != ""
+        FileRead $R4 $R6
+        FileClose $R4
+    ${EndIf}
+    Delete "$TEMP\alchess_sigcheck.txt"
+    Delete "$TEMP\alchess_verify_sig.ps1"
+
+    StrCpy $R7 $R6 5
+    StrCmp $R7 "VALID" vvs_valid vvs_invalid
+
+    vvs_valid:
+        StrCpy $R9 "VALID"
+        Return
+    vvs_invalid:
+        StrCpy $R9 "INVALID"
+        Return
 FunctionEnd
 
 ; ---------------------------------------------------------------------------
@@ -1167,8 +1326,8 @@ FunctionEnd
 
 ; ---------------------------------------------------------------------------
 ;  TryStockfishVariant
-;  Essaie d'installer une variante Stockfish : telecharge, extrait, teste.
-;  Entree : $R0 = URL, $R1 = label (ex: "avx2", "sse41-popcnt", "x86-64 base")
+;  Installe Stockfish (version figee ${SF_VERSION}/${SF_ASSET}) : telecharge,
+;  verifie l'empreinte SHA-256, extrait, teste.
 ;  Sortie : $StockfishOK = 1 si succes, 0 sinon
 ;
 ;  EXTRACTION ZIP (#56) : realisee via le plugin nsisunz (nsisunz::UnzipToLog),
@@ -1180,16 +1339,38 @@ Function TryStockfishVariant
     StrCpy $StockfishOK 0
 
     ; 1. Telecharger
+    StrCpy $R0 "${SF_URL}"
     Call DownloadStockfish
     StrCmp $R2 "OK" dl_ok dl_fail
 
     dl_fail:
-        DetailPrint "  Echec telechargement ($R1) : $R2"
+        DetailPrint "  Echec telechargement (${SF_VERSION}) : $R2"
         Delete "$TEMP\stockfish.zip"
         Return
 
     dl_ok:
         DetailPrint "  Telechargement reussi."
+
+        ; 1bis. Empreinte SHA-256 verifiee AVANT toute extraction (issue
+        ; #563, SEC-022). En cas d'ecart : rien n'est extrait ni execute, le
+        ; fichier telecharge est supprime, et c'est affiche clairement.
+        DetailPrint "  Verification de l'empreinte SHA-256..."
+        StrCpy $R0 "$TEMP\stockfish.zip"
+        StrCpy $R1 "${SF_SHA256}"
+        Call VerifyFileSha256
+        StrCmp $R2 "OK" sha_ok sha_bad
+
+        sha_bad:
+            DetailPrint "================================================"
+            DetailPrint "ECHEC : empreinte SHA-256 invalide pour ${SF_ASSET}"
+            DetailPrint "(telechargement corrompu, incomplet, ou fichier modifie)."
+            DetailPrint "Rien n'est extrait ni execute. Suppression du fichier."
+            DetailPrint "================================================"
+            Delete "$TEMP\stockfish.zip"
+            Return
+
+        sha_ok:
+            DetailPrint "  Empreinte verifiee."
 
         ; 2. Creer le dossier engines s'il n'existe pas
         IfFileExists "$INSTDIR\${ENGINES_SUBDIR}\*.*" extract_zip create_engines_dir
@@ -1229,14 +1410,15 @@ Function TryStockfishVariant
         no_exe_found:
             DetailPrint "  Aucun executable trouve apres extraction."
             FindClose $R6
-            ; A ce stade $R0 contient ENCORE l'URL de telechargement (jamais
-            ; reassignee, car aucun exe n'a ete trouve — la reaffectation en
-            ; chemin de fichier n'a lieu que dans found_exe). Or
+            ; A ce stade $R0 contient ENCORE le chemin de "$TEMP\stockfish.zip"
+            ; (reutilise pour la verification d'empreinte ci-dessus, jamais
+            ; reassigne depuis car aucun exe n'a ete trouve — la reaffectation
+            ; en chemin d'executable n'a lieu que dans found_exe). Or
             ; CleanupStockfishVariant fait "Delete $R0" dans sa branche
-            ; skip_cleanup : sans ce reset, il tenterait de supprimer une
-            ; chaine d'URL (echoue silencieusement, sans effet utile). On vide
-            ; $R0 pour neutraliser ce cas. (bug latent releve en relecture #55,
-            ; corrige #56)
+            ; skip_cleanup : sans ce reset, il supprimerait a tort le zip deja
+            ; efface plus haut (sans effet utile, mais trompeur). On vide $R0
+            ; pour neutraliser ce cas. (bug latent releve en relecture #55,
+            ; corrige #56 ; commentaire mis a jour #563)
             StrCpy $R0 ""
             Call CleanupStockfishVariant
             Return
@@ -1269,7 +1451,7 @@ Function TryStockfishVariant
             DetailPrint "  Code de sortie : $R3 (non fatal, on continue)"
 
         probe_ok:
-            DetailPrint "  Stockfish ($R1) installe et fonctionnel !"
+            DetailPrint "  Stockfish (${SF_VERSION}) installe et fonctionnel !"
             StrCpy $StockfishOK 1
             Return
 FunctionEnd
@@ -1808,12 +1990,12 @@ SectionGroup "Configuration AlChess" SecGroupConfig
         ${EndIf}
     SectionEnd
 
-    ; -- Phase 4 : portage de Install-Stockfish (cascade CPU) ----------------
+    ; -- Phase 4 : portage de Install-Stockfish --------------------------------
     ; Equivalent de Install-Stockfish dans install_alchess.ps1 (issue #49).
-    ;
-    ; Cascade de variantes, de la plus rapide a la plus compatible :
-    ;   avx2 -> sse41-popcnt -> base (x86-64)
-    ; On ne garde que la premiere qui s'execute sans crasher (illegal instr).
+    ; Version figee ${SF_VERSION}, empreinte SHA-256 verifiee avant extraction
+    ; (issue #563, SEC-022 — cascade CPU avx2/sse41-popcnt/base retiree :
+    ; depuis sf_19 un seul binaire Windows "universal", voir le grand
+    ; commentaire pres de ${SF_VERSION} plus haut dans ce fichier).
     ;
     ; EXTRACTION ZIP (#56) : via plugin nsisunz, installe dans
     ; /usr/share/nsis/Plugins/ (meme processus qu'Inetc en #51).
@@ -1824,13 +2006,14 @@ SectionGroup "Configuration AlChess" SecGroupConfig
         DetailPrint "Installation de Stockfish"
         DetailPrint "================================================"
         DetailPrint "  dossier moteurs : $INSTDIR\${ENGINES_SUBDIR}"
+        DetailPrint "  version figee : ${SF_VERSION} (${SF_ASSET})"
 
         ; Initialiser le flag de succes
         StrCpy $StockfishOK 0
 
         ; Verifier si Stockfish est deja present
         FindFirst $R8 $R9 "$INSTDIR\${ENGINES_SUBDIR}\stockfish\stockfish*.exe"
-        StrCmp $R8 "" check_avx2 already_present
+        StrCmp $R8 "" sf_download already_present
 
         already_present:
             FindClose $R8
@@ -1839,40 +2022,14 @@ SectionGroup "Configuration AlChess" SecGroupConfig
             StrCpy $StockfishOK 1
             Goto end_stockfish
 
-        check_avx2:
+        sf_download:
             FindClose $R8
-
-            ; Test AVX2 (filtre rapide, non decisif pour BMI2)
-            Call TestAvx2Support
-            IntCmp $HasAvx2 1 try_avx2 skip_avx2 skip_avx2
-
-        try_avx2:
-            DetailPrint "AVX2 detecte — tentative variante avx2..."
-            StrCpy $R0 "${SF_URL_AVX2}"
-            StrCpy $R1 "avx2"
             Call TryStockfishVariant
-            IntCmp $StockfishOK 1 end_stockfish try_sse41 try_sse41
+            IntCmp $StockfishOK 1 end_stockfish sf_failed sf_failed
 
-        skip_avx2:
-            DetailPrint "AVX2 non detecte — variante avx2 ignoree."
-
-        try_sse41:
-            DetailPrint "Tentative variante sse41-popcnt..."
-            StrCpy $R0 "${SF_URL_SSE41}"
-            StrCpy $R1 "sse41-popcnt"
-            Call TryStockfishVariant
-            IntCmp $StockfishOK 1 end_stockfish try_base try_base
-
-        try_base:
-            DetailPrint "Tentative variante base (x86-64)..."
-            StrCpy $R0 "${SF_URL_BASE}"
-            StrCpy $R1 "x86-64 base"
-            Call TryStockfishVariant
-            IntCmp $StockfishOK 1 end_stockfish all_failed all_failed
-
-        all_failed:
+        sf_failed:
             DetailPrint "================================================"
-            DetailPrint "ECHEC : aucune variante Stockfish fonctionnelle."
+            DetailPrint "ECHEC : impossible d'installer Stockfish."
             DetailPrint "================================================"
             DetailPrint "Telechargez Stockfish manuellement depuis :"
             DetailPrint "  https://stockfishchess.org/download/"
@@ -1963,6 +2120,28 @@ SectionGroup "Configuration AlChess" SecGroupConfig
 
         vcredist_dl_ok:
             DetailPrint "  Telechargement reussi."
+
+            ; Signature Authenticode verifiee AVANT toute execution (issue
+            ; #563, SEC-022) : doit etre valide ET emise par Microsoft. En
+            ; cas d'echec (y compris si le controle lui-meme ne peut pas se
+            ; faire) : rien n'est execute, le fichier telecharge est
+            ; supprime, et c'est affiche clairement.
+            DetailPrint "  Verification de la signature numerique (doit etre Microsoft)..."
+            StrCpy $R0 "$TEMP\vc_redist.x64.exe"
+            Call VerifyVCRedistSignature
+            StrCmp $R9 "VALID" vcredist_sig_ok vcredist_sig_invalid
+
+        vcredist_sig_invalid:
+            DetailPrint "================================================"
+            DetailPrint "ECHEC : signature numerique invalide ou non-Microsoft"
+            DetailPrint "pour vc_redist.x64.exe. Fichier supprime par securite,"
+            DetailPrint "rien n'est execute."
+            DetailPrint "================================================"
+            Delete "$TEMP\vc_redist.x64.exe"
+            Goto vcredist_install_fail
+
+        vcredist_sig_ok:
+            DetailPrint "  Signature verifiee (Microsoft)."
             DetailPrint "  Installation du runtime (invite UAC attendue)..."
 
             ; ================================================================
