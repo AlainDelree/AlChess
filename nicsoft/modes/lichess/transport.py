@@ -11,7 +11,11 @@ bibliothèque standard, schéma https vérifié par `ensure_https` avant tout
 appel, jeton envoyé uniquement dans l'en-tête d'autorisation (jamais dans
 l'URL ni le corps), délai de dix secondes pour les requêtes ordinaires et
 délai plus large pour la lecture du flux (la pause entre deux lignes,
-lignes vides de maintien incluses, peut dépasser dix secondes).
+lignes vides de maintien incluses, peut dépasser dix secondes). Aucune
+redirection HTTP n'est jamais suivie (`urlopen_no_redirect`, issue #564) :
+`ensure_https` ne contrôle que la première adresse, et urllib suit sinon
+seul une redirection (301/302/303/307/308, GET comme POST) en renvoyant
+l'en-tête Authorization au nouveau serveur, même un autre site ou en http.
 
 N'importe jamais nicsoft.web (ARC-001).
 """
@@ -22,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from nicsoft.utils.net_safety import ensure_https
+from nicsoft.utils.net_safety import ensure_https, urlopen_no_redirect
 
 logger = logging.getLogger("niclink.lichess")
 
@@ -153,8 +157,9 @@ class UrllibTransport:
         data = urllib.parse.urlencode(fields).encode("utf-8") if fields else None
         req = urllib.request.Request(url, data=data, method=method, headers=_headers(token))
         try:
-            # Adresse vérifiée par ensure_https ci-dessus.
-            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as resp:  # noqa: S310  # nosec B310
+            # Adresse vérifiée par ensure_https ci-dessus ; urlopen_no_redirect
+            # (issue #564) ne suit jamais de redirection.
+            with urlopen_no_redirect(req, timeout=REQUEST_TIMEOUT_S) as resp:
                 return resp.read()
         except urllib.error.HTTPError as exc:
             raise _wrap_http_error(method, url, exc) from None
@@ -174,8 +179,9 @@ class UrllibTransport:
         ensure_https(url)
         req = urllib.request.Request(url, method="GET", headers=_headers(token))
         try:
-            # Adresse vérifiée par ensure_https ci-dessus.
-            with urllib.request.urlopen(req, timeout=GAME_STREAM_READ_TIMEOUT_S) as resp:  # noqa: S310  # nosec B310
+            # Adresse vérifiée par ensure_https ci-dessus ; urlopen_no_redirect
+            # (issue #564) ne suit jamais de redirection.
+            with urlopen_no_redirect(req, timeout=GAME_STREAM_READ_TIMEOUT_S) as resp:
                 for raw_line in resp:
                     yield raw_line.decode("utf-8", errors="replace").rstrip("\n")
         except urllib.error.HTTPError as exc:
@@ -203,8 +209,9 @@ class UrllibTransport:
         data = urllib.parse.urlencode(fields).encode("utf-8") if fields else None
         req = urllib.request.Request(url, data=data, method=method, headers=_headers(token))
         try:
-            # Adresse vérifiée par ensure_https ci-dessus.
-            resp = urllib.request.urlopen(req, timeout=STREAM_READ_TIMEOUT_S)  # noqa: S310  # nosec B310
+            # Adresse vérifiée par ensure_https ci-dessus ; urlopen_no_redirect
+            # (issue #564) ne suit jamais de redirection.
+            resp = urlopen_no_redirect(req, timeout=STREAM_READ_TIMEOUT_S)
         except urllib.error.HTTPError as exc:
             raise _wrap_http_error(method, url, exc) from None
         except socket.timeout:

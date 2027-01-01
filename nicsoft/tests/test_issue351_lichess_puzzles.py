@@ -127,7 +127,7 @@ def test_get_next_puzzle_ok(monkeypatch):
     payload, _ = _puzzle_payload(["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6"], initial_ply=4,
                                   solution=["a6b5", "f3e5"])
     body = json.dumps(payload).encode("utf-8")
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeResponse(body))
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", lambda req, timeout=None: _FakeResponse(body))
     result = puzzle_client.get_next_puzzle("lip_test_token")
     assert result["status"] == "ok"
     assert result["puzzle_id"] == "abcd1"
@@ -141,40 +141,40 @@ def test_get_next_puzzle_sans_jeton():
 def test_get_next_puzzle_jeton_invalide_401(monkeypatch):
     def raise_401(req, timeout=None):
         raise urllib.error.HTTPError(puzzle_client.PUZZLE_NEXT_URL, 401, "Unauthorized", {}, None)
-    monkeypatch.setattr("urllib.request.urlopen", raise_401)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", raise_401)
     assert puzzle_client.get_next_puzzle("lip_test")["status"] == "invalid"
 
 
 def test_get_next_puzzle_droit_manquant_403(monkeypatch):
     def raise_403(req, timeout=None):
         raise urllib.error.HTTPError(puzzle_client.PUZZLE_NEXT_URL, 403, "Forbidden", {}, None)
-    monkeypatch.setattr("urllib.request.urlopen", raise_403)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", raise_403)
     assert puzzle_client.get_next_puzzle("lip_test")["status"] == "missing_scope"
 
 
 def test_get_next_puzzle_limite_requetes_429(monkeypatch):
     def raise_429(req, timeout=None):
         raise urllib.error.HTTPError(puzzle_client.PUZZLE_NEXT_URL, 429, "Too Many Requests", {}, None)
-    monkeypatch.setattr("urllib.request.urlopen", raise_429)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", raise_429)
     assert puzzle_client.get_next_puzzle("lip_test")["status"] == "rate_limited"
 
 
 def test_get_next_puzzle_reseau_coupe(monkeypatch):
     def raise_url_error(req, timeout=None):
         raise urllib.error.URLError("pas de réseau")
-    monkeypatch.setattr("urllib.request.urlopen", raise_url_error)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", raise_url_error)
     assert puzzle_client.get_next_puzzle("lip_test")["status"] == "network_error"
 
 
 def test_get_next_puzzle_reponse_illisible_ne_plante_pas(monkeypatch):
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeResponse(b"pas du json"))
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", lambda req, timeout=None: _FakeResponse(b"pas du json"))
     assert puzzle_client.get_next_puzzle("lip_test")["status"] == "network_error"
 
 
 def test_get_next_puzzle_refuse_adresse_non_https(monkeypatch):
     monkeypatch.setattr(puzzle_client, "PUZZLE_NEXT_URL", "http://lichess.org/api/puzzle/next")
     called = []
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: called.append(1))
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", lambda *a, **k: called.append(1))
     with pytest.raises(Exception):
         puzzle_client.get_next_puzzle("lip_test")
     assert not called
@@ -188,7 +188,7 @@ def test_submit_puzzle_result_ok(monkeypatch):
         "glicko": {"rating": 1534, "deviation": 80, "provisional": False},
         "puzzles": [],
     }).encode("utf-8")
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeResponse(body))
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", lambda req, timeout=None: _FakeResponse(body))
     result = puzzle_client.submit_puzzle_result("lip_test", "abcd1", win=True)
     assert result == {
         "status": "ok", "rating_diff": 7, "new_rating": 1534, "provisional": False,
@@ -203,14 +203,14 @@ def test_submit_puzzle_result_sans_jeton_ou_sans_id():
 def test_submit_puzzle_result_droit_manquant_403(monkeypatch):
     def raise_403(req, timeout=None):
         raise urllib.error.HTTPError(puzzle_client.PUZZLE_BATCH_SOLVE_URL, 403, "Forbidden", {}, None)
-    monkeypatch.setattr("urllib.request.urlopen", raise_403)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", raise_403)
     assert puzzle_client.submit_puzzle_result("lip_test", "abcd1", win=False)["status"] == "missing_scope"
 
 
 def test_submit_puzzle_result_reseau_coupe(monkeypatch):
     def raise_url_error(req, timeout=None):
         raise urllib.error.URLError("pas de réseau")
-    monkeypatch.setattr("urllib.request.urlopen", raise_url_error)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", raise_url_error)
     assert puzzle_client.submit_puzzle_result("lip_test", "abcd1", win=False)["status"] == "network_error"
 
 
@@ -224,7 +224,7 @@ def test_submit_puzzle_result_corps_envoye_ne_contient_jamais_le_jeton(monkeypat
         captured["headers"] = dict(req.header_items())
         return _FakeResponse(json.dumps({"rounds": [], "glicko": None}).encode("utf-8"))
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", fake_urlopen)
     puzzle_client.submit_puzzle_result("lip_super_secret_token", "abcd1", win=True)
     assert b"lip_super_secret_token" not in captured["body"]
     assert captured["headers"].get("Authorization") == "Bearer lip_super_secret_token"
@@ -236,7 +236,7 @@ def test_test_token_signale_les_droits_des_problemes(monkeypatch):
     body = json.dumps({
         "lip_x": {"scopes": "board:play,puzzle:read,puzzle:write", "userId": "alain"},
     }).encode("utf-8")
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeResponse(body))
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", lambda req, timeout=None: _FakeResponse(body))
     result = lichess_client.test_token("lip_x")
     assert result["has_puzzle_read"] is True
     assert result["has_puzzle_write"] is True
@@ -244,7 +244,7 @@ def test_test_token_signale_les_droits_des_problemes(monkeypatch):
 
 def test_test_token_sans_droits_des_problemes(monkeypatch):
     body = json.dumps({"lip_x": {"scopes": "board:play", "userId": "alain"}}).encode("utf-8")
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeResponse(body))
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", lambda req, timeout=None: _FakeResponse(body))
     result = lichess_client.test_token("lip_x")
     assert result["has_puzzle_read"] is False
     assert result["has_puzzle_write"] is False

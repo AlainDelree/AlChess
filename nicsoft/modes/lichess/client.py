@@ -29,7 +29,7 @@ from nicsoft.modes.lichess.errors import (
     LichessRateLimitError,
 )
 from nicsoft.modes.lichess.game_client import GameClient
-from nicsoft.utils.net_safety import ensure_https
+from nicsoft.utils.net_safety import ensure_https, urlopen_no_redirect
 
 TOKEN_TEST_URL = "https://lichess.org/api/token/test"
 PLAYING_GAMES_URL = "https://lichess.org/api/account/playing"
@@ -232,8 +232,9 @@ def test_token(token: str, timeout_s: int = _TIMEOUT_S) -> dict:
         method="POST",
     )
     try:
-        # Adresse constante en https, vérifiée par ensure_https ci-dessus
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310  # nosec B310
+        # Adresse constante en https, vérifiée par ensure_https ci-dessus ;
+        # urlopen_no_redirect (issue #564) ne suit jamais de redirection.
+        with urlopen_no_redirect(req, timeout=timeout_s) as resp:
             raw = resp.read(_MAX_RESPONSE_BYTES)
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
@@ -383,8 +384,9 @@ def get_ongoing_games(token: str) -> dict:
         method="GET",
     )
     try:
-        # Adresse constante en https, vérifiée par ensure_https ci-dessus.
-        with urllib.request.urlopen(req, timeout=_PLAYING_TIMEOUT_S) as resp:  # noqa: S310  # nosec B310
+        # Adresse constante en https, vérifiée par ensure_https ci-dessus ;
+        # urlopen_no_redirect (issue #564) ne suit jamais de redirection.
+        with urlopen_no_redirect(req, timeout=_PLAYING_TIMEOUT_S) as resp:
             raw = resp.read(_MAX_RESPONSE_BYTES)
     except urllib.error.HTTPError as exc:
         if exc.code == 429:

@@ -45,7 +45,7 @@ def test_angle_connu_est_transmis_dans_l_adresse(monkeypatch):
             "puzzle": {"id": "p1", "solution": ["e2e4"], "themes": ["fork"]},
         }).encode("utf-8"))
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", fake_urlopen)
     puzzle_client.get_next_puzzle("lip_test", angle="fork")
     assert "angle=fork" in captured["url"]
 
@@ -60,7 +60,7 @@ def test_angle_phase_connue_est_transmise(monkeypatch):
             "puzzle": {"id": "p1", "solution": ["e2e4"], "themes": ["middlegame"]},
         }).encode("utf-8"))
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", fake_urlopen)
     puzzle_client.get_next_puzzle("lip_test", angle="middlegame")
     assert "angle=middlegame" in captured["url"]
 
@@ -77,7 +77,7 @@ def test_angle_inconnu_jamais_insere_dans_l_adresse(monkeypatch):
             "puzzle": {"id": "p1", "solution": ["e2e4"], "themes": ["fork"]},
         }).encode("utf-8"))
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", fake_urlopen)
     for bogus in ("'; DROP TABLE", "<script>", "../../etc/passwd", "mix", "", None):
         captured.clear()
         puzzle_client.get_next_puzzle("lip_test", angle=bogus)
@@ -94,7 +94,7 @@ def test_angle_absent_se_combine_avec_difficulty(monkeypatch):
             "puzzle": {"id": "p1", "solution": ["e2e4"], "themes": ["fork"]},
         }).encode("utf-8"))
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", fake_urlopen)
     puzzle_client.get_next_puzzle("lip_test", difficulty="easier", angle="pin")
     assert "angle=pin" in captured["url"]
     assert "difficulty=easier" in captured["url"]
@@ -148,7 +148,7 @@ def test_get_puzzle_dashboard_ok(monkeypatch):
             "nb": 12, "firstWins": 6, "replayWins": 0, "puzzleRatingAvg": 1600, "performance": 1550,
         }},
     })
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeResponse(body))
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", lambda req, timeout=None: _FakeResponse(body))
     result = puzzle_client.get_puzzle_dashboard("lip_test")
     assert result == {"status": "ok", "themes": {"fork": {"nb": 12, "first_wins": 6, "performance": 1550}}}
 
@@ -160,7 +160,7 @@ def test_get_puzzle_dashboard_url_utilise_les_jours_demandes(monkeypatch):
         captured["url"] = req.full_url
         return _FakeResponse(_dashboard_body({}))
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", fake_urlopen)
     puzzle_client.get_puzzle_dashboard("lip_test", days=7)
     assert captured["url"].endswith("/api/puzzle/dashboard/7")
 
@@ -172,40 +172,40 @@ def test_get_puzzle_dashboard_sans_jeton():
 def test_get_puzzle_dashboard_jeton_invalide_401(monkeypatch):
     def raise_401(req, timeout=None):
         raise urllib.error.HTTPError("url", 401, "Unauthorized", {}, None)
-    monkeypatch.setattr("urllib.request.urlopen", raise_401)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", raise_401)
     assert puzzle_client.get_puzzle_dashboard("lip_test")["status"] == "invalid"
 
 
 def test_get_puzzle_dashboard_droit_manquant_403(monkeypatch):
     def raise_403(req, timeout=None):
         raise urllib.error.HTTPError("url", 403, "Forbidden", {}, None)
-    monkeypatch.setattr("urllib.request.urlopen", raise_403)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", raise_403)
     assert puzzle_client.get_puzzle_dashboard("lip_test")["status"] == "missing_scope"
 
 
 def test_get_puzzle_dashboard_limite_requetes_429(monkeypatch):
     def raise_429(req, timeout=None):
         raise urllib.error.HTTPError("url", 429, "Too Many Requests", {}, None)
-    monkeypatch.setattr("urllib.request.urlopen", raise_429)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", raise_429)
     assert puzzle_client.get_puzzle_dashboard("lip_test")["status"] == "rate_limited"
 
 
 def test_get_puzzle_dashboard_reseau_coupe(monkeypatch):
     def raise_url_error(req, timeout=None):
         raise urllib.error.URLError("pas de réseau")
-    monkeypatch.setattr("urllib.request.urlopen", raise_url_error)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", raise_url_error)
     assert puzzle_client.get_puzzle_dashboard("lip_test")["status"] == "network_error"
 
 
 def test_get_puzzle_dashboard_reponse_illisible_ne_plante_pas(monkeypatch):
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeResponse(b"pas du json"))
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", lambda req, timeout=None: _FakeResponse(b"pas du json"))
     assert puzzle_client.get_puzzle_dashboard("lip_test")["status"] == "network_error"
 
 
 def test_get_puzzle_dashboard_refuse_adresse_non_https(monkeypatch):
     monkeypatch.setattr(puzzle_client, "PUZZLE_DASHBOARD_URL_TEMPLATE", "http://lichess.org/api/puzzle/dashboard/{days}")
     called = []
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: called.append(1))
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", lambda *a, **k: called.append(1))
     with pytest.raises(Exception):
         puzzle_client.get_puzzle_dashboard("lip_test")
     assert not called
@@ -219,7 +219,7 @@ def test_get_puzzle_dashboard_jeton_jamais_dans_l_url_ou_les_logs(monkeypatch):
         captured["headers"] = dict(req.header_items())
         return _FakeResponse(_dashboard_body({}))
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("nicsoft.modes.lichess.puzzle_client.urlopen_no_redirect", fake_urlopen)
     puzzle_client.get_puzzle_dashboard("lip_super_secret_token")
     assert "lip_super_secret_token" not in captured["url"]
     assert captured["headers"].get("Authorization") == "Bearer lip_super_secret_token"

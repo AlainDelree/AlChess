@@ -74,7 +74,7 @@ import urllib.request
 import chess
 import chess.pgn
 
-from nicsoft.utils.net_safety import ensure_https
+from nicsoft.utils.net_safety import ensure_https, urlopen_no_redirect
 from nicsoft.modes.lichess.client import ALCHESS_LICHESS_FAKE_NETWORK_FILE_ENV
 from nicsoft.modes.lichess.puzzle_themes import ALL_PUZZLE_ANGLES
 
@@ -248,8 +248,9 @@ def get_next_puzzle(token: str, difficulty: str | None = None, angle: str | None
         method="GET",
     )
     try:
-        # Adresse en https, vérifiée par ensure_https ci-dessus.
-        with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as resp:  # noqa: S310  # nosec B310
+        # Adresse en https, vérifiée par ensure_https ci-dessus ;
+        # urlopen_no_redirect (issue #564) ne suit jamais de redirection.
+        with urlopen_no_redirect(req, timeout=_TIMEOUT_S) as resp:
             raw = resp.read(_MAX_RESPONSE_BYTES)
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
@@ -307,8 +308,9 @@ def submit_puzzle_result(token: str, puzzle_id: str, win: bool, rated: bool = Tr
         method="POST",
     )
     try:
-        # Adresse constante en https, vérifiée par ensure_https ci-dessus.
-        with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as resp:  # noqa: S310  # nosec B310
+        # Adresse constante en https, vérifiée par ensure_https ci-dessus ;
+        # urlopen_no_redirect (issue #564) ne suit jamais de redirection.
+        with urlopen_no_redirect(req, timeout=_TIMEOUT_S) as resp:
             raw = resp.read(_MAX_RESPONSE_BYTES)
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
@@ -440,8 +442,9 @@ def get_puzzle_dashboard(token: str, days: int = PUZZLE_DASHBOARD_DEFAULT_DAYS) 
         method="GET",
     )
     try:
-        # Adresse en https, vérifiée par ensure_https ci-dessus.
-        with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as resp:  # noqa: S310  # nosec B310
+        # Adresse en https, vérifiée par ensure_https ci-dessus ;
+        # urlopen_no_redirect (issue #564) ne suit jamais de redirection.
+        with urlopen_no_redirect(req, timeout=_TIMEOUT_S) as resp:
             raw = resp.read(_MAX_RESPONSE_BYTES)
     except urllib.error.HTTPError as exc:
         if exc.code == 429:

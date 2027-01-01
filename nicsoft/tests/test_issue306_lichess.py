@@ -69,7 +69,7 @@ def test_default_config_lichess_token_vide():
 
 def test_test_token_valide_avec_board_play(monkeypatch):
     body = _fake_token_test_body("lip_test1234567890abcd", "board:play,email:read")
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeResponse(body))
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", lambda req, timeout=None: _FakeResponse(body))
     result = lichess_client.test_token("lip_test1234567890abcd")
     assert result == {
         "status": "ok",
@@ -85,7 +85,7 @@ def test_test_token_valide_avec_board_play(monkeypatch):
 
 def test_test_token_valide_sans_board_play(monkeypatch):
     body = _fake_token_test_body("lip_test1234567890abcd", "email:read")
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeResponse(body))
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", lambda req, timeout=None: _FakeResponse(body))
     result = lichess_client.test_token("lip_test1234567890abcd")
     assert result["status"] == "ok"
     assert result["has_board_play"] is False
@@ -93,7 +93,7 @@ def test_test_token_valide_sans_board_play(monkeypatch):
 
 def test_test_token_invalide(monkeypatch):
     body = json.dumps({"lip_bidon": None}).encode("utf-8")
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeResponse(body))
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", lambda req, timeout=None: _FakeResponse(body))
     result = lichess_client.test_token("lip_bidon")
     assert result == {"status": "invalid"}
 
@@ -101,7 +101,7 @@ def test_test_token_invalide(monkeypatch):
 def test_test_token_reseau_coupe(monkeypatch):
     def raise_url_error(req, timeout=None):
         raise urllib.error.URLError("pas de réseau")
-    monkeypatch.setattr("urllib.request.urlopen", raise_url_error)
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", raise_url_error)
     result = lichess_client.test_token("lip_quelconque")
     assert result == {"status": "network_error"}
 
@@ -109,7 +109,7 @@ def test_test_token_reseau_coupe(monkeypatch):
 def test_test_token_limite_requetes_429(monkeypatch):
     def raise_429(req, timeout=None):
         raise urllib.error.HTTPError("https://lichess.org/api/token/test", 429, "Too Many Requests", {}, None)
-    monkeypatch.setattr("urllib.request.urlopen", raise_429)
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", raise_429)
     result = lichess_client.test_token("lip_quelconque")
     assert result == {"status": "rate_limited"}
 
@@ -120,7 +120,7 @@ def test_test_token_autre_erreur_http(monkeypatch):
     réseau ("network_error") : statut dédié "lichess_error"."""
     def raise_500(req, timeout=None):
         raise urllib.error.HTTPError("https://lichess.org/api/token/test", 500, "Internal Error", {}, None)
-    monkeypatch.setattr("urllib.request.urlopen", raise_500)
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", raise_500)
     result = lichess_client.test_token("lip_quelconque")
     assert result == {"status": "lichess_error"}
 
@@ -135,7 +135,7 @@ def test_test_token_delai_depasse_socket_timeout(monkeypatch):
 
     def raise_timeout(req, timeout=None):
         raise socket_mod.timeout("délai dépassé")
-    monkeypatch.setattr("urllib.request.urlopen", raise_timeout)
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", raise_timeout)
     result = lichess_client.test_token("lip_quelconque")
     assert result == {"status": "network_error"}
 
@@ -143,7 +143,7 @@ def test_test_token_delai_depasse_socket_timeout(monkeypatch):
 def test_test_token_refuse_adresse_non_https_urlopen_jamais_appele(monkeypatch):
     monkeypatch.setattr(lichess_client, "TOKEN_TEST_URL", "http://lichess.org/api/token/test")
     called = []
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: called.append(1))
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", lambda *a, **k: called.append(1))
     with pytest.raises(ValueError, match="https"):
         lichess_client.test_token("lip_quelconque")
     assert not called
@@ -157,7 +157,7 @@ def test_test_token_user_agent_contient_alchess(monkeypatch):
         body = _fake_token_test_body("lip_x", "board:play")
         return _FakeResponse(body)
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", fake_urlopen)
     lichess_client.test_token("lip_x")
     assert captured["req"].headers.get("User-agent", "").startswith("AlChess/")
 

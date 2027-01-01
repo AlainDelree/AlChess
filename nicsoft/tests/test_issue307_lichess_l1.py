@@ -112,7 +112,7 @@ def _line(d: dict) -> str:
 
 def test_transport_refuse_adresse_non_https_sans_appeler_urlopen(monkeypatch):
     called = []
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: called.append(1))
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", lambda *a, **k: called.append(1))
     transport = UrllibTransport()
     with pytest.raises(ValueError, match="https"):
         transport.request("POST", "http://lichess.org/api/challenge/ai", "lip_x")
@@ -121,7 +121,7 @@ def test_transport_refuse_adresse_non_https_sans_appeler_urlopen(monkeypatch):
 
 def test_transport_stream_refuse_adresse_non_https(monkeypatch):
     called = []
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: called.append(1))
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", lambda *a, **k: called.append(1))
     transport = UrllibTransport()
     with pytest.raises(ValueError, match="https"):
         list(transport.stream_lines("http://lichess.org/api/board/game/stream/x", "lip_x"))
@@ -146,7 +146,7 @@ def test_transport_jeton_uniquement_dans_en_tete_authorization(monkeypatch):
         captured["timeout"] = timeout
         return _FakeResp()
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", fake_urlopen)
     transport = UrllibTransport()
     transport.request("POST", "https://lichess.org/api/challenge/ai", "lip_secret123456789012", fields={"level": 1})
 
@@ -164,7 +164,7 @@ def test_transport_http_error_mappe_sans_le_jeton(monkeypatch):
     def raise_http_error(req, timeout=None):
         raise urllib.error.HTTPError("https://lichess.org/api/x", 400, "Bad Request", {}, None)
 
-    monkeypatch.setattr("urllib.request.urlopen", raise_http_error)
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", raise_http_error)
     transport = UrllibTransport()
     with pytest.raises(TransportHTTPError) as exc_info:
         transport.request("POST", "https://lichess.org/api/x", "lip_secret")
@@ -178,7 +178,7 @@ def test_transport_url_error_devient_network_error(monkeypatch):
     def raise_url_error(req, timeout=None):
         raise urllib.error.URLError("pas de réseau")
 
-    monkeypatch.setattr("urllib.request.urlopen", raise_url_error)
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", raise_url_error)
     transport = UrllibTransport()
     with pytest.raises(TransportNetworkError):
         transport.request("GET", "https://lichess.org/api/x", "lip_secret")
@@ -190,7 +190,7 @@ def test_transport_timeout_devient_timeout_error(monkeypatch):
     def raise_timeout(req, timeout=None):
         raise socket.timeout("délai dépassé")
 
-    monkeypatch.setattr("urllib.request.urlopen", raise_timeout)
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", raise_timeout)
     transport = UrllibTransport()
     with pytest.raises(TransportTimeoutError):
         transport.request("GET", "https://lichess.org/api/x", "lip_secret")
@@ -207,7 +207,7 @@ def test_transport_stream_ignore_les_lignes_vides_de_maintien(monkeypatch):
         def __iter__(self):
             return iter([b"\n", b'{"type":"gameFull"}\n', b"\n"])
 
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeStreamResp())
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", lambda req, timeout=None: _FakeStreamResp())
     transport = UrllibTransport()
     lines = list(transport.stream_lines("https://lichess.org/api/board/game/stream/x", "lip_x"))
     assert lines == ["", '{"type":"gameFull"}', ""]

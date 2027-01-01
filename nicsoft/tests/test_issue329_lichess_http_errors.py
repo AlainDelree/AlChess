@@ -78,7 +78,7 @@ def test_transport_http_error_capture_code_et_journalise(monkeypatch, caplog, co
     def raise_err(req, timeout=None):
         raise _http_error("https://lichess.org/api/board/seek", code, body)
 
-    monkeypatch.setattr("urllib.request.urlopen", raise_err)
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", raise_err)
     transport = UrllibTransport()
     with caplog.at_level(logging.WARNING, logger="niclink.lichess"):
         with pytest.raises(TransportHTTPError) as exc_info:
@@ -101,7 +101,7 @@ def test_transport_retry_after_capture_pour_429(monkeypatch):
     def raise_err(req, timeout=None):
         raise _http_error("https://lichess.org/api/board/seek", 429, body, headers={"Retry-After": "42"})
 
-    monkeypatch.setattr("urllib.request.urlopen", raise_err)
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", raise_err)
     transport = UrllibTransport()
     with pytest.raises(TransportHTTPError) as exc_info:
         transport.request("POST", "https://lichess.org/api/board/seek", "lip_x", fields={"time": 15.0})
@@ -113,7 +113,7 @@ def test_transport_retry_after_absent_est_none(monkeypatch):
     def raise_err(req, timeout=None):
         raise _http_error("https://lichess.org/api/x", 429, b"{}")
 
-    monkeypatch.setattr("urllib.request.urlopen", raise_err)
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", raise_err)
     transport = UrllibTransport()
     with pytest.raises(TransportHTTPError) as exc_info:
         transport.request("GET", "https://lichess.org/api/x", "lip_x")
@@ -126,7 +126,7 @@ def test_transport_corps_tronque_a_500_caracteres_dans_le_journal(monkeypatch, c
     def raise_err(req, timeout=None):
         raise _http_error("https://lichess.org/api/board/seek", 400, long_body)
 
-    monkeypatch.setattr("urllib.request.urlopen", raise_err)
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", raise_err)
     transport = UrllibTransport()
     with caplog.at_level(logging.WARNING, logger="niclink.lichess"):
         with pytest.raises(TransportHTTPError):
@@ -140,7 +140,7 @@ def test_transport_connexion_refusee_pas_de_ligne_erreur_http(monkeypatch, caplo
     def raise_err(req, timeout=None):
         raise urllib.error.URLError(ConnectionRefusedError("refusée"))
 
-    monkeypatch.setattr("urllib.request.urlopen", raise_err)
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", raise_err)
     transport = UrllibTransport()
     with caplog.at_level(logging.WARNING, logger="niclink.lichess"):
         with pytest.raises(TransportNetworkError):
@@ -153,7 +153,7 @@ def test_transport_delai_depasse_devient_timeout_error(monkeypatch):
     def raise_timeout(req, timeout=None):
         raise socket.timeout("délai dépassé")
 
-    monkeypatch.setattr("urllib.request.urlopen", raise_timeout)
+    monkeypatch.setattr("nicsoft.modes.lichess.transport.urlopen_no_redirect", raise_timeout)
     transport = UrllibTransport()
     with pytest.raises(TransportTimeoutError):
         transport.request("POST", "https://lichess.org/api/board/seek", "lip_x", fields={"time": 15.0})

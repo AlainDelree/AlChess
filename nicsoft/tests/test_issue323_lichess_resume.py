@@ -100,7 +100,7 @@ def test_get_ongoing_games_401_est_invalide(monkeypatch):
     import urllib.error
     def boom(req, timeout=None):
         raise urllib.error.HTTPError(req.full_url, 401, "unauthorized", {}, None)
-    monkeypatch.setattr("urllib.request.urlopen", boom)
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", boom)
     assert lichess_client.get_ongoing_games("lip_x") == {"status": "invalid"}
 
 
@@ -108,7 +108,7 @@ def test_get_ongoing_games_429_est_rate_limited(monkeypatch):
     import urllib.error
     def boom(req, timeout=None):
         raise urllib.error.HTTPError(req.full_url, 429, "too many", {}, None)
-    monkeypatch.setattr("urllib.request.urlopen", boom)
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", boom)
     assert lichess_client.get_ongoing_games("lip_x") == {"status": "rate_limited"}
 
 
@@ -116,17 +116,17 @@ def test_get_ongoing_games_coupure_reseau(monkeypatch):
     import urllib.error
     def boom(req, timeout=None):
         raise urllib.error.URLError("pas de réseau")
-    monkeypatch.setattr("urllib.request.urlopen", boom)
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", boom)
     assert lichess_client.get_ongoing_games("lip_x") == {"status": "network_error"}
 
 
 def test_get_ongoing_games_reponse_illisible_est_network_error(monkeypatch):
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeUrlResponse(b"pas du json"))
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", lambda req, timeout=None: _FakeUrlResponse(b"pas du json"))
     assert lichess_client.get_ongoing_games("lip_x") == {"status": "network_error"}
 
 
 def test_get_ongoing_games_aucune_partie_en_cours(monkeypatch):
-    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({"nbMyTurn": 0, "nowPlaying": []}))
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", _fake_urlopen({"nbMyTurn": 0, "nowPlaying": []}))
     result = lichess_client.get_ongoing_games("lip_x")
     assert result == {"status": "ok", "games": [], "total": 0}
 
@@ -147,7 +147,7 @@ def test_get_ongoing_games_partie_humain_blitz_defi_direct_est_reprenable(monkey
     friend_blitz = _nowplaying_ai_standard(game_id="human0001")
     friend_blitz["source"] = "friend"
     friend_blitz["opponent"] = {"id": "bob", "username": "bob"}
-    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", _fake_urlopen({
         "nbMyTurn": 1, "nowPlaying": [friend_blitz],
     }))
     result = lichess_client.get_ongoing_games("lip_x")
@@ -168,7 +168,7 @@ def test_get_ongoing_games_partie_humain_blitz_appariee_non_reprenable(monkeypat
     lobby_blitz = _nowplaying_ai_standard(game_id="human0002")
     lobby_blitz["source"] = "lobby"
     lobby_blitz["opponent"] = {"id": "bob", "username": "bob"}
-    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", _fake_urlopen({
         "nbMyTurn": 1, "nowPlaying": [lobby_blitz],
     }))
     result = lichess_client.get_ongoing_games("lip_x")
@@ -183,7 +183,7 @@ def test_get_ongoing_games_partie_humain_bullet_jamais_reprenable(monkeypatch):
     bullet = _nowplaying_ai_standard(game_id="human0003", speed="bullet")
     bullet["source"] = "friend"
     bullet["opponent"] = {"id": "bob", "username": "bob"}
-    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", _fake_urlopen({
         "nbMyTurn": 1, "nowPlaying": [bullet],
     }))
     result = lichess_client.get_ongoing_games("lip_x")
@@ -201,7 +201,7 @@ def test_get_ongoing_games_partie_humain_rapide_toujours_reprenable(monkeypatch)
     rapid_lobby = _nowplaying_ai_standard(game_id="human0004", speed="rapid")
     rapid_lobby["source"] = "lobby"
     rapid_lobby["opponent"] = {"id": "bob", "username": "bob"}
-    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", _fake_urlopen({
         "nbMyTurn": 1, "nowPlaying": [rapid_lobby],
     }))
     result = lichess_client.get_ongoing_games("lip_x")
@@ -215,7 +215,7 @@ def test_get_ongoing_games_variante_non_standard_non_reprenable(monkeypatch):
     cadence/source — raison exacte "variant", distincte de "speed"."""
     chess960 = _nowplaying_ai_standard(game_id="human0005", speed="rapid")
     chess960["variant"] = {"key": "chess960", "name": "Chess960"}
-    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", _fake_urlopen({
         "nbMyTurn": 1, "nowPlaying": [chess960],
     }))
     result = lichess_client.get_ongoing_games("lip_x")
@@ -236,7 +236,7 @@ def test_get_ongoing_games_correspondance_est_listee_et_reprenable(monkeypatch):
     reprenable (`isBoardCompatible` est vacueusement vrai sans
     `clockConfig`, voir le commentaire de _RESUMABLE_VARIANTS, client.py)."""
     correspondence = _nowplaying_ai_standard(game_id="corr00001", speed="correspondence")
-    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", _fake_urlopen({
         "nbMyTurn": 1, "nowPlaying": [correspondence],
     }))
     result = lichess_client.get_ongoing_games("lip_x")
@@ -254,7 +254,7 @@ def test_get_ongoing_games_position_personnalisee_est_reprenable(monkeypatch):
     "unresumable_reason: variant" à tort."""
     from_position = _nowplaying_ai_standard(game_id="fp000001", speed="correspondence")
     from_position["variant"] = {"key": "fromPosition", "name": "From Position"}
-    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", _fake_urlopen({
         "nbMyTurn": 1, "nowPlaying": [from_position],
     }))
     result = lichess_client.get_ongoing_games("lip_x")
@@ -268,7 +268,7 @@ def test_get_ongoing_games_classique_90_30_compte_normalement(monkeypatch):
     listée, reprenable, et empêche la création d'une autre partie
     (voir test_issue325_lichess_single_game.py pour le garde-fou)."""
     classical = _nowplaying_ai_standard(game_id="classic001", speed="classical", seconds_left=5300)
-    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", _fake_urlopen({
         "nbMyTurn": 1, "nowPlaying": [classical],
     }))
     result = lichess_client.get_ongoing_games("lip_x")
@@ -281,7 +281,7 @@ def test_get_ongoing_games_classique_90_30_compte_normalement(monkeypatch):
 def test_get_ongoing_games_propose_la_partie_ia_standard(monkeypatch):
     game = _nowplaying_ai_standard(game_id="aBcD1234", color="black", opponent_ai=4,
                                     speed="rapid", is_my_turn=False, seconds_left=742)
-    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({"nbMyTurn": 0, "nowPlaying": [game]}))
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", _fake_urlopen({"nbMyTurn": 0, "nowPlaying": [game]}))
     result = lichess_client.get_ongoing_games("lip_x")
     assert result["status"] == "ok"
     assert result["total"] == 1
@@ -302,7 +302,7 @@ def test_get_ongoing_games_plusieurs_parties_toutes_listees(monkeypatch):
     AUTRE partie que celle qu'il venait de jouer, voir rapport de clôture)."""
     first = _nowplaying_ai_standard(game_id="first0001")
     second = _nowplaying_ai_standard(game_id="second002")
-    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen({
+    monkeypatch.setattr("nicsoft.modes.lichess.client.urlopen_no_redirect", _fake_urlopen({
         "nbMyTurn": 2, "nowPlaying": [first, second],
     }))
     result = lichess_client.get_ongoing_games("lip_x")
