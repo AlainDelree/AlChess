@@ -138,7 +138,14 @@ def _np_state_isolee(tmp_path, monkeypatch):
     thread = finales_launcher._finale_thread
     if thread is not None and thread.is_alive():
         backend.action_queue.put({"type": "back_menu"})
-        thread.join(timeout=3.0)
+        # Issue #568 : 3s pouvait ne pas suffire sous forte charge CPU pour
+        # que `_run_finale` rejoigne lui-même son fil `finale_actions_
+        # watcher` (voir son propre correctif, issue #540/#568, dans
+        # finales.py) — relevé pour laisser le temps à CE rejoint interne,
+        # désormais sans borne côté production, plutôt que d'abandonner ici
+        # et de laisser la session suivante démarrer pendant qu'elle tourne
+        # encore.
+        thread.join(timeout=10.0)
     set_virtual_mode(False)
     finales_launcher._finale_thread = None
     np_mod._np.clear()
@@ -292,6 +299,14 @@ def test_tirage_echec_nomme_les_reglages_actifs_assouplissables(_np_state_isolee
 
 
 def test_tirage_echec_stockfish_sans_reglages_actifs(_np_state_isolee, monkeypatch):
+    # Issue #568 : sans cette garde, `_build_tirage_engine()` (appelé par
+    # `_calculer` AVANT `generer_position`, monkeypatché plus bas) lançait
+    # un VRAI Stockfish (présent sur ce poste, /usr/games/stockfish) — deux
+    # sous-processus réels par test, lent et instable sous charge, jamais
+    # voulu ici (seul le message "reglages_actifs" est sous test). Même
+    # garde que test_tirage_stockfish_succes_adversaire_varie_disponible
+    # ci-dessus.
+    monkeypatch.setenv("ALCHESS_FINALES_FAKE_ENGINE", "1")
     np_mod.finale_np_tirage_maj({
         "methode": "stockfish", "materiel": {"tour": {"blancs": 1, "noirs": 0}},
         "camp_alain_pref": "blancs", "trait_pref": "camp", "resultat_voulu": "hasard",
@@ -799,7 +814,12 @@ def test_autre_position_coup_joue_pendant_le_dernier_essai_partie_preservee(_np_
     fen_apres_coup = _dernier_etat(backend)["fen"]
 
     debloquer.set()  # le tirage "réussit" ENFIN, mais trop tard
-    time.sleep(0.3)
+    # Issue #568 : fait OBSERVABLE (le calcul a bien fini sa phase
+    # d'annulation, voir finales.py::_lancer_tirage_autre) plutôt qu'un
+    # délai fixe, qui pouvait être trop court sous charge et laisser
+    # passer l'assertion alors que le calcul tardif n'avait pas encore eu
+    # la main.
+    assert _attendre(lambda: _dernier_etat(backend).get("tirage_en_cours") is False)
     assert _dernier_etat(backend)["fen"] == fen_apres_coup  # jamais remplacée par nouvelle_fen
     assert _dernier_etat(backend)["fen"] != nouvelle_fen
     _arreter_finale()
@@ -849,6 +869,12 @@ def test_titre_suit_aussi_nulle_vers_gagnante(_np_state_isolee, monkeypatch):
     plan de test de l'issue."""
     backend = _np_state_isolee
     monkeypatch.setattr(finales_launcher, "_build_jouer_fn", _fake_build_jouer_fn())
+    # Issue #568 : « Autre position » avec la méthode "stockfish" appelle
+    # elle aussi _build_tirage_engine() (voir finales.py::_lancer_tirage_
+    # autre), jamais monkeypatché ici — sans cette garde, un vrai Stockfish
+    # était lancé (présent sur ce poste) malgré le "generer_position"
+    # patché plus bas, lent et instable sous charge.
+    monkeypatch.setenv("ALCHESS_FINALES_FAKE_ENGINE", "1")
     set_virtual_mode(True)
     resultat = {"fen": chess.STARTING_FEN, "camp_alain": "blancs", "resultat": "nulle", "essais": 1}
     finales_launcher.launch_finale_tirage(resultat, "stockfish", {})

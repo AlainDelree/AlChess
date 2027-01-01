@@ -1704,6 +1704,16 @@ def _lancer_tirage_autre(ctx: dict) -> None:
             )
             session["tirage_en_cours"] = False
             if coup_joue_pendant_recherche:
+                # Issue #568 : annulation SILENCIEUSE (jamais de message
+                # d'échec, voir docstring) mais pas MUETTE — sans ce
+                # "finale_etat", l'écran restait figé sur "Tirage en
+                # cours…" pour toujours (le coup d'Alain a déjà son propre
+                # évènement, envoyé par la boucle principale AVANT que ce
+                # calcul ne revienne, avec tirage_en_cours encore à True à
+                # ce moment-là) tant qu'aucun autre évènement ne venait le
+                # redessiner.
+                etat = _etat_unifie(session, lignes_demo, ligne_pref)
+                send_event("finale_etat", {**etat, "reflexion": False, "tirage_en_cours": False})
                 return
             if resultat is None or "erreur" in resultat:
                 # Issue #512, point 6 : message FIXE près du bouton « Autre
@@ -3185,10 +3195,21 @@ def _run_finale(entree: dict, camps_inverses: bool, generation: int, indice_pref
         if watcher.is_alive():
             logger.warning(
                 "[FINALES] fil _actions_watcher (génération %d) encore actif "
-                "après 5s à la fin de la session — risque de vol d'action ou "
-                "d'événement périmé pour la session suivante",
+                "après 5s à la fin de la session — attente prolongée, SANS "
+                "BORNE CETTE FOIS, avant de rendre la main (issue #568). Ce "
+                "fil ne bloque jamais (sa seule attente interne est le "
+                "get_action(timeout=0.3) ci-dessus, et `back_requested` est "
+                "déjà posé) : un simple retard d'ordonnancement CPU finit "
+                "toujours par se résorber. Mais `_finale_thread` ne doit "
+                "JAMAIS se signaler terminé tant qu'il lit encore la file "
+                "d'actions GLOBALE, partagée avec la session SUIVANTE — "
+                "sinon il peut lui voler une action ou lui envoyer un "
+                "évènement périmé (cause réelle de l'échec intermittent "
+                "#534/#537/#538/#540, reproduit ici sous -n 8 sans même "
+                "charge artificielle supplémentaire).",
                 generation,
             )
+            watcher.join()
 
     # Issue #560 : clôt le bilan de la tentative en cours — « Retour au
     # menu »/« Choisir une autre finale »/« Réglages du tirage » (les trois

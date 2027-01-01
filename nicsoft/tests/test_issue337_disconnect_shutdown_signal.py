@@ -22,17 +22,31 @@ import pytest
 from nicsoft.web import server
 
 
-@pytest.fixture(autouse=True)
-def _reset_disconnect_timer():
-    """État de module à remettre à zéro pour ne pas contaminer les autres tests
-    (y compris _connected_pages, introduit par #483 — ces tests appellent
-    on_disconnect() directement sans jamais passer par on_connect())."""
-    yield
+def _cancel_timer_and_reset():
     with server._disconnect_timer_lock:
         if server._disconnect_timer and server._disconnect_timer.is_alive():
             server._disconnect_timer.cancel()
         server._disconnect_timer = None
         server._connected_pages = 0
+
+
+@pytest.fixture(autouse=True)
+def _reset_disconnect_timer():
+    """État de module à remettre à zéro AVANT ET APRÈS chaque test (issue
+    #568) — `_connected_pages`/`_disconnect_timer` (introduits par #483)
+    sont un état de MODULE partagé avec d'autres fichiers qui appellent le
+    vrai `server.on_connect()` (ex. test_issue507_finale_part_a.py, qui ne
+    le remet lui-même jamais à zéro). Sans la remise à zéro EN ENTRÉE ici
+    (seule présente avant ce correctif), un `_connected_pages` resté positif
+    à cause d'un AUTRE fichier exécuté juste avant dans le même worker fait
+    `on_disconnect()` rendre la main AVANT de créer un nouveau timer (voir
+    son `if _connected_pages > 0: return`) — `_disconnect_timer` restait
+    alors `None` au moment même où ce test le lisait, plantage observé au
+    hasard sous charge (ordonnancement pytest-xdist différent d'un worker à
+    l'autre)."""
+    _cancel_timer_and_reset()
+    yield
+    _cancel_timer_and_reset()
 
 
 def test_timeout_deconnexion_envoie_sigterm_pas_os_exit(monkeypatch):

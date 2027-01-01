@@ -309,7 +309,14 @@ def _finales_state_isolee(tmp_path, monkeypatch):
     thread = finales_launcher._finale_thread
     if thread is not None and thread.is_alive():
         backend.action_queue.put({"type": "back_menu"})
-        thread.join(timeout=3.0)
+        # Issue #568 : 3s pouvait ne pas suffire sous forte charge CPU pour
+        # que `_run_finale` rejoigne lui-même son fil `finale_actions_
+        # watcher` (voir son propre correctif, issue #540/#568, dans
+        # finales.py) — relevé pour laisser le temps à CE rejoint interne,
+        # désormais sans borne côté production, plutôt que d'abandonner ici
+        # et de laisser la session suivante démarrer pendant qu'elle tourne
+        # encore.
+        thread.join(timeout=10.0)
     set_virtual_mode(False)
     finales_launcher._finale_thread = None
     finales_launcher._enregistrement_dernier_echec = False
@@ -464,9 +471,22 @@ def test_reprendre_le_seul_coup_joue_supprime_le_fichier(_finales_state_isolee, 
     vb.post_move(chess.Move.from_uci("a1d1").uci())
     fichier = _dossier_parties() / "partie_1.pgn"
     assert _attendre(fichier.exists)
+    # Issue #568 : « Reprendre mon coup » est purement et silencieusement
+    # IGNORÉ tant que la réponse de l'adversaire est en cours de réflexion
+    # (voir `en_reflexion`/_handle_finale_action) — attendre qu'elle soit
+    # bien jouée avant d'envoyer l'action, sans quoi elle peut se perdre
+    # (observé au hasard sous charge, quand la réponse instantanée du faux
+    # moteur met malgré tout plus de temps à être traitée).
+    assert _attendre(lambda: _dernier_etat(backend) is not None and _dernier_etat(backend).get("reflexion") is False)
 
     ihm_port.get_action_queue().put({"type": "finale_reprendre_coup"})
-    assert _attendre(lambda: not fichier.exists())
+    # Issue #568 : le retrait passe par le même verrou que l'écriture en
+    # arrière-plan la plus récente (voir EnregistrementPartie.retirer/
+    # _ecrire) — jamais corrompu, mais peut attendre la fin d'une écriture
+    # déjà en vol avant de s'exécuter ; délai par défaut (5s) parfois trop
+    # court sous forte charge, relevé ici comme pour test_issue507_finale_
+    # position_hasard.py (timeout=10.0).
+    assert _attendre(lambda: not fichier.exists(), timeout=10.0)
     _arreter_finale()
 
 
@@ -493,9 +513,15 @@ def test_reprendre_un_coup_parmi_d_autres_reecrit_un_fichier_raccourci(_finales_
     assert _attendre(lambda: _dernier_etat(backend) is not None and _dernier_etat(backend).get("reflexion") is False)
     vb.post_move(chess.Move.from_uci("e2d2").uci())  # "Kd2"
     assert _attendre(lambda: "Kd2" in fichier.read_text())
+    # Issue #568 : même course que ci-dessus — attendre la fin de la
+    # réflexion de l'adversaire avant d'envoyer « Reprendre mon coup »,
+    # sans quoi l'action peut être ignorée silencieusement (voir
+    # `en_reflexion`) et jamais retentée.
+    assert _attendre(lambda: _dernier_etat(backend) is not None and _dernier_etat(backend).get("reflexion") is False)
 
     ihm_port.get_action_queue().put({"type": "finale_reprendre_coup"})
-    assert _attendre(lambda: fichier.exists() and "Kd2" not in fichier.read_text())
+    # Issue #568 : même raison que ci-dessus (timeout=10.0).
+    assert _attendre(lambda: fichier.exists() and "Kd2" not in fichier.read_text(), timeout=10.0)
     assert "Rd1" in fichier.read_text()
     _arreter_finale()
 
