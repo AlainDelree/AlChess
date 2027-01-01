@@ -368,6 +368,100 @@ SAFE_IDENTIFIERS = {
     "subId", "subAttr", "onchangeChain",
 }
 
+# Liste blanche PROPRE aux puits directs .innerHTML/.insertAdjacentHTML
+# (issue #566 : contrairement à SAFE_IDENTIFIERS, qui vaut pour N'IMPORTE
+# QUELLE interpolation ${...} d'un gabarit, ces entrées ne sont vérifiées
+# que pour une expression affectée ENTIÈREMENT à .innerHTML (ou passée
+# telle quelle à insertAdjacentHTML), jamais pour un simple ${...}) —
+# variable locale déjà entièrement construite par des gabarits à backticks
+# eux-mêmes validés ailleurs dans ce fichier, ou contenu relu depuis le DOM
+# (jamais une source externe neuve). Revue une par une, avec sa raison.
+SAFE_INNERHTML_EXPRS = {
+    # _exRenderCourbeErreurs() (app_exercices.js) : svg est construit pièce
+    # par pièce par des gabarits à backticks n'utilisant que des nombres/
+    # coordonnées déjà dans SAFE_IDENTIFIERS (W, H, padL, xAt(i).toFixed(1),
+    # etc.) — jamais de texte externe.
+    "svg",
+    # exSetInstructions(msg)/exSetFeedback(msg, ...) (app_exercices.js) :
+    # msg est un PARAMÈTRE, pas une variable locale — tous ses appelants
+    # (grep `exSetInstructions(`) passent soit un t("clé") nu, soit un
+    # gabarit à backticks déjà esc()-échappé, soit `instr` (voir ci-dessous).
+    # outils_pgn_import_result/résultats Polyglot (app_outils.js) : msg
+    # local, construit uniquement depuis des gabarits à backticks
+    # esc()-échappés dans la même fonction.
+    "msg",
+    # Très nombreuses fonctions de rendu (renderHistory/_renderHistory,
+    # _retransRenderHistory, retransSaveContinue, _outilsPgnRenderPreview,
+    # _exRenderLigneBilan, etc.) : `html` y est TOUJOURS une variable
+    # locale accumulée exclusivement via des gabarits à backticks déjà
+    # validés par test_toute_interpolation_html_est_echappee_ou_whitelistee
+    # ci-dessus (jamais une concaténation brute non revue) — revérifié
+    # fonction par fonction pour l'issue #566.
+    "html",
+    # exercice_end_of_line (app_exercices.js) : instr = t("...") + "<br>" +
+    # t("...") puis instr += _exBilanLigneHtml(data.bilan) — deux t() nus
+    # (clé littérale) et un appel déjà esc()-échappé en interne, jamais de
+    # texte externe brut.
+    "instr",
+    # finaleOuvrirAideAides() (app_finales.js, issue #525) : contenu =
+    # "<ul>" + items.map(...).join("") + "</ul>" — items est une liste
+    # FIGÉE de clés i18n (voir la fonction), chaque entrée du map() étant
+    # elle-même "<li>" + esc(t(labelKey)) + ... + "</li>" (esc() sur
+    # chaque t()) — jamais de texte externe.
+    "contenu",
+    # finaleFlipBoard()/laboFlipBoard() (app_finales.js/app_labo.js,
+    # retournement d'affichage #522) : s.html est une RELECTURE de
+    # sq.innerHTML capturée dans LA MÊME fonction juste avant de
+    # reconstruire le plateau (snapshot/restauration) — jamais un contenu
+    # neuf, seulement ce que la case affichait déjà (déjà passé par
+    # PIECES[piece]||esc(piece) lors de sa pose initiale).
+    "s.html",
+    # Rendu de case d'échiquier en mode "affichage seul" (PIECES = table
+    # figée lettre FEN -> glyphe, voir _EXPLORE_PIECE dans SAFE_IDENTIFIERS
+    # pour le même principe) : repli esc(piece)/"" si la lettre FEN est
+    # absente de la table — jamais le fragment HTML construit à partir
+    # d'une donnée externe. Motif identique répété tel quel dans
+    # app.js/app_exercices.js/app_finales.js/app_finale_np.js/app_labo.js/
+    # app_lichess_puzzles.js/app_mes_puzzles(_jouer).js/app_retranscription.js
+    # (jamais de gabarit à backticks à ce point d'affectation, donc jamais
+    # vu par le garde-fou (a) avant l'issue #566).
+    'piece ? (PIECES[piece] || esc(piece)) : ""',
+    # app_position_editor.js (éditeur de position, ligne "sq.innerHTML = ...")
+    # : même motif, sans repli esc() car le repli "" ne rend jamais la
+    # lettre FEN elle-même (rien n'est affiché si la table ne connaît pas
+    # la pièce).
+    'piece ? (PIECES[piece] || "") : ""',
+    # app_position_editor.js (_peBuildPalette, palette de pièces de
+    # l'éditeur) : p provient de "KQRBNPkqrbnp".split("").forEach(p => ...)
+    # — alphabet FIGÉ de 12 lettres, jamais une donnée externe ; PIECES[p]
+    # est la même table figée que ci-dessus.
+    "PIECES[p] || p",
+    # updateMaterial() (app.js) : topHtml/botHtml sont des variables
+    # locales accumulées uniquement via des gabarits à backticks déjà
+    # validés (symW[p]/symB[p]/diff/Math.abs(diff), tous dans
+    # SAFE_IDENTIFIERS) ; le repli "&nbsp;" est un littéral HTML statique
+    # affiché quand aucune pièce n'a été capturée.
+    "botHtml || '&nbsp;'",
+    "topHtml || '&nbsp;'",
+    # i18n.js::applyToDOM() : mécanisme `data-i18n-html` documenté dans
+    # CLAUDE.md — la clé (el.dataset.i18nHtml) est un attribut HTML écrit
+    # par le développeur dans les gabarits (jamais une donnée externe), et
+    # t(clé) ne renvoie qu'une valeur des fichiers de traduction
+    # fr.json/en.json/de.json (développeur, jamais le joueur/serveur).
+    "t(el.dataset.i18nHtml)",
+    # _exBilanPeriodeHtml(data.reset_at)/_exMiniBoardSvg(err.path_uci)
+    # (app_exercices.js) : fonctions qui construisent TOUJOURS leur retour
+    # à partir de gabarits à backticks esc()-échappés (mêmes fonctions que
+    # pour "html"/"svg" ci-dessus, revues une à une) — jamais leur argument
+    # renvoyé tel quel.
+    "_exBilanPeriodeHtml(data.reset_at)",
+    "_exMiniBoardSvg(err.path_uci)",
+    # finaleRecettesResultat (app_finales.js) : lignes est un tableau dont
+    # CHAQUE élément est poussé via esc(t(...)) (voir la fonction) — jamais
+    # de texte brut ; "<br>" est un séparateur littéral statique.
+    'lignes.join("<br>")',
+}
+
 # Préfixes d'appel équivalents à esc( : _pgnLibEsc délègue littéralement à
 # esc() (voir app.js) ; qualiteColor/qualiteSymbole sont des switch/default
 # qui ne retournent JAMAIS leur argument tel quel (palette/glyphes figés),
@@ -377,7 +471,33 @@ _ESC_EQUIVALENT_PREFIXES = ("esc(", "_pgnLibEsc(", "qualiteColor(", "qualiteSymb
 _BARE_T_RE = re.compile(r'^t\(\s*(["\'])[\w.]+\1\s*\)$')
 _ESC_FALLBACK_RE = re.compile(r'^(esc|_pgnLibEsc)\(.*\)\s*\|\|\s*(".*"|\'.*\')$')
 _T_WITH_VARS_RE = re.compile(r'^t\(\s*(["\'])[\w.]+\1\s*,\s*(\{.*\})\s*\)$', re.S)
-_STRING_LITERAL_RE = re.compile(r'^(".*"|\'.*\')$', re.S)
+
+
+def _is_single_string_literal(expr):
+    """True seulement si `expr` est UN SEUL littéral '...'/"..." (rien
+    avant son guillemet ouvrant, rien après son guillemet fermant non
+    échappé) — PAS un `^(".*"|'.*')$` naïf (issue #566) : ce dernier
+    matche aussi bien "<div>" + nom + "</div>" (guillemet ouvrant du
+    premier littéral ... guillemet fermant du dernier, ".*" greedy avalant
+    la concaténation ENTIÈRE au milieu) que "x" tout seul — un faux
+    négatif qui aurait laissé passer n'importe quelle variable externe non
+    échappée insérée par concaténation, tant que la chaîne commence et finit
+    par un guillemet."""
+    if len(expr) < 2:
+        return False
+    quote = expr[0]
+    if quote not in ("'", '"'):
+        return False
+    i, n = 1, len(expr)
+    while i < n:
+        c = expr[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == quote:
+            return i == n - 1
+        i += 1
+    return False
 
 
 def _split_ternary(expr):
@@ -495,9 +615,9 @@ def _is_safe(expr, _depth=0):
         return True
     if _BARE_T_RE.match(expr):
         return True
-    if _STRING_LITERAL_RE.match(expr):
+    if _is_single_string_literal(expr):
         return True
-    if expr in SAFE_T_CALLS or expr in SAFE_IDENTIFIERS:
+    if expr in SAFE_T_CALLS or expr in SAFE_IDENTIFIERS or expr in SAFE_INNERHTML_EXPRS:
         return True
     if _depth >= 4:
         return False
@@ -540,6 +660,150 @@ def _unsafe_interpolations():
     return unsafe
 
 
+# ── (c) Puits .innerHTML/.insertAdjacentHTML : concaténation et variable ───
+# relue ensuite (issue #566) — (a) ci-dessus ne voit QUE les ${...} d'un
+# gabarit à backticks ; il manque donc (1) une concaténation par guillemets
+# simples/doubles ("<div>" + x + "</div>") et (2) un identifiant nu (ou un
+# appel de fonction) réaffecté ENTIER à .innerHTML sans passer par aucun
+# gabarit au point d'affectation (ex. `el.innerHTML = html;`, `html` ayant
+# été construit plus haut). On cherche ici directement les puits connus
+# (.innerHTML =, .innerHTML +=, insertAdjacentHTML(pos, ...)) et on
+# applique _is_safe() à l'expression entière qui leur est affectée —
+# _is_safe() sait déjà découper une concaténation ("+" de premier niveau)
+# et redescendre dans un gabarit à backticks imbriqué ; il ne manquait que
+# la liste SAFE_INNERHTML_EXPRS ci-dessus pour les identifiants/appels nus.
+
+_SINK_TRIGGER_RE = re.compile(
+    r"\.innerHTML\s*(?:\+=|=(?!=))\s*"
+    r"|\.insertAdjacentHTML\(\s*[^,]*?,\s*"
+)
+
+
+def _find_expr_end(source, start):
+    """À partir de `start` (début d'une expression JS), avance jusqu'à sa
+    fin naturelle : le premier ';' rencontré à la même profondeur de
+    parenthèses/crochets/accolades qu'au départ, ou le caractère fermant
+    qui ramènerait cette profondeur sous son niveau de départ (cas d'une
+    expression qui est un ARGUMENT sans point-virgule propre, ex. le 2e
+    argument d'insertAdjacentHTML(pos, EXPR)). Mêmes règles de saut
+    (commentaires/chaînes/regex/gabarit à backticks, consommé comme bloc
+    opaque) que `_extract_backtick_templates` ci-dessus."""
+    n = len(source)
+    i = start
+    depth = 0
+    in_single = in_double = in_line_comment = in_block_comment = False
+    while i < n:
+        c = source[i]
+        if in_line_comment:
+            if c == "\n":
+                in_line_comment = False
+            i += 1
+            continue
+        if in_block_comment:
+            if c == "*" and source[i + 1:i + 2] == "/":
+                in_block_comment = False
+                i += 2
+                continue
+            i += 1
+            continue
+        if in_single:
+            if c == "\\":
+                i += 2
+                continue
+            if c == "'":
+                in_single = False
+            i += 1
+            continue
+        if in_double:
+            if c == "\\":
+                i += 2
+                continue
+            if c == '"':
+                in_double = False
+            i += 1
+            continue
+        if c == "/" and source[i + 1:i + 2] == "/":
+            in_line_comment = True
+            i += 2
+            continue
+        if c == "/" and source[i + 1:i + 2] == "*":
+            in_block_comment = True
+            i += 2
+            continue
+        if c == "/" and _regex_literal_may_start_here(source, i):
+            i = _skip_regex_literal(source, i)
+            continue
+        if c == "'":
+            in_single = True
+            i += 1
+            continue
+        if c == '"':
+            in_double = True
+            i += 1
+            continue
+        if c == "`":
+            j = i + 1
+            tdepth = 0
+            while j < n:
+                ch = source[j]
+                if ch == "\\":
+                    j += 2
+                    continue
+                if tdepth == 0 and ch == "`":
+                    j += 1
+                    break
+                if tdepth == 0 and ch == "$" and source[j + 1:j + 2] == "{":
+                    tdepth = 1
+                    j += 2
+                    continue
+                if tdepth > 0:
+                    if ch == "{":
+                        tdepth += 1
+                    elif ch == "}":
+                        tdepth -= 1
+                j += 1
+            i = j
+            continue
+        if c in "([{":
+            depth += 1
+            i += 1
+            continue
+        if c in ")]}":
+            if depth == 0:
+                return i
+            depth -= 1
+            i += 1
+            continue
+        if c == ";" and depth == 0:
+            return i
+        i += 1
+    return n
+
+
+def _extract_sink_exprs(source):
+    """(start, texte) de l'expression affectée à chaque puits .innerHTML/
+    .innerHTML +=/insertAdjacentHTML(pos, ...) trouvé dans `source` — sous
+    quelque forme que ce soit (gabarit à backticks, concaténation par
+    guillemets, identifiant nu, appel de fonction) : _is_safe() tranche
+    pour toutes, de façon uniforme."""
+    exprs = []
+    for m in _SINK_TRIGGER_RE.finditer(source):
+        start = m.end()
+        end = _find_expr_end(source, start)
+        exprs.append((start, source[start:end]))
+    return exprs
+
+
+def _unsafe_sink_exprs():
+    source = app_scripts_text()
+    unsafe = []
+    for start, expr in _extract_sink_exprs(source):
+        if not _is_safe(expr):
+            lineno = source.count("\n", 0, start) + 1
+            unsafe.append((lineno, expr.strip()))
+    return unsafe
+
+
 def test_toute_interpolation_html_est_echappee_ou_whitelistee():
     unsafe = _unsafe_interpolations()
     assert not unsafe, (
@@ -551,6 +815,108 @@ def test_toute_interpolation_html_est_echappee_ou_whitelistee():
           "enveloppe-le dans esc(...). S'il est authentiquement interne, "
           "ajoute-le à SAFE_IDENTIFIERS/SAFE_T_CALLS avec sa raison."
     )
+
+
+def test_toute_affectation_innerhtml_est_echappee_ou_whitelistee():
+    """Issue #566 : contrairement au test précédent (limité aux ${...} de
+    gabarits à backticks), celui-ci couvre DIRECTEMENT les puits .innerHTML/
+    .innerHTML +=/insertAdjacentHTML(...) quelle que soit la forme de
+    l'expression qui leur est affectée — concaténation par guillemets
+    simples/doubles, identifiant nu ou appel de fonction réaffecté sans
+    passer par aucun gabarit au point d'affectation."""
+    unsafe = _unsafe_sink_exprs()
+    assert not unsafe, (
+        "app.js : affectation(s) à .innerHTML/.insertAdjacentHTML non "
+        "échappée(s) — ni un gabarit à backticks déjà validé ci-dessus, ni "
+        "esc(...), ni t(\"clé\") sans paramètre externe, ni une entrée "
+        "documentée de SAFE_INNERHTML_EXPRS (construction par "
+        "concaténation ou variable/appel réaffecté tel quel, revue au cas "
+        "par cas) :\n"
+        + "\n".join(f"  app.js:{ln} -> {e}" for ln, e in unsafe)
+        + "\nSi le texte vient de l'extérieur, enveloppe-le dans esc(...). "
+          "S'il est authentiquement interne (déjà construit à partir de "
+          "gabarits validés ailleurs, ou relu depuis le DOM), ajoute-le à "
+          "SAFE_INNERHTML_EXPRS avec sa raison."
+    )
+
+
+# ── (b2) Garde-fous directs des helpers de (c) : catch/laisse passer ───────
+# Tests sur des extraits JS SYNTHÉTIQUES (pas le vrai app.js) : ils
+# démontrent que le garde-fou (1) attrape bien un oubli d'échappement,
+# aussi bien par concaténation que par variable relue plus loin, et (2)
+# laisse passer l'équivalent correctement échappé/whitelisté — exigé par
+# l'issue #566 ("montrer qu'il attrape un oubli et laisse passer le code
+# correct").
+
+def test_concatenation_non_echappee_est_detectee():
+    source = (
+        'function f(nom) {\n'
+        '  el.innerHTML = "<div>" + nom + "</div>";\n'
+        '}\n'
+    )
+    exprs = [e for _, e in _extract_sink_exprs(source)]
+    assert exprs == ['"<div>" + nom + "</div>"']
+    assert not _is_safe(exprs[0]), (
+        "une concaténation par guillemets avec une variable externe non "
+        "échappée (nom) doit être détectée comme non sûre"
+    )
+
+
+def test_concatenation_echappee_est_acceptee():
+    source = (
+        'function f(nom) {\n'
+        '  el.innerHTML = "<div>" + esc(nom) + "</div>";\n'
+        '}\n'
+    )
+    exprs = [e for _, e in _extract_sink_exprs(source)]
+    assert exprs == ['"<div>" + esc(nom) + "</div>"']
+    assert _is_safe(exprs[0]), (
+        "une concaténation par guillemets dont la seule variable externe "
+        "est enveloppée dans esc(...) doit être acceptée"
+    )
+
+
+def test_variable_non_whitelistee_reaffectee_a_innerhtml_est_detectee():
+    source = (
+        'function f() {\n'
+        '  let rawHtml = "<b>" + data.nom + "</b>";\n'
+        '  el.innerHTML = rawHtml;\n'
+        '}\n'
+    )
+    exprs = [e for _, e in _extract_sink_exprs(source)]
+    assert exprs == ["rawHtml"]
+    assert not _is_safe(exprs[0]), (
+        "un identifiant nu non documenté dans SAFE_INNERHTML_EXPRS, "
+        "réaffecté tel quel à .innerHTML, doit être détecté comme non sûr "
+        "même si aucun gabarit à backticks n'apparaît au point d'affectation"
+    )
+
+
+def test_variable_whitelistee_reaffectee_a_innerhtml_est_acceptee():
+    source = (
+        'function f() {\n'
+        '  let html = `<b>${esc(data.nom)}</b>`;\n'
+        '  el.innerHTML = html;\n'
+        '}\n'
+    )
+    exprs = [e for _, e in _extract_sink_exprs(source)]
+    assert exprs == ["html"]
+    assert _is_safe(exprs[0]), (
+        '"html" est dans SAFE_INNERHTML_EXPRS (construction via gabarit à '
+        "backticks déjà esc()-échappé, même principe que les fonctions "
+        "réelles d'app.js) : doit être accepté"
+    )
+
+
+def test_insert_adjacent_html_non_echappe_est_detecte():
+    source = (
+        'function f(msgBrut) {\n'
+        '  el.insertAdjacentHTML("beforeend", "<p>" + msgBrut + "</p>");\n'
+        '}\n'
+    )
+    exprs = [e for _, e in _extract_sink_exprs(source)]
+    assert exprs == ['"<p>" + msgBrut + "</p>"']
+    assert not _is_safe(exprs[0])
 
 
 # ── (b) esc() échappe les cinq caractères et traite null/undefined ────────
